@@ -244,7 +244,7 @@ class TestSnapshotCatalogueCRUD(unittest.TestCase):
         self.assertEqual(len(all_snaps), 1)
         self.assertEqual(all_snaps[0].id, snap.id)
 
-    def test_get_all_and_export_only_include_published_matching_catalogue_entries(self):
+    def test_export_requires_matching_entries_and_ignores_operational_directories(self):
 
         published = Snapshot(id="abc", name="Published", desc="")
         self.cat.add(published)
@@ -259,6 +259,11 @@ class TestSnapshotCatalogueCRUD(unittest.TestCase):
 
         export_dir = TEST_LOCAL_ROOT / "published_export"
         export_dir.mkdir()
+        with self.assertRaisesRegex(ValueError, "wrong-name"):
+            self.cat.export_catalogue(export_dir, "published-only.zip")
+        self.assertEqual(list(export_dir.iterdir()), [])
+
+        (CATALOGUE_PATH / "wrong-name").rename(export_dir / "wrong-name")
         self.cat.export_catalogue(export_dir, "published-only.zip")
         with zipfile.ZipFile(export_dir / "published-only.zip") as archive:
             entries = archive.namelist()

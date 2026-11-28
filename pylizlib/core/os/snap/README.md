@@ -413,6 +413,10 @@ it appears during copying, the operation fails and cleanup does not remove it.
 Cleanup handles only staging owned by the call; the outgoing manifest and
 association metadata are updated after publication.
 
+A full catalogue export requires readable, valid metadata for every
+candidate snapshot directory. A missing metadata file, malformed JSON or
+a mismatched snapshot ID aborts the export, keeping any previous archive.
+
 ## Journals and crash recovery
 
 Snapshot replacements, association edits, synchronization, installation, and

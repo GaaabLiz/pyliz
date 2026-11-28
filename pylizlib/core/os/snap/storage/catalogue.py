@@ -50,13 +50,14 @@ def read_snapshot_by_id(path_catalogue: Path, snap_id: str, settings: SnapshotSe
         return None
 
 
-def read_catalogue(path_catalogue: Path, settings: SnapshotSettings, *, strict: bool = False) -> list[Snapshot]:
+def read_catalogue(path_catalogue: Path, settings: SnapshotSettings, *, strict: bool = False, require_complete: bool = False) -> list[Snapshot]:
     """Retrieves all snapshots from the catalogue.
 
     Args:
         path_catalogue (Path): Catalogue root retained by this collaborator.
         settings (SnapshotSettings): Mutable snapshot settings retained by reference; no defensive copy is made.
         strict (bool): Propagate filesystem errors instead of skipping unreadable entries.
+        require_complete (bool): Require every candidate snapshot directory to have readable, matching metadata.
 
     Returns:
         list[Snapshot]: A list of Snapshot objects found in the catalogue.
@@ -71,13 +72,13 @@ def read_catalogue(path_catalogue: Path, settings: SnapshotSettings, *, strict: 
             if not stat.S_ISDIR(mode):
                 continue
             snap = get_snapshot_from_path(current_dir, settings.json_filename)
-            if snap is not None:
-                if current_dir.name != snap.id:
-                    logger.error(f"Skipping snapshot directory '{current_dir}': metadata ID '{snap.id}' does not match its directory name.")
-                    continue
-                snapshots.append(snap)
+            if snap is None or current_dir.name != snap.id:
+                raise ValueError("Missing snapshot metadata or ID does not match its directory.")
+            snapshots.append(snap)
         except Exception as error:
-            if strict and isinstance(error, OSError):
+            if (strict or require_complete) and isinstance(error, OSError):
                 raise
+            if require_complete:
+                raise ValueError(f"Cannot read snapshot '{current_dir.name}' for complete catalogue export: {error}") from error
             logger.warning(f"Skipping unreadable snapshot entry '{current_dir}': {error}")
     return snapshots

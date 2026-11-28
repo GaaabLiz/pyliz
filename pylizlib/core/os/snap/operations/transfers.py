@@ -30,19 +30,11 @@ from pylizlib.core.os.snap.storage.tree import iter_tree_entries_strict
 class CatalogueQuery(Protocol):
     """Catalogue query capabilities used by import/export; implementations may recover pending work."""
 
-    def get_all(self, *, strict: bool = False) -> list[Snapshot]:
-        """List entries with the catalogue's existing strict error policy.
-
-        Args:
-            strict (bool): Propagate filesystem errors when True; malformed/domain-invalid catalogue entries remain
-                logged and skipped.
+    def _get_all_for_export(self) -> list[Snapshot]:
+        """Read all candidate snapshots before replacing the previous export.
 
         Returns:
-            list[Snapshot]: List entries with the catalogue's existing strict error policy.
-
-        Notes:
-            The catalogue may recover pending work before scanning. strict controls filesystem errors, not whether
-            invalid metadata is included.
+            list[Snapshot]: Every recovered snapshot, with errors propagated for any unreadable entry.
         """
         ...
 
@@ -136,7 +128,7 @@ class CatalogueTransferService:
         destination_path.mkdir(parents=True, exist_ok=True)
         zip_path = destination_path.joinpath(file_name)
 
-        snapshots = self.query.get_all(strict=True)
+        snapshots = self.query._get_all_for_export()
         if not snapshots:
             logger.warning("Catalogue is empty. Nothing to export.")
             return

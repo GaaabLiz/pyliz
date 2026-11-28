@@ -472,3 +472,32 @@ def test_restore_name_collision_keeps_the_live_snapshot(snapshot_workspace: Path
     with pytest.raises(ValueError, match="collides"):
         catalogue.restore_backup(archive)
     assert (manager.path_snapshot / "keep").read_text() == "live data"
+
+
+@pytest.mark.parametrize("damage", ["invalid_json", "wrong_id", "missing_json"])
+def test_catalogue_export_preserves_complete_zip_when_metadata_is_unreadable(snapshot_workspace: Path, damage: str) -> None:
+    """Require all snapshot directories to contribute to a complete catalogue export."""
+    catalogue, snapshot, manager, _ = _captured_snapshot(snapshot_workspace)
+    catalogue.create_snapshot(snap_id="second", name="Second", directory_paths=[])
+    exports = snapshot_workspace / "catalogue_exports"
+    archive = catalogue.export_catalogue(exports)
+    previous = archive.read_bytes()
+    metadata = manager.path_snapshot / catalogue.settings.json_filename
+    if damage == "invalid_json":
+        metadata.write_text("{", encoding="utf-8")
+    elif damage == "wrong_id":
+        data = json.loads(metadata.read_text(encoding="utf-8"))
+        data["id"] = "wrong-id"
+        metadata.write_text(json.dumps(data), encoding="utf-8")
+    else:
+        metadata.unlink()
+
+    assert [entry.id for entry in catalogue.get_all()] == ["second"]
+    with pytest.raises((FileNotFoundError, ValueError), match=snapshot.id):
+        catalogue.export_catalogue(exports)
+    assert list(exports.iterdir()) == [archive]
+    assert archive.read_bytes() == previous
+    recovered = SnapshotCatalogue(snapshot_workspace / "recovered", SnapshotSettings())
+    report = recovered.import_catalogue_with_report(archive)
+    assert set(report.imported) == {snapshot.id, "second"}
+    assert not report.failed

@@ -351,10 +351,30 @@ class SnapshotCatalogue:
             skipped. Operational directories are excluded. When called by an active operation's observer,
             recovery skips that operation's journals and reads the currently published metadata.
         """
+        return self._read_all(strict=strict)
+
+    def _get_all_for_export(self) -> list[Snapshot]:
+        """Require complete metadata for every candidate before exporting the catalogue.
+
+        Returns:
+            list[Snapshot]: Every candidate snapshot after recovery.
+        """
+        return self._read_all(require_complete=True)
+
+    def _read_all(self, *, strict: bool = False, require_complete: bool = False) -> list[Snapshot]:
+        """Recover published snapshots and read them under exclusive catalogue access.
+
+        Args:
+            strict (bool): Propagate catalogue scan I/O errors.
+            require_complete (bool): Abort if any candidate snapshot cannot be read.
+
+        Returns:
+            list[Snapshot]: Recovered snapshots matching the requested read policy.
+        """
         with self._access(write=False):
             recover_pending_transactions(self.path_catalogue)
             report_phase(SnapshotOperationPhase.READING)
-            snapshots = read_catalogue(self.path_catalogue, self.settings, strict=strict)
+            snapshots = read_catalogue(self.path_catalogue, self.settings, strict=strict, require_complete=require_complete)
             for snapshot in snapshots:
                 recover_storage_transactions(self._manager(snapshot)._storage())
             return snapshots
@@ -737,6 +757,8 @@ class SnapshotCatalogue:
             Path | None: Published ZIP path, or None when the catalogue has no snapshots.
 
         Raises:
+            OSError: A catalogue entry or its metadata cannot be read.
+            ValueError: A candidate snapshot has invalid metadata or a mismatched ID.
             SnapshotIntegrityError: An archived snapshot differs from its recorded manifest.
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
