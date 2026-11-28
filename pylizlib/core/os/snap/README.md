@@ -145,6 +145,13 @@ targets and produce no preliminary archive. Errors still propagate. A backup
 published before a later error can remain on disk even though the operation
 raises and returns no result.
 
+Before updating a snapshot from local folders, call `get_sync_plan()` and
+show the user the source paths and any `emptying_paths`. Supply the accepted
+plan as `expected_plan` to `sync_with_result()`. A missing or inaccessible
+source stops the whole update. Empty sources that would replace populated
+copies require explicit confirmation. The library rechecks the source
+identities and validates the staged result before replacing any stored copy.
+
 ## Content search
 
 `SnapshotSearchParams` reads in chunks and limits candidates to `max_files`
