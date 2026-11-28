@@ -28,9 +28,11 @@ from pylizlib.core.os.snap.operation import (
     reset_operation_feedback,
     wait_requested,
     with_operation_feedback,
+    without_operation_feedback,
 )
 
 CATALOGUE_LOCK_FILENAME = ".pyliz_snapshot.lock"
+CATALOGUE_RANGE_LOCK_FILENAME = ".pyliz_catalogue.lock"
 _WAIT_INTERVAL_SECONDS = 0.1
 _in_observer = ContextVar("snapshot_observer", default=False)
 
@@ -120,14 +122,7 @@ def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavaila
         if lease is None:
             lease = _CatalogueLease(root)
             _leases[key] = lease
-    if not lease.lock.acquire(blocking=False):
-        if not wait:
-            raise SnapshotBusyError(f"Snapshot catalogue '{root}' is busy with another active operation.")
-        report_phase(SnapshotOperationPhase.WAITING_FOR_CATALOGUE)
-        while True:
-            check_wait_cancelled()
-            if lease.lock.acquire(timeout=_WAIT_INTERVAL_SECONDS):
-                break
+    _acquire_thread_lease(lease, wait=wait)
     try:
         if lease.depth:
             previous_journals = lease.active_journals.copy()
@@ -143,17 +138,7 @@ def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavaila
             try:
                 if not allow_unavailable:
                     root.mkdir(parents=True, exist_ok=True)
-                while True:
-                    try:
-                        resources.enter_context(FileLock(root / CATALOGUE_LOCK_FILENAME))
-                        break
-                    except FileLockBusyError as error:
-                        if not wait:
-                            raise SnapshotBusyError(f"Snapshot catalogue '{root}' is busy with another process.") from error
-                        report_phase(SnapshotOperationPhase.WAITING_FOR_CATALOGUE)
-                        check_wait_cancelled()
-                        sleep(_WAIT_INTERVAL_SECONDS)
-                        check_wait_cancelled()
+                resources.enter_context(_native_catalogue_access(root, wait=wait))
                 logger.debug("Acquired snapshot catalogue gate at '%s'.", root)
             except OSError as error:
                 if not allow_unavailable:
@@ -172,6 +157,62 @@ def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavaila
                 lease.owner = None
     finally:
         lease.lock.release()
+
+
+def _acquire_thread_lease(lease: _CatalogueLease, *, wait: bool) -> None:
+    """Enter the in-process gate, checking cancellation while queued.
+
+    Args:
+        lease (_CatalogueLease): Catalogue's reentrant thread lease.
+        wait (bool): Whether the caller opted into waiting.
+
+    Returns:
+        None: The caller now owns the thread gate and must release it.
+
+    Raises:
+        SnapshotBusyError: The gate is held and the caller did not opt into waiting.
+    """
+    if lease.lock.acquire(blocking=False):
+        return
+    if not wait:
+        raise SnapshotBusyError(f"Snapshot catalogue '{lease.root}' is busy with another active operation.")
+    report_phase(SnapshotOperationPhase.WAITING_FOR_CATALOGUE)
+    while True:
+        check_wait_cancelled()
+        if lease.lock.acquire(timeout=_WAIT_INTERVAL_SECONDS):
+            return
+
+
+@contextmanager
+def _native_catalogue_access(root: Path, *, wait: bool) -> Iterator[None]:
+    """Acquire both the compatibility lock and the interoperable byte-range lock.
+
+    Args:
+        root (Path): Resolved catalogue root.
+        wait (bool): Whether native contention should queue the request.
+
+    Yields:
+        None: Both sidecars are held in a fixed order for the duration of the operation.
+
+    Raises:
+        SnapshotBusyError: Another process holds access and the caller did not opt into waiting.
+        OSError: A sidecar could not be opened or safely locked.
+    """
+    with ExitStack() as held:
+        while True:
+            check_wait_cancelled()
+            try:
+                held.enter_context(FileLock(root / CATALOGUE_LOCK_FILENAME))
+                held.enter_context(FileLock(root / CATALOGUE_RANGE_LOCK_FILENAME, byte_range=True))
+            except FileLockBusyError as error:
+                held.close()
+                if not wait:
+                    raise SnapshotBusyError(f"Snapshot catalogue '{root}' is busy with another process.") from error
+                report_phase(SnapshotOperationPhase.WAITING_FOR_CATALOGUE)
+                sleep(_WAIT_INTERVAL_SECONDS)
+            else:
+                break
+        yield
 
 
 def register_active_journal(workspace: Path) -> None:
@@ -230,7 +271,8 @@ def observer_callback(callback: Callable | None) -> Callable | None:
         """
         token = _in_observer.set(True)
         try:
-            return callback(*args, **kwargs)
+            with without_operation_feedback():
+                return callback(*args, **kwargs)
         finally:
             _in_observer.reset(token)
 

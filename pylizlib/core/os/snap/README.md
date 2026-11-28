@@ -424,39 +424,47 @@ cannot be read or an expected copy is missing, recovery stops and preserves
 the journal and available copies rather than proceeding with ambiguous data.
 Previous copies are deleted only after the journal records the commit.
 
-Edit journals use format v2: rollback records parking the new names, restoring
-the originals, and completion as separate phases before cleanup. A second crash
-resumes from the recorded phase without mistaking already-restored originals
-for new directories to remove. Edit v1 journals are recovered when their state
-can be determined. If old and new names overlap and an original copy is no
-longer in staging, recovery stops and preserves every available copy.
+Current journals use format v4. Catalogue-level and snapshot-level workspaces
+identify their scopes relative to the catalogue, and synchronization records
+its staging and destination names relative to the snapshot. Shared swaps
+compare the recorded entry's identity within that scope even when a new
+mount assigns a different device number. Filesystems must expose a consistent
+file ID and modification time for recovery from another mount. If identity
+cannot be verified, recovery preserves the journal and the available copies.
 
-Install, synchronization, association restore and whole-snapshot swaps use
-format v3. They record the filesystem identities of the staged and live entries
-before either is moved. Rollback can recognize the published copy even if the
-process stopped immediately after its rename. It moves the recognized copy back
-to staging, restores the original, and records that the moves are complete
-before cleaning up staging.
+A journal that targets local folders records the initiating computer.
+Installation, associated-folder removal and associated-folder restore require
+that computer to resume an interrupted operation. A different computer reports
+the unresolved journal without applying its local paths or discarding it.
+
+Version 2 edit journals and version 3 tracked swaps remain readable in their
+original absolute scopes. Edits record their rollback stages so a second
+interruption can resume moving the original entries back without discarding
+entries that have already been restored. Swap records identify the original
+and the staged copy before publication so recovery can preserve both copies
+when another entry appears. Version 1 recovery preserves ambiguous entries.
+Complete legacy local-folder recovery on the originating computer before
+rolling out the new journal format to shared catalogues.
 
 If another application occupies the destination, recovery keeps that entry
 at its path, retains the original backup, and reports both paths. Move the
 conflicting entry to a safe location to allow the journal's recorded decision
 to resume. Ambiguous v1 swaps are retained for review because those journals
 lack publication identities. Use a library version that understands the
-journal format when resuming work. Versions written before tracked swaps reject
-v3 journals.
+journal format when resuming work. Older readers reject v4 journals.
 
 Swap renames require native no-overwrite support on the destination volume.
 When the filesystem cannot provide it, the operation fails and preserves the
 available copies.
 
-Each operation holds exclusive access to the catalogue from initial recovery
-through cleanup. Coordination uses a thread gate and a native lock on the
-stable `.pyliz_snapshot.lock` file in the catalogue root. The file remains
-after an operation finishes: do not remove or replace it while the library is
-in use, because processes must refer to the same file. Archives cannot
-introduce this operational name, including its Windows variants; a file with
-the same name inside an association remains ordinary user content.
+Each operation holds exclusive access to the catalogue from recovery through
+cleanup. In addition to the thread gate, Windows and POSIX lock the first byte
+of `.pyliz_catalogue.lock` using their native record-lock APIs. The library
+also acquires `.pyliz_snapshot.lock` with the previous protocol so callers
+using the original sidecar still participate where their platform supports it.
+Both files remain after the operation. Replacing either file can split
+ownership. Archives reserve these names at the root, including their Windows
+aliases. Files with those names inside associations remain ordinary user data.
 
 Wrap a public API call in `run_snapshot_operation()` to wait while another
 request owns the catalogue. In a desktop application, make the call from a
@@ -495,10 +503,11 @@ recovery first, so it shares the exclusive gate.
 
 Locks coordinate library callers that share the same catalogue. Applications
 must also serialize operations on different catalogues that install into the
-same destinations. On remote filesystems, the server must support native locks:
-an acquisition error is propagated and the operation does not continue without
-protection. This coordination does not attest to cross-machine lock support or
-physical durability on a particular SMB/NFS share.
+same destinations. A network catalogue requires the server and every client
+mount to honor byte-range locking. Mount options that make locks local or
+disable them are unsuitable. Validate exclusion with separate clients using
+the actual share and mount options. Native acquisition errors stop the
+operation. Local tests do not establish durability on a network filesystem.
 
 | Workflow | Ordering and limit to preserve |
 |---|---|

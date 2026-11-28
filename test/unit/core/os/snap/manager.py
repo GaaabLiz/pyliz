@@ -173,7 +173,7 @@ class TestSnapshotManagerCreate(SnapshotManagerTestHelper):
         self.assertEqual(SnapshotSerializer.from_json(mgr.path_snapshot_json).name, "Explicit replacement")
         self.assertEqual(
             set(CATALOGUE_PATH.iterdir()),
-            {mgr.path_snapshot, CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
+            {mgr.path_snapshot, CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_catalogue.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
         )
 
     def test_create_rejects_existing_snapshot_by_default(self):
@@ -189,7 +189,7 @@ class TestSnapshotManagerCreate(SnapshotManagerTestHelper):
         self.assertEqual({p.relative_to(mgr.path_snapshot): p.read_bytes() for p in mgr.path_snapshot.rglob("*") if p.is_file()}, before)
         self.assertEqual(
             set(CATALOGUE_PATH.iterdir()),
-            {mgr.path_snapshot, CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
+            {mgr.path_snapshot, CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_catalogue.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
         )
 
     def test_create_preserves_existing_snapshot_when_publication_fails(self):
@@ -218,7 +218,7 @@ class TestSnapshotManagerCreate(SnapshotManagerTestHelper):
         self.assertEqual({p.relative_to(mgr.path_snapshot): p.read_bytes() for p in mgr.path_snapshot.rglob("*") if p.is_file()}, before)
         self.assertEqual(
             set(CATALOGUE_PATH.iterdir()),
-            {mgr.path_snapshot, CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
+            {mgr.path_snapshot, CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_catalogue.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
         )
 
     def test_create_preserves_existing_snapshot_when_backup_rename_fails(self):
@@ -234,7 +234,7 @@ class TestSnapshotManagerCreate(SnapshotManagerTestHelper):
         self.assertEqual({p.relative_to(mgr.path_snapshot): p.read_bytes() for p in mgr.path_snapshot.rglob("*") if p.is_file()}, before)
         self.assertEqual(
             set(CATALOGUE_PATH.iterdir()),
-            {mgr.path_snapshot, CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
+            {mgr.path_snapshot, CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_catalogue.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
         )
 
     def test_create_preserves_recovery_copies_when_rollback_also_fails(self):

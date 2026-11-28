@@ -237,6 +237,7 @@ def test_callback_failure_during_create_does_not_publish(tmp_path):
     assert snapshot.directories[0].integrity_manifest is None
     assert set(manager.path_catalogue.iterdir()) == {
         manager.path_catalogue / ".pyliz_snapshot.lock",
+        manager.path_catalogue / ".pyliz_catalogue.lock",
         manager.path_catalogue / ".pyliz_installed_copies.json",
     }
 
@@ -541,6 +542,7 @@ def test_lifecycle_metadata_failure_preserves_old_root_and_manifest_identity(tmp
     assert set(manager.path_catalogue.iterdir()) == {
         manager.path_snapshot,
         manager.path_catalogue / ".pyliz_snapshot.lock",
+        manager.path_catalogue / ".pyliz_catalogue.lock",
         manager.path_catalogue / ".pyliz_installed_copies.json",
     }
 

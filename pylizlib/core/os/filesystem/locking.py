@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 import threading
@@ -32,17 +33,20 @@ class FileLock:
         path (Path): Stable sidecar path, opened without truncating its existing contents.
     """
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, byte_range: bool = False):
         """Bind a lock sidecar without opening or modifying it.
 
         Args:
             path (Path): File used exclusively for coordination; links and non-regular files are rejected.
+            byte_range (bool): Use the cross-platform protocol locking exactly the first byte.
 
         Returns:
             None: Acquisition occurs on context entry.
         """
         self.path = Path(path)
+        self._byte_range = byte_range
         self._descriptor: int | None = None
+        self._identity: tuple[int, int] | None = None
 
     def __enter__(self) -> FileLock:
         """Acquire the native lock immediately or fail before returning control.
@@ -60,12 +64,28 @@ class FileLock:
                 raise RuntimeError("A FileLock instance cannot be entered twice.")
             if is_link_or_junction(self.path):
                 raise ValueError(f"Lock sidecar '{self.path}' cannot be a link.")
+
+            # A second close of this inode would drop the process's POSIX record lock.
+            if os.name != "nt":
+                try:
+                    current = self.path.lstat()
+                except FileNotFoundError:
+                    pass
+                else:
+                    identity = (current.st_dev, current.st_ino)
+                    if any(lock._identity == identity for lock in _active_locks):
+                        raise FileLockBusyError("File lock is already held by this process.")
             descriptor = os.open(self.path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
             try:
                 opened = os.fstat(descriptor)
                 if not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1:
                     raise ValueError(f"Lock sidecar '{self.path}' must be a private regular file.")
-                self._acquire(descriptor)
+                if self._byte_range and os.name != "nt":
+                    if not opened.st_ino:
+                        raise OSError(f"Cannot identify lock sidecar '{self.path}' on this filesystem.")
+                    self._acquire_posix_byte_range(descriptor)
+                else:
+                    self._acquire(descriptor)
                 current = self.path.lstat()
                 if is_link_or_junction(self.path) or (opened.st_dev, opened.st_ino) != (current.st_dev, current.st_ino):
                     raise ValueError(f"Lock sidecar '{self.path}' changed during acquisition.")
@@ -73,6 +93,7 @@ class FileLock:
                 os.close(descriptor)
                 raise
             self._descriptor = descriptor
+            self._identity = (opened.st_dev, opened.st_ino)
             _active_locks.add(self)
         return self
 
@@ -89,6 +110,7 @@ class FileLock:
         """
         with _active_gate:
             descriptor, self._descriptor = self._descriptor, None
+            self._identity = None
             _active_locks.discard(self)
             if descriptor is not None:
                 os.close(descriptor)
@@ -108,7 +130,6 @@ class FileLock:
             OSError: The native backend fails for another reason.
         """
         if os.name == "nt":
-            import errno
             import msvcrt
 
             try:
@@ -125,6 +146,29 @@ class FileLock:
             except BlockingIOError as error:
                 raise FileLockBusyError("File lock is already in use.") from error
 
+    @staticmethod
+    def _acquire_posix_byte_range(descriptor: int) -> None:
+        """Acquire the first byte through the POSIX record-lock protocol.
+
+        Args:
+            descriptor (int): Open regular file with write access.
+
+        Returns:
+            None: The process owns the lock until it closes its sidecar descriptor.
+
+        Raises:
+            FileLockBusyError: A cooperating client already owns this byte.
+            OSError: The filesystem does not provide working record locks.
+        """
+        import fcntl
+
+        try:
+            fcntl.lockf(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, 0, os.SEEK_SET)
+        except OSError as error:
+            if error.errno in {errno.EACCES, errno.EAGAIN}:
+                raise FileLockBusyError("File lock is already in use.") from error
+            raise
+
 
 def _release_inherited_locks() -> None:
     """Close fork-inherited descriptors without unlocking their parent's open file descriptions.
@@ -135,6 +179,7 @@ def _release_inherited_locks() -> None:
     """
     for lock in list(_active_locks):
         descriptor, lock._descriptor = lock._descriptor, None
+        lock._identity = None
         if descriptor is not None:
             os.close(descriptor)
     _active_locks.clear()

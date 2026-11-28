@@ -152,3 +152,18 @@ def test_forked_children_do_not_retain_the_parent_lock_descriptor(tmp_path):
             process.terminate()
             process.join(timeout=10)
         parent.close()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX native record-lock interoperability")
+def test_record_lock_survives_an_independent_attempt_in_the_same_process(tmp_path):
+    """A second FileLock must not close an inode that owns a POSIX record lock."""
+    path = tmp_path / "coordination.lock"
+    probe = "import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDWR); fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, 0, os.SEEK_SET)"
+    with FileLock(path, byte_range=True):
+        with pytest.raises(FileLockBusyError):
+            with FileLock(path, byte_range=True):
+                pytest.fail("Independent record lock was acquired")
+        child = subprocess.run([sys.executable, "-c", probe, str(path)], capture_output=True, text=True, timeout=10)
+        assert child.returncode != 0 and ("BlockingIOError" in child.stderr or "PermissionError" in child.stderr)
+    child = subprocess.run([sys.executable, "-c", probe, str(path)], capture_output=True, text=True, timeout=10)
+    assert child.returncode == 0, child.stderr

@@ -394,7 +394,7 @@ class TestSnapshotCatalogueBackupFailurePaths(unittest.TestCase):
         self.assertEqual({p.relative_to(dest): p.read_bytes() for p in dest.rglob("*") if p.is_file()}, original_files)
         self.assertEqual(
             set(CATALOGUE_PATH.iterdir()),
-            {dest, CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
+            {dest, CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_catalogue.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
         )
 
     def test_restore_backup_sd_cleans_partial_copy_on_error(self):
@@ -424,13 +424,13 @@ class TestSnapshotCatalogueBackupFailurePaths(unittest.TestCase):
                     self.assertEqual({p.relative_to(dest): p.read_bytes() for p in dest.rglob("*") if p.is_file()}, original_files)
                     self.assertEqual(
                         set(CATALOGUE_PATH.iterdir()),
-                        {dest, CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
+                        {dest, CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_catalogue.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
                     )
                 else:
                     self.assertFalse(dest.exists())
                     self.assertEqual(
                         set(CATALOGUE_PATH.iterdir()),
-                        {CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
+                        {CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_catalogue.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
                     )
 
     @patch("shutil.copytree")

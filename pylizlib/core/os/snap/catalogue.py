@@ -363,7 +363,7 @@ class SnapshotCatalogue:
             SnapshotCatalogueView: Snapshots, statistics and the configured backup listing.
         """
         with self._access(write=False):
-            snapshots = self.get_all(strict=True)
+            snapshots = self.get_all()
             report_phase(SnapshotOperationPhase.READING)
             statistics = None
             try:

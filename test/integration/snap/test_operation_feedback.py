@@ -188,3 +188,64 @@ def test_access_failure_is_distinct_from_contention(snapshot_workspace: Path) ->
 
     assert acquire.call_count == 1
     assert [event.phase for event in events] == [Phase.PREPARING, Phase.CATALOGUE_UNAVAILABLE, Phase.FAILED]
+
+
+def test_overview_skips_orphaned_entry_without_hiding_valid_snapshots(snapshot_workspace: Path) -> None:
+    """Ignore an unreadable entry and preserve the rest of the catalogue listing."""
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", SnapshotSettings())
+    catalogue.create_snapshot(snap_id="valid", name="Valid", directory_paths=[])
+    orphan = catalogue.path_catalogue / "orphan"
+    try:
+        orphan.symlink_to(snapshot_workspace / "missing", target_is_directory=True)
+    except OSError as error:
+        pytest.skip(f"Symbolic links are unavailable: {error}")
+
+    assert [snapshot.id for snapshot in catalogue.get_overview().snapshots] == ["valid"]
+    with pytest.raises(FileNotFoundError):
+        catalogue.get_all(strict=True)
+
+
+def test_legacy_callback_reads_do_not_change_the_copy_phase(snapshot_workspace: Path) -> None:
+    """Keep percentages in the copy phase even when a legacy observer reads metadata."""
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", SnapshotSettings())
+    source = snapshot_workspace / "source"
+    source.mkdir()
+    for index in range(3):
+        (source / f"{index}.txt").write_text("capture", encoding="utf-8")
+    updates = []
+
+    def observe_progress(_percent: int) -> None:
+        """Read the already published catalogue from the supported legacy callback."""
+        assert catalogue.get_all() == []
+
+    run_snapshot_operation(
+        lambda: catalogue.create_snapshot(snap_id="waiting", name="Waiting", directory_paths=[source], progress_callback=observe_progress),
+        on_update=updates.append,
+    )
+    assert all(update.phase in {Phase.COPYING, Phase.COMPLETED} for update in updates if update.progress is not None)
+    assert any(update.phase == Phase.COPYING and update.progress == 100 for update in updates)
+
+
+def test_file_details_are_coalesced_without_delaying_phase_or_percentage() -> None:
+    """Many file names in one phase produce a bounded update stream."""
+    from pylizlib.core.os.snap.operation import report_detail, report_phase, report_progress
+
+    def copy() -> None:
+        """Report successive details faster than observers need to refresh."""
+        report_phase(Phase.COPYING)
+        for file in range(1000):
+            report_detail(f"file-{file}")
+        report_progress(50)
+        report_phase(Phase.VERIFYING)
+
+    updates = []
+    with patch("pylizlib.core.os.snap.operation.monotonic", return_value=1.0):
+        run_snapshot_operation(copy, on_update=updates.append)
+    assert [(event.phase, event.progress) for event in updates] == [
+        (Phase.PREPARING, None),
+        (Phase.COPYING, None),
+        (Phase.COPYING, 50),
+        (Phase.VERIFYING, None),
+        (Phase.COMPLETED, 100),
+    ]
+    assert updates[2].detail == "file-999"

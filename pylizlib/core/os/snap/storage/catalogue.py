@@ -66,17 +66,18 @@ def read_catalogue(path_catalogue: Path, settings: SnapshotSettings, *, strict: 
     for current_dir in path_catalogue.iterdir():
         if _is_operational_directory(current_dir.name):
             continue
-        is_directory = stat.S_ISDIR(current_dir.stat().st_mode) if strict else current_dir.is_dir()
-        if is_directory:
-            try:
-                snap = get_snapshot_from_path(current_dir, settings.json_filename)
-                if snap is not None:
-                    if current_dir.name != snap.id:
-                        logger.error(f"Skipping snapshot directory '{current_dir}': metadata ID '{snap.id}' does not match its directory name.")
-                        continue
-                    snapshots.append(snap)
-            except Exception as e:
-                if strict and isinstance(e, OSError):
-                    raise
-                logger.error(f"Failed to load snapshot from {current_dir}: {e}. Skipping corrupted entry.")
+        try:
+            mode = current_dir.stat().st_mode
+            if not stat.S_ISDIR(mode):
+                continue
+            snap = get_snapshot_from_path(current_dir, settings.json_filename)
+            if snap is not None:
+                if current_dir.name != snap.id:
+                    logger.error(f"Skipping snapshot directory '{current_dir}': metadata ID '{snap.id}' does not match its directory name.")
+                    continue
+                snapshots.append(snap)
+        except Exception as error:
+            if strict and isinstance(error, OSError):
+                raise
+            logger.warning(f"Skipping unreadable snapshot entry '{current_dir}': {error}")
     return snapshots

@@ -226,7 +226,7 @@ class TestSnapshotCatalogueCRUD(unittest.TestCase):
         self.assertEqual({p.relative_to(dest): p.read_bytes() for p in dest.rglob("*") if p.is_file()}, before)
         self.assertEqual(
             set(CATALOGUE_PATH.iterdir()),
-            {dest, CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
+            {dest, CATALOGUE_PATH / ".pyliz_snapshot.lock", CATALOGUE_PATH / ".pyliz_catalogue.lock", CATALOGUE_PATH / ".pyliz_installed_copies.json"},
         )
 
     def test_get_all_skips_corrupted_entries(self):

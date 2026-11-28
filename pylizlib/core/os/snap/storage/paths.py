@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from pylizlib.core.os.snap.domain import validate_directory_component
-from pylizlib.core.os.snap.storage.coordination import CATALOGUE_LOCK_FILENAME
+from pylizlib.core.os.snap.storage.coordination import CATALOGUE_LOCK_FILENAME, CATALOGUE_RANGE_LOCK_FILENAME
 from pylizlib.core.os.snap.storage.recovery.models import TRANSACTION_DIRECTORY
 from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
@@ -49,7 +49,7 @@ def is_operational_storage_name(name: str) -> bool:
     Returns:
         bool: True for reserved transaction or coordination names, including case and trailing-dot/space aliases.
     """
-    return is_transaction_storage_name(name) or name.rstrip(" .").casefold() == CATALOGUE_LOCK_FILENAME.casefold()
+    return is_transaction_storage_name(name) or name.rstrip(" .").casefold() in {CATALOGUE_LOCK_FILENAME, CATALOGUE_RANGE_LOCK_FILENAME}
 
 
 def assert_no_operational_storage(root: Path) -> None:

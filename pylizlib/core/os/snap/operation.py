@@ -1,9 +1,11 @@
 """Report snapshot operation phases and enable cooperative catalogue waiting."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import StrEnum
+from time import monotonic
 
 from pylizlib.core.log.pylizLogger import logger
 
@@ -63,6 +65,8 @@ class _OperationFeedback:
     on_update: Callable[[SnapshotOperationUpdate], None] | None
     is_cancelled: Callable[[], bool] | None
     update: SnapshotOperationUpdate = SnapshotOperationUpdate(SnapshotOperationPhase.PREPARING)
+    _last_emission: float = 0.0
+    _last_sent: SnapshotOperationUpdate | None = None
 
     def emit(self, update: SnapshotOperationUpdate, *, force: bool = False) -> None:
         """Deliver updates while preventing observers from reentering catalogue access.
@@ -74,17 +78,24 @@ class _OperationFeedback:
         Returns:
             None: After notifying the observer, if supplied.
         """
-        if self.update == update and not force:
-            return
         self.update = update
-        if self.on_update is not None:
-            token = _in_operation_callback.set(True)
-            try:
-                self.on_update(update)
-            except Exception:
-                logger.exception("Snapshot operation update callback failed.")
-            finally:
-                _in_operation_callback.reset(token)
+        if self.on_update is None or (not force and self._last_sent == update):
+            return
+
+        now = monotonic()
+        previous = self._last_sent
+        if not force and previous is not None and update.phase == previous.phase and update.progress == previous.progress and now - self._last_emission < 0.1:
+            return
+
+        self._last_emission = now
+        self._last_sent = update
+        token = _in_operation_callback.set(True)
+        try:
+            self.on_update(update)
+        except Exception:
+            logger.exception("Snapshot operation update callback failed.")
+        finally:
+            _in_operation_callback.reset(token)
 
 
 _feedback: ContextVar[_OperationFeedback | None] = ContextVar("snapshot_operation_feedback", default=None)
@@ -107,7 +118,8 @@ def run_snapshot_operation[T](
     Args:
         action (Callable[[], T]): Call to a snapshot operation.
         on_update (Callable[[SnapshotOperationUpdate], None] | None): Optional observer of phase and progress
-            updates. It must return promptly. Observer errors are logged and do not change the operation outcome.
+            updates. Updates that only change detail may be coalesced. The observer must return promptly.
+            Observer errors are logged and do not change the operation outcome.
         is_cancelled (Callable[[], bool] | None): Optional predicate tested before entry and during contention.
 
     Returns:
@@ -150,6 +162,20 @@ def reset_operation_feedback() -> None:
     """
     _feedback.set(None)
     _in_operation_callback.set(False)
+
+
+@contextmanager
+def without_operation_feedback() -> Iterator[None]:
+    """Keep legacy observers' metadata reads out of the enclosing operation's events.
+
+    Yields:
+        None: Code runs without access to the enclosing feedback state.
+    """
+    token = _feedback.set(None)
+    try:
+        yield
+    finally:
+        _feedback.reset(token)
 
 
 def wait_requested() -> bool:
