@@ -10,7 +10,8 @@ from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, is_active_journal, register_active_journal
 from pylizlib.core.os.snap.storage.recovery.edits import _recover_edit
 from pylizlib.core.os.snap.storage.recovery.metadata import _refresh_snapshot_model
-from pylizlib.core.os.snap.storage.recovery.models import JOURNAL_FILENAME, TRANSACTION_DIRECTORY, JournalCodec
+from pylizlib.core.os.snap.storage.recovery.models import JOURNAL_FILENAME, LOCAL_DESTINATION_OPERATIONS, PORTABLE_JOURNAL_VERSION, TRANSACTION_DIRECTORY, JournalCodec
+from pylizlib.core.os.snap.storage.recovery.owner import recovery_owner
 from pylizlib.core.os.snap.storage.recovery.removal import recover_association_removal
 from pylizlib.core.os.snap.storage.recovery.replacements import (
     recover_manifest_restore,
@@ -73,8 +74,7 @@ def recover_pending_transactions(scope_root: Path, storage=None) -> list[str]:
 
             # Validate the envelope before handing any destructive work to an operation handler.
             try:
-                payload = json.loads(SnapshotSerializer.read_text(journal_path))
-                JournalCodec.validate(payload, scope_root)
+                payload = JournalCodec.decode(json.loads(SnapshotSerializer.read_text(journal_path)), scope_root)
                 journal = SnapshotTransactionJournal(workspace, payload)
                 register_active_journal(workspace)
                 logger.info("Recovering snapshot operation=%s journal=%s state=%s", payload["operation"], workspace.name, payload["state"])
@@ -136,6 +136,9 @@ def _recover_one(journal: SnapshotTransactionJournal, storage) -> None:
             is retained.
     """
     operation = journal.payload["operation"]
+    if journal.payload.get("version") == PORTABLE_JOURNAL_VERSION and operation in LOCAL_DESTINATION_OPERATIONS and journal.payload.get("owner") != recovery_owner():
+        raise TransactionRecoveryError(f"Interrupted '{operation}' affects local folders. Resume recovery on the computer that started it. Journal: '{journal.path}'.")
+
     state = journal.payload["state"]
     data = journal.payload["payload"]
     if operation == "snapshot_tree":

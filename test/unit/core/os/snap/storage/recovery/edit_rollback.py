@@ -52,6 +52,7 @@ def _scenario(tmp_path, plan, *, state="prepared", legacy=False):
     journal = SnapshotTransactionJournal.begin(root, "edit", payload)
     if legacy:
         journal.payload["version"] = 1
+        journal.payload["scope_root"] = root.resolve().as_posix()
         journal.payload["payload"].pop("rollback_phase", None)
         journal._write()
     old_json = metadata_path.read_bytes()

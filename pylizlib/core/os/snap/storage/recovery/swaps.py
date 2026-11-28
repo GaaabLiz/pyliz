@@ -50,14 +50,16 @@ class ReplacementSwap:
         had_original (bool): Whether the operation planned to replace an existing entry.
         publication (ReplacementPublication | None): Persisted identities, absent before publication is prepared.
         tracked (bool): Whether the journal format records publication identities.
+        portable (bool): Whether paths are constrained to one shared filesystem scope.
     """
 
-    def __init__(self, entry: ReplacementEntry, *, tracked: bool = True):
+    def __init__(self, entry: ReplacementEntry, *, tracked: bool = True, portable: bool = False):
         """Bind the paths and check the shape of any recorded ownership evidence.
 
         Args:
             entry (ReplacementEntry): Swap issued by the writer or checked by the recovery path validator.
             tracked (bool): Whether the journal format records publication identities.
+            portable (bool): Interpret identity independently of the mount device number.
 
         Returns:
             None: When the entry's publication record is valid or still absent.
@@ -69,6 +71,7 @@ class ReplacementSwap:
         self.had_original = entry["had_original"]
         self.publication: ReplacementPublication | None = None
         self.tracked = tracked
+        self.portable = portable
         if tracked and "publication" in entry:
             proof = entry["publication"]
             if not isinstance(proof, dict) or not _valid_identity(proof.get("staged")) or "original" not in proof:
@@ -114,20 +117,20 @@ class ReplacementSwap:
             FileExistsError: Another process occupied a name before the exclusive rename.
         """
         proof = self.publication
-        if proof is None or _identity(self.stage) != proof["staged"]:
+        if proof is None or not self._same_identity(_identity(self.stage), proof["staged"]):
             raise self._conflict("the staging copy does not match the publication record")
         if entry_exists(self.backup):
-            if _identity(self.backup) != proof["original"]:
+            if not self._same_identity(_identity(self.backup), proof["original"]):
                 raise self._conflict("the backup does not match the original")
         elif self.had_original:
-            if _identity(self.original) != proof["original"]:
+            if not self._same_identity(_identity(self.original), proof["original"]):
                 raise self._conflict("the original changed before publication")
             rename_and_sync(self.original, self.backup, exclusive=True)
-            if _identity(self.backup) != proof["original"]:
+            if not self._same_identity(_identity(self.backup), proof["original"]):
                 raise self._conflict("the entry moved to backup does not match the original")
 
         rename_and_sync(self.stage, self.destination, exclusive=True)
-        if _identity(self.destination) != proof["staged"]:
+        if not self._same_identity(_identity(self.destination), proof["staged"]):
             raise self._conflict("the published entry does not match the staging copy")
 
     def rollback(self) -> None:
@@ -148,11 +151,11 @@ class ReplacementSwap:
                 raise self._conflict("the journal cannot identify the entry at the destination")
         else:
             stage_identity = _identity(self.stage)
-            if stage_identity is not None and stage_identity != proof["staged"]:
+            if stage_identity is not None and not self._same_identity(stage_identity, proof["staged"]):
                 raise self._conflict(f"unexpected entry at staging path '{self.stage}'")
-            if have_backup and _identity(self.backup) != proof["original"]:
+            if have_backup and not self._same_identity(_identity(self.backup), proof["original"]):
                 raise self._conflict("the backup does not match the original")
-            published = stage_identity is None and _identity(self.destination) == proof["staged"]
+            published = stage_identity is None and self._same_identity(_identity(self.destination), proof["staged"])
             if published:
                 if self.had_original and not have_backup:
                     raise self._conflict("the original backup is missing")
@@ -160,7 +163,7 @@ class ReplacementSwap:
                 # Park instead of deleting at the live name. A crash can then
                 # resume rollback from staging without mistaking the original for our copy.
                 self._move_without_overwriting(self.destination, self.stage)
-                if _identity(self.stage) != proof["staged"]:
+                if not self._same_identity(_identity(self.stage), proof["staged"]):
                     self._move_without_overwriting(self.stage, self.destination)
                     raise self._conflict("the destination changed while it was being moved back to staging")
 
@@ -168,7 +171,7 @@ class ReplacementSwap:
             if entry_exists(self.destination) or entry_exists(self.original):
                 raise self._conflict("a different entry occupies the destination")
             self._move_without_overwriting(self.backup, self.original)
-            if proof is not None and _identity(self.original) != proof["original"]:
+            if proof is not None and not self._same_identity(_identity(self.original), proof["original"]):
                 raise self._conflict("the restored entry does not match the original")
 
     def complete(self, *, committed: bool) -> None:
@@ -199,10 +202,25 @@ class ReplacementSwap:
         if not entry_exists(self.destination):
             raise self._conflict("the published destination is missing")
         if proof is not None and not committed:
-            if _identity(self.destination) != proof["staged"]:
+            if not self._same_identity(_identity(self.destination), proof["staged"]):
                 raise self._conflict("the destination does not match the published copy")
-            if entry_exists(self.backup) and _identity(self.backup) != proof["original"]:
+            if entry_exists(self.backup) and not self._same_identity(_identity(self.backup), proof["original"]):
                 raise self._conflict("the backup does not match the original")
+
+    def _same_identity(self, current: list[int] | None, recorded: list[int] | None) -> bool:
+        """Compare durable entry evidence within the appropriate filesystem boundary.
+
+        Args:
+            current (list[int] | None): Entry evidence from the current mount, or None for an absent entry.
+            recorded (list[int] | None): Evidence persisted before publication.
+
+        Returns:
+            bool: True if both entries are absent or match. Shared swaps compare inode and modification time
+                and use the birth time when both clients provide it. Their validated scope binds the device.
+        """
+        if not self.portable or current is None or recorded is None:
+            return current == recorded
+        return current[1:3] == recorded[1:3] and (not current[3] or not recorded[3] or current[3] == recorded[3])
 
     def _move_without_overwriting(self, source: Path, target: Path) -> None:
         """Move a recovery entry without overwriting a name created between checks.
@@ -261,8 +279,8 @@ def rollback_replacements(journal: SnapshotTransactionJournal, entries: list[Rep
     Raises:
         TransactionRecoveryError: Conflicts remain or the recorded rollback phase is invalid.
     """
-    tracked = journal.payload.get("version") == 3
-    swaps = [ReplacementSwap(entry, tracked=tracked) for entry in entries]
+    tracked = journal.tracks_publication
+    swaps = [ReplacementSwap(entry, tracked=tracked, portable=journal.portable_swap) for entry in entries]
     data = journal.payload["payload"]
     if tracked and "rollback_swaps_complete" in data:
         if data["rollback_swaps_complete"] is not True or any(entry_exists(swap.backup) for swap in swaps):

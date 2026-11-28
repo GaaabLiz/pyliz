@@ -36,11 +36,18 @@ def test_codec_retains_validation_order(tmp_path, changes, message):
 
 def test_v2_is_reserved_for_edit_rollback_progress(tmp_path):
     """Old readers must reject resumable edit journals rather than ignore their new progress fields."""
+    payload = {"version": 2, "scope_root": tmp_path.as_posix(), "operation": "edit", "state": "prepared", "payload": {"rollback_phase": "not_started"}}
+    JournalCodec.validate(payload, tmp_path)
+    for operation in ["install", "sync", "replace_snapshot"]:
+        payload["operation"] = operation
+        with pytest.raises(TransactionRecoveryError, match="Unsupported"):
+            JournalCodec.validate(payload, tmp_path)
+
+
+def test_new_edits_keep_rollback_progress_with_a_portable_scope(tmp_path):
+    """New edits retain their decision across different catalogue mounts."""
     journal = SnapshotTransactionJournal.begin(tmp_path, "edit")
-    assert journal.payload["version"] == 2
+    assert journal.payload["version"] == 4
+    assert journal.payload["scope_root"] == tmp_path.name
     assert journal.payload["payload"]["rollback_phase"] == "not_started"
     JournalCodec.validate(journal.payload, tmp_path)
-    for operation in ["install", "sync", "replace_snapshot"]:
-        journal.payload["operation"] = operation
-        with pytest.raises(TransactionRecoveryError, match="Unsupported"):
-            JournalCodec.validate(journal.payload, tmp_path)

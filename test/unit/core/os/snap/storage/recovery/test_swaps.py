@@ -34,6 +34,7 @@ def test_legacy_recovery_preserves_an_occupied_destination_and_backup(replacemen
     destination.mkdir()
     (destination / "foreign").write_text("new data")
     journal.payload["version"] = 1
+    journal.payload["scope_root"] = scope.resolve().as_posix()
     journal.set_state("prepared")
 
     with pytest.raises(TransactionRecoveryError, match="cannot identify"):

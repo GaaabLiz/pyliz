@@ -55,7 +55,8 @@ class EditRollback:
             phase = "not_started"
 
         # Re-persist even an existing marker: a previous failed write may have changed this live object only.
-        self.journal.payload["version"] = 2
+        if self.journal.payload["version"] == 1:
+            self.journal.payload["version"] = 2
         self.journal.update_payload(rollback_phase=phase)
         if phase == "not_started":
             self.journal.update_payload(rollback_phase="parking")

@@ -11,7 +11,17 @@ from pylizlib.core.os.filesystem.entries import remove_entry as _remove_path
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.coordination import register_active_journal
-from pylizlib.core.os.snap.storage.recovery.models import JOURNAL_FILENAME, TRACKED_REPLACEMENT_OPERATIONS, TRANSACTION_DIRECTORY, VALID_STATES, JournalCodec
+from pylizlib.core.os.snap.storage.recovery.models import (
+    JOURNAL_FILENAME,
+    LOCAL_DESTINATION_OPERATIONS,
+    PORTABLE_JOURNAL_OPERATIONS,
+    PORTABLE_JOURNAL_VERSION,
+    TRACKED_REPLACEMENT_OPERATIONS,
+    TRANSACTION_DIRECTORY,
+    VALID_STATES,
+    JournalCodec,
+)
+from pylizlib.core.os.snap.storage.recovery.owner import recovery_owner
 from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
 _VALID_STATES = VALID_STATES
@@ -69,12 +79,25 @@ class SnapshotTransactionJournal:
 
         Notes:
             A non-empty payload dictionary is retained by reference; None or an empty dictionary uses a new empty
-            mapping, matching the existing truthiness rule. Edits use v2 and initialize ``rollback_phase``.
-            Directory swaps record publication identities in v3, which older readers cannot safely replay.
+            mapping, matching the existing truthiness rule. Version 4 binds local-folder recovery to its
+            initiating computer and locates shared data relative to the catalogue.
         """
         scope_root = Path(scope_root).resolve(strict=False)
         if not scope_root.is_dir() or is_link_or_junction(scope_root):
             raise ValueError(f"Transaction scope '{scope_root}' must be a real directory.")
+        portable = operation in PORTABLE_JOURNAL_OPERATIONS
+        data = {
+            "version": PORTABLE_JOURNAL_VERSION if portable else 1,
+            "scope_root": JournalCodec.scope_name(scope_root, operation) if portable else scope_root.as_posix(),
+            "operation": operation,
+            "state": "prepared",
+            "payload": payload or {},
+        }
+        if operation in LOCAL_DESTINATION_OPERATIONS:
+            data["owner"] = recovery_owner()
+        if operation == "edit":
+            data["payload"].setdefault("rollback_phase", "not_started")
+
         transactions_path = scope_root / TRANSACTION_DIRECTORY
         if is_link_or_junction(transactions_path):
             raise ValueError(f"Transaction directory '{transactions_path}' cannot be a link.")
@@ -84,20 +107,6 @@ class SnapshotTransactionJournal:
         workspace = transactions_path / uuid.uuid4().hex
         workspace.mkdir()
         register_active_journal(workspace)
-        version = 1
-        if operation == "edit":
-            version = 2
-        elif operation in TRACKED_REPLACEMENT_OPERATIONS:
-            version = 3
-        data = {
-            "version": version,
-            "scope_root": scope_root.as_posix(),
-            "operation": operation,
-            "state": "prepared",
-            "payload": payload or {},
-        }
-        if operation == "edit":
-            data["payload"].setdefault("rollback_phase", "not_started")
         journal = cls(workspace, data)
         try:
             if not _sync_directory(transactions_path):
@@ -111,6 +120,33 @@ class SnapshotTransactionJournal:
                 pass
             raise
         return journal
+
+    @property
+    def scope_root(self) -> Path:
+        """Locate the scope from the private workspace on the current mount.
+
+        Returns:
+            Path: Scope directory containing the transaction directory.
+        """
+        return self.workspace.parent.parent
+
+    @property
+    def tracks_publication(self) -> bool:
+        """Check whether recovery is required to prove the identity of each swap.
+
+        Returns:
+            bool: True for tracked replacement operations in v3 and later.
+        """
+        return self.payload.get("version") in {3, PORTABLE_JOURNAL_VERSION} and self.payload.get("operation") in TRACKED_REPLACEMENT_OPERATIONS
+
+    @property
+    def portable_swap(self) -> bool:
+        """Check whether the swap is entirely within one shared catalogue scope.
+
+        Returns:
+            bool: True for v4 snapshot and sync swaps, whose paths may be observed on different mounts.
+        """
+        return self.payload.get("version") == PORTABLE_JOURNAL_VERSION and self.payload.get("operation") in {"snapshot_tree", "sync"}
 
     def set_state(self, state: str) -> None:
         """Atomically persist the next recovery decision.
@@ -230,7 +266,7 @@ class SnapshotTransactionJournal:
         Returns:
             None: No return value; failure handling follows this operation's contract.
         """
-        SnapshotSerializer.write_text(self.path, JournalCodec.encode(self.payload))
+        SnapshotSerializer.write_text(self.path, JournalCodec.encode(self.payload, self.scope_root))
 
 
 def recover_pending_transactions(scope_root: Path, storage=None) -> list[str]:

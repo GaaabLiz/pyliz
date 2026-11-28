@@ -185,18 +185,18 @@ def _validate_replacement_entries(operation: str, data: dict, storage, workspace
     _validate_metadata_paths(data, storage, workspace)
 
 
-def _complete_replacements(data: dict, *, tracked: bool, committed: bool) -> None:
+def _complete_replacements(journal: SnapshotTransactionJournal, data: dict, *, committed: bool) -> None:
     """Confirm every decided replacement before allowing cleanup.
 
     Args:
+        journal (SnapshotTransactionJournal): Journal determining the replacement identity policy.
         data (dict): Operation-specific payload, validated before destructive recovery actions.
-        tracked (bool): Whether the journal records the identities of published copies.
         committed (bool): Whether only post-commit cleanup remains.
 
     Returns:
         None: When each live copy meets its recovery policy.
     """
-    swaps = [ReplacementSwap(entry, tracked=tracked) for entry in data["entries"]]
+    swaps = [ReplacementSwap(entry, tracked=journal.tracks_publication, portable=journal.portable_swap) for entry in data["entries"]]
     for swap in swaps:
         swap.complete(committed=committed)
 
@@ -425,13 +425,12 @@ def recover_manifest_restore(journal: SnapshotTransactionJournal, state: str, da
             is retained.
     """
     _validate_manifest_restore_entries(data, journal.workspace)
-    tracked = journal.payload.get("version") == 3
     if state in {"prepared", "rollback_decided"}:
         rollback_replacements(journal, data["entries"])
         journal.cleanup()
         return
     if state in {"commit_decided", "committed"}:
-        _complete_replacements(data, tracked=tracked, committed=state == "committed")
+        _complete_replacements(journal, data, committed=state == "committed")
         if state == "commit_decided":
             journal.set_state("committed")
         _cleanup_replacements(data)
@@ -457,7 +456,6 @@ def recover_replacements(journal: SnapshotTransactionJournal, state: str, data: 
         None: No return value.
     """
     _validate_replacement_entries(operation, data, storage, journal.workspace)
-    tracked = journal.payload.get("version") == 3
     if state in {"prepared", "rollback_decided"}:
         rollback_replacements(journal, data["entries"])
         for path in data.get("staging_roots", []):
@@ -467,7 +465,7 @@ def recover_replacements(journal: SnapshotTransactionJournal, state: str, data: 
         journal.cleanup()
         return
     if state in {"commit_decided", "committed"}:
-        _complete_replacements(data, tracked=tracked, committed=state == "committed")
+        _complete_replacements(journal, data, committed=state == "committed")
         if state == "commit_decided":
             _publish_new_metadata(journal, data, storage)
             if operation == "install" and "installed_destinations" in data:

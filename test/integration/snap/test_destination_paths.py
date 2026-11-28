@@ -102,6 +102,7 @@ def test_recovery_retains_lexical_parent_paths_without_links(snapshot_workspace:
     assert ".." in journal["payload"]["entries"][0]["destination"]
     if legacy_normalized:
         journal["version"] = 1
+        journal["scope_root"] = journal_path.parent.parent.parent.resolve().as_posix()
         for entry in journal["payload"]["entries"]:
             del entry["publication"]
             for name in ("stage", "stage_root", "destination", "backup"):

@@ -70,7 +70,7 @@ def test_replacement_preserves_recreated_destination_and_original(replacement, m
 
     (journal_path,) = catalogue.path_catalogue.rglob("journal.json")
     transaction = json.loads(journal_path.read_text())
-    assert transaction["version"] == 3
+    assert transaction["version"] == 4
     assert (destination / "new-only.txt").read_text() == "other application's content"
     (original,) = displaced
     assert (original / "old-only.txt").read_text() == "previous live content"
