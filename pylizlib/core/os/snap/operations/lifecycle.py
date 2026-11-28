@@ -9,6 +9,7 @@ from pylizlib.core.os.filesystem.directories import remove_directory_or_move_to_
 from pylizlib.core.os.snap.callbacks import report_directory_progress
 from pylizlib.core.os.snap.domain import validate_directory_component
 from pylizlib.core.os.snap.model_state import CapturedContentState
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, report_progress, with_operation_feedback
 from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated, observer_callback
@@ -73,8 +74,8 @@ class SnapshotLifecycle:
             assert_destination_outside_source(association.original_path, self.storage.path_catalogue)
         with catalogue_access(self.storage.path_catalogue):
             validate_associations_outside_backups(self.storage.snapshot, self.storage.settings.backup_path)
-            progress_callback = observer_callback(progress_callback)
-            message_callback = observer_callback(message_callback)
+            progress_callback = with_operation_feedback(observer_callback(progress_callback), report_progress)
+            message_callback = with_operation_feedback(observer_callback(message_callback), report_detail)
             self.storage.path_catalogue.mkdir(parents=True, exist_ok=True)
             recover_storage_transactions(self.storage)
             if not replace_existing and (self.storage.path_snapshot.exists() or self.storage.path_snapshot.is_symlink()):
@@ -95,6 +96,7 @@ class SnapshotLifecycle:
             previous_state = CapturedContentState.capture(self.storage.snapshot)
             logger.info("Creating snapshot id=%s associations=%s", self.storage.snapshot.id, len(self.storage.snapshot.directories))
             try:
+                report_phase(SnapshotOperationPhase.COPYING)
                 self._stage_snapshot_contents(staging_path, progress_callback, message_callback)
                 self._publish_created_snapshot(journal, had_original, replace_existing)
             except Exception as error:
@@ -124,6 +126,7 @@ class SnapshotLifecycle:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
         recover_storage_transactions(self.storage)
+        report_phase(SnapshotOperationPhase.PUBLISHING)
         remove_directory_or_move_to_temp(self.storage.root_path(), message_callback=message_callback)
         try:
             InstalledCopyRegistry(self.storage.path_catalogue).set(self.storage.snapshot.id, [])

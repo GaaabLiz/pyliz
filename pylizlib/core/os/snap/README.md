@@ -458,15 +458,40 @@ in use, because processes must refer to the same file. Archives cannot
 introduce this operational name, including its Windows variants; a file with
 the same name inside an association remains ordinary user content.
 
-Progress and message callbacks can call `get_all()`, `get_by_id()`, and
-`exists()` on the current catalogue. Implicit recovery skips journals created
-by the active operation. Callbacks cannot start edits, backups, or exports;
-these attempts, as well as access from other threads or processes during an
-operation, raise `SnapshotBusyError` (exported from `pylizlib.core.os.snap`)
-before changing data. The caller can retry after the operation finishes. An
-exception or process crash releases the lock; the next call can recover
-pending journals. Workers created with `fork` discard inherited leases and
-descriptors and must acquire the lock themselves.
+Wrap a public API call in `run_snapshot_operation()` to wait while another
+request owns the catalogue. In a desktop application, make the call from a
+background worker and forward its events to the UI thread.
+
+```python
+from pylizlib.core.os.snap import run_snapshot_operation
+
+result = run_snapshot_operation(
+    lambda: catalogue.install_with_result(snapshot),
+    on_update=lambda update: events.put(update),
+    is_cancelled=cancel_requested.is_set,
+)
+```
+
+The callback receives a `SnapshotOperationUpdate` on the worker thread.
+`phase` describes the current work, `progress` is the phase percentage
+or `None`, and `detail` can identify the current item. Contention reports
+`WAITING_FOR_CATALOGUE`. A cancellation request during waiting raises
+`SnapshotOperationCancelled`; work that has started follows the operation's
+usual completion and rollback rules. Search supports its existing cancellable
+scan callback as well. Event callbacks should return promptly and must not
+enter the catalogue. Faults accessing the share are reported as failures.
+
+Calls made without the wrapper keep immediate `SnapshotBusyError` on
+contention. Their existing progress and message callbacks can call
+`get_all()`, `get_by_id()`, and `exists()` on the current catalogue.
+Implicit recovery skips journals created by the active operation, and mutation
+from a callback is rejected. Closing the native lock releases the catalogue
+after success or failure. Workers created with `fork` discard inherited
+leases and descriptors and must acquire the lock themselves.
+
+For a dashboard, `catalogue.get_overview()` reads snapshots, statistics and
+the configured backup list in one request. Even a catalogue read can run
+recovery first, so it shares the exclusive gate.
 
 Locks coordinate library callers that share the same catalogue. Applications
 must also serialize operations on different catalogues that install into the

@@ -17,7 +17,8 @@ from __future__ import annotations
 
 import codecs
 import stat
-from contextlib import nullcontext
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -33,7 +34,8 @@ from pylizlib.core.os.filesystem.tree import iter_tree_entry_stats_strict
 from pylizlib.core.os.snap.callbacks import SnapshotProgressCallback
 from pylizlib.core.os.snap.catalogue import SnapshotCatalogue
 from pylizlib.core.os.snap.domain import Snapshot
-from pylizlib.core.os.snap.storage.coordination import catalogue_access, observer_callback
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
+from pylizlib.core.os.snap.storage.coordination import observer_callback
 
 
 class QueryType(Enum):
@@ -249,8 +251,11 @@ class SnapshotSearcher:
         if params.query_type == QueryType.REGEX and compiled_regex is None:
             return page.results
 
-        snapshot_path = self.catalogue.get_snap_directory_path(snapshot)
-        self._search_in_snapshot_path(snapshot, snapshot_path, params, compiled_regex, on_progress, page)
+        with self._catalogue_read():
+            snapshot_path = self.catalogue.get_snap_directory_path(snapshot)
+            cancelled, _ = self._search_in_snapshot_path(snapshot, snapshot_path, params, compiled_regex, observer_callback(on_progress), page)
+            if cancelled:
+                report_phase(SnapshotOperationPhase.CANCELLED)
         logger.debug("Finished snapshot search snapshot=%s results=%s", snapshot.id, len(page.results))
         return page.results
 
@@ -285,19 +290,19 @@ class SnapshotSearcher:
             the same version.
         """
         pattern = self._compile_regex(params, raise_invalid=True)
-        catalogue = self.catalogue
-        access = catalogue_access(catalogue.path_catalogue, write=False) if isinstance(catalogue, SnapshotCatalogue) else nullcontext()
-        with access:
-            if isinstance(catalogue, SnapshotCatalogue):
-                stored_snapshot = catalogue.get_by_id(snapshot.id)
-                if stored_snapshot is None:
+        with self._catalogue_read():
+            if isinstance(self.catalogue, SnapshotCatalogue):
+                stored = self.catalogue.get_by_id(snapshot.id)
+                if stored is None:
                     raise FileNotFoundError(f"Could not load stored snapshot '{snapshot.id}'.")
-                snapshot = stored_snapshot
-            snapshot_path = catalogue.get_snap_directory_path(snapshot)
+                snapshot = stored
+            snapshot_path = self.catalogue.get_snap_directory_path(snapshot)
 
             # Allow one extra match to distinguish a full page from a truncated one.
             page = _ResultPage(params.result_offset, params.max_results + 1)
             cancelled, file_limit_exceeded = self._search_in_snapshot_path(snapshot, snapshot_path, params, pattern, observer_callback(on_progress), page, detailed=True)
+        if cancelled:
+            report_phase(SnapshotOperationPhase.CANCELLED)
         return SnapshotSearchReport(page.results[: params.max_results], cancelled, page.full, file_limit_exceeded)
 
     @staticmethod
@@ -345,12 +350,27 @@ class SnapshotSearcher:
         if params.query_type == QueryType.REGEX and compiled_regex is None:
             return page.results
 
-        for snapshot in snapshots:
-            if page.full:
-                break
-            snapshot_path = self.catalogue.get_snap_directory_path(snapshot)
-            self._search_in_snapshot_path(snapshot, snapshot_path, params, compiled_regex, on_progress, page)
+        callback = observer_callback(on_progress)
+        with self._catalogue_read():
+            for snapshot in snapshots:
+                if page.full:
+                    break
+                snapshot_path = self.catalogue.get_snap_directory_path(snapshot)
+                self._search_in_snapshot_path(snapshot, snapshot_path, params, compiled_regex, callback, page)
         return page.results
+
+    @contextmanager
+    def _catalogue_read(self) -> Iterator[None]:
+        """Hold the catalogue throughout discovery and content reads.
+
+        Yields:
+            None: The catalogue gate is held when the path provider is a SnapshotCatalogue.
+        """
+        if isinstance(self.catalogue, SnapshotCatalogue):
+            with self.catalogue._access(write=False):
+                yield
+        else:
+            yield
 
     @staticmethod
     def _new_page(params: SnapshotSearchParams) -> _ResultPage:
@@ -426,6 +446,7 @@ class SnapshotSearcher:
             logger.warning(message)
             return False, False
 
+        report_phase(SnapshotOperationPhase.SEARCHING, detail=snapshot.name)
         files_to_search, cancelled = self._collect_files(
             snapshot,
             snapshot_path,
@@ -443,6 +464,7 @@ class SnapshotSearcher:
         for index, file_path in enumerate(files_to_search, 1):
             if page.full:
                 break
+            report_phase(SnapshotOperationPhase.SEARCHING, progress=100 * (index - 1) // total_files, detail=file_path.name)
             if on_progress and on_progress(file_path.name, total_files, index) is False:
                 return True, file_limit_exceeded
 

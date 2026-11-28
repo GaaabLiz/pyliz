@@ -217,6 +217,62 @@ class SnapshotBackupInfo:
 
 
 @dataclass(frozen=True)
+class SnapshotCatalogueView:
+    """Data loaded together for a catalogue overview.
+
+    Attributes:
+        snapshots (list[Snapshot]): Current published snapshots.
+        statistics (SnapshotCatalogueStatistics | None): Summary when available.
+        backups (list[SnapshotBackupInfo] | None): Backup listing when available.
+    """
+
+    snapshots: list["Snapshot"]
+    statistics: "SnapshotCatalogueStatistics | None"
+    backups: list[SnapshotBackupInfo] | None
+
+    @property
+    def backup_count(self) -> int | None:
+        """Count identified automatic backups from the loaded listing.
+
+        Returns:
+            int | None: Number of identified backups, or None when listing failed.
+        """
+        if self.backups is None:
+            return None
+        return sum(
+            1
+            for backup in self.backups
+            if not backup.is_export and backup.backup_type in (BackupType.ASSOCIATED_DIRECTORIES, BackupType.SNAPSHOT_DIRECTORY) and backup.created_at is not None and bool(backup.snapshot_id)
+        )
+
+
+@dataclass(frozen=True)
+class SnapshotInstallationPlan:
+    """Describe one snapshot's destinations and requested installation mode.
+
+    Attributes:
+        catalogue_path (Path): Catalogue used to read the plan.
+        snapshot_id (str): Snapshot selected by the caller.
+        associations (tuple[tuple[str, Path], ...]): Association IDs and destinations in order.
+        clear_destination (bool): Replace entire roots when True, or merge when False.
+    """
+
+    catalogue_path: Path
+    snapshot_id: str
+    associations: tuple[tuple[str, Path], ...]
+    clear_destination: bool
+
+    @property
+    def paths(self) -> list[Path]:
+        """List target paths in association order.
+
+        Returns:
+            list[Path]: Paths to show for confirmation.
+        """
+        return [path for _, path in self.associations]
+
+
+@dataclass(frozen=True)
 class SnapshotOperationResult:
     """Report the automatic backup produced by a successful catalogue operation.
 

@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from pylizlib.core.os.snap.domain import validate_directory_component
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry
 from pylizlib.core.os.snap.storage.recovery.swaps import ReplacementSwap, rollback_replacements
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError
@@ -46,6 +47,7 @@ def publish_snapshot_replacement(journal: SnapshotTransactionJournal) -> None:
     entry = _snapshot_replacement(journal)
     entry["publication"] = ReplacementSwap(entry).record()
     journal.update_payload(publication=entry["publication"])
+    report_phase(SnapshotOperationPhase.PUBLISHING)
     journal.set_state("commit_decided")
     ReplacementSwap(entry).publish()
     journal.set_state("committed")

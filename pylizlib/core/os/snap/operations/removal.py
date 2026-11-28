@@ -7,6 +7,7 @@ from pathlib import Path
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.domain import SnapDirAssociation
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase, report_progress
 from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.backup.creation import verify_displaced_sources
 from pylizlib.core.os.snap.operations.destinations import validate_destructive_destinations
@@ -72,6 +73,7 @@ def remove_confirmed_associations(
         SourceChangedError: Verification found a discrepancy and the displaced directories were restored.
         ValueError: Confirmed paths changed, backup storage is unset, or a destination is unsafe.
     """
+    report_phase(SnapshotOperationPhase.VALIDATING)
     targets = existing_associations(storage)
     if {path for _, path in targets} != set(expected_paths):
         raise ValueError("The associated folders changed. Review the list and try again.")
@@ -92,6 +94,7 @@ def remove_confirmed_associations(
     journal = SnapshotTransactionJournal.begin(storage.path_snapshot, "remove_associations", {"entries": entries})
     displaced = {}
     try:
+        report_phase(SnapshotOperationPhase.PUBLISHING)
         for index, (association, path) in enumerate(targets):
             holding_path = removal_displacement(journal, path, index)
             assert_no_link_components(path)
@@ -101,13 +104,16 @@ def remove_confirmed_associations(
                 raise FileExistsError(holding_path)
             rename_and_sync(path, holding_path)
             displaced[association.directory_name] = holding_path
+            report_progress(100 * (index + 1) // len(targets))
 
         if verify_backup:
+            report_phase(SnapshotOperationPhase.VERIFYING)
             verify_displaced_sources(archive, displaced, subject="Associated folder")
     except Exception:
         journal.decide_rollback(storage)
         raise
 
+    report_phase(SnapshotOperationPhase.FINALIZING)
     journal.set_state("commit_decided")
     journal.recover(storage)
     return archive

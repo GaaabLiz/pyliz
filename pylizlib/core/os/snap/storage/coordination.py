@@ -12,13 +12,26 @@ from dataclasses import dataclass, field
 from functools import wraps
 from operator import attrgetter
 from pathlib import Path
+from time import sleep
 from typing import Any
 from weakref import WeakValueDictionary
 
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.locking import FileLock, FileLockBusyError
+from pylizlib.core.os.snap.operation import (
+    SnapshotOperationPhase,
+    check_wait_cancelled,
+    in_operation_callback,
+    report_detail,
+    report_phase,
+    report_progress,
+    reset_operation_feedback,
+    wait_requested,
+    with_operation_feedback,
+)
 
 CATALOGUE_LOCK_FILENAME = ".pyliz_snapshot.lock"
+_WAIT_INTERVAL_SECONDS = 0.1
 _in_observer = ContextVar("snapshot_observer", default=False)
 
 
@@ -32,7 +45,7 @@ class _CatalogueLease:
 
     Attributes:
         root (Path): Canonical catalogue path shared by cooperating callers.
-        lock (threading.RLock): Nonblocking thread gate, reentrant only for the owning thread.
+        lock (threading.RLock): Thread gate, reentrant only for the owning thread.
         depth (int): Number of nested internal calls holding this lease.
         owner (int | None): Owning thread identity, cleared on outermost context exit.
         active_journals (set[Path]): Workspaces created by this invocation and excluded from implicit recovery.
@@ -59,6 +72,7 @@ def _reset_coordination_after_fork() -> None:
     _leases = WeakValueDictionary()
     _leases_gate = threading.Lock()
     _in_observer.set(False)
+    reset_operation_feedback()
 
 
 if hasattr(os, "register_at_fork"):
@@ -70,8 +84,8 @@ def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavaila
     """Hold one catalogue gate across recovery, preflight, publication and cleanup.
 
     Internal calls on the owning thread reuse the gate. Metadata queries from
-    callbacks are allowed; mutations from callbacks and competing threads or
-    processes fail immediately, avoiding callback deadlocks and stale recovery.
+    legacy callbacks are allowed. Observed requests wait on contention;
+    legacy requests retain their immediate contention error.
 
     Args:
         path_catalogue (Path): Catalogue root; missing parents are created as for normal catalogue initialization.
@@ -87,13 +101,17 @@ def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavaila
         OSError: Native locking is unavailable and access to the old catalogue is required.
         ValueError: The persistent sidecar is unsafe.
     """
+    if in_operation_callback():
+        raise SnapshotBusyError("Snapshot operation callbacks cannot access a catalogue.")
     if write and _in_observer.get():
         raise SnapshotBusyError("Snapshot callback observers cannot start a modifying operation.")
+    wait = wait_requested() and not _in_observer.get()
     root = Path(path_catalogue)
     try:
         root = root.resolve(strict=False)
-    except OSError:
+    except OSError as error:
         if not allow_unavailable:
+            report_phase(SnapshotOperationPhase.CATALOGUE_UNAVAILABLE, detail=str(error))
             raise
         root = root.absolute()
     key = os.path.normcase(str(root))
@@ -103,7 +121,13 @@ def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavaila
             lease = _CatalogueLease(root)
             _leases[key] = lease
     if not lease.lock.acquire(blocking=False):
-        raise SnapshotBusyError(f"Snapshot catalogue '{root}' is busy with another active operation.")
+        if not wait:
+            raise SnapshotBusyError(f"Snapshot catalogue '{root}' is busy with another active operation.")
+        report_phase(SnapshotOperationPhase.WAITING_FOR_CATALOGUE)
+        while True:
+            check_wait_cancelled()
+            if lease.lock.acquire(timeout=_WAIT_INTERVAL_SECONDS):
+                break
     try:
         if lease.depth:
             previous_journals = lease.active_journals.copy()
@@ -114,21 +138,33 @@ def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavaila
                 lease.active_journals.intersection_update(previous_journals)
                 lease.depth -= 1
             return
+        check_wait_cancelled()
         with ExitStack() as resources:
             try:
                 if not allow_unavailable:
                     root.mkdir(parents=True, exist_ok=True)
-                resources.enter_context(FileLock(root / CATALOGUE_LOCK_FILENAME))
+                while True:
+                    try:
+                        resources.enter_context(FileLock(root / CATALOGUE_LOCK_FILENAME))
+                        break
+                    except FileLockBusyError as error:
+                        if not wait:
+                            raise SnapshotBusyError(f"Snapshot catalogue '{root}' is busy with another process.") from error
+                        report_phase(SnapshotOperationPhase.WAITING_FOR_CATALOGUE)
+                        check_wait_cancelled()
+                        sleep(_WAIT_INTERVAL_SECONDS)
+                        check_wait_cancelled()
                 logger.debug("Acquired snapshot catalogue gate at '%s'.", root)
-            except FileLockBusyError as error:
-                raise SnapshotBusyError(f"Snapshot catalogue '{root}' is busy with another process.") from error
             except OSError as error:
                 if not allow_unavailable:
+                    report_phase(SnapshotOperationPhase.CATALOGUE_UNAVAILABLE, detail=str(error))
                     raise
                 logger.debug("Cannot lock previous catalogue '%s' while switching away: %s", root, error)
+            check_wait_cancelled()
             lease.owner = threading.get_ident()
             lease.depth = 1
             try:
+                report_phase(SnapshotOperationPhase.PREPARING)
                 yield
             finally:
                 lease.active_journals.clear()
@@ -243,9 +279,11 @@ def coordinated(scope_attribute: str) -> Callable:
             """
             with catalogue_access(get_scope(owner)):
                 bound = signature.bind(owner, *args, **kwargs)
-                for name in ("progress_callback", "message_callback"):
-                    if name in bound.arguments:
-                        bound.arguments[name] = observer_callback(bound.arguments[name])
+                for name, report in (("progress_callback", report_progress), ("message_callback", report_detail)):
+                    if name in signature.parameters:
+                        callback = observer_callback(bound.arguments.get(name))
+                        if callback is not None or wait_requested():
+                            bound.arguments[name] = with_operation_feedback(callback, report)
                 return method(*bound.args, **bound.kwargs)
 
         return invoke

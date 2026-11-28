@@ -8,6 +8,7 @@ from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.durability import rename_and_sync as rename_and_sync
 from pylizlib.core.os.filesystem.durability import sync_directory as _sync_directory
 from pylizlib.core.os.filesystem.entries import remove_entry as _remove_path
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.coordination import register_active_journal
 from pylizlib.core.os.snap.storage.recovery.models import JOURNAL_FILENAME, TRACKED_REPLACEMENT_OPERATIONS, TRANSACTION_DIRECTORY, VALID_STATES, JournalCodec
@@ -150,6 +151,7 @@ class SnapshotTransactionJournal:
             False can mean cleanup partially succeeded before failing. A missing subset of backup entries must not
             trigger a new rollback after the content commit.
         """
+        report_phase(SnapshotOperationPhase.FINALIZING)
         failed = False
         for path in cleanup_paths:
             try:
@@ -218,6 +220,7 @@ class SnapshotTransactionJournal:
         Returns:
             None: No return value; failure handling follows this operation's contract.
         """
+        report_phase(SnapshotOperationPhase.ROLLING_BACK)
         self.set_state("rollback_decided")
         self.recover(storage)
 
