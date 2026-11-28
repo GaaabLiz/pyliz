@@ -441,7 +441,7 @@ def test_extraction_helper_preserves_bad_zip_and_io_error_mapping(tmp_path):
         extract_zip(archive, tmp_path / "output")
     with zipfile.ZipFile(archive, "w") as handle:
         handle.writestr("value", "value")
-    with patch.object(zipfile.ZipFile, "extractall", side_effect=OSError("disk failed")):
+    with patch.object(zipfile.ZipFile, "open", side_effect=OSError("disk failed")):
         with pytest.raises(OSError, match="Failed to extract zip file.*disk failed"):
             extract_zip(archive, tmp_path / "output")
 

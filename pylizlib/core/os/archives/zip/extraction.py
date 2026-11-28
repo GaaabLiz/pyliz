@@ -1,14 +1,49 @@
 """Extract validated ZIP members with per-device capacity checks."""
 
 import os
+import shutil
 import stat
 import zipfile
 from collections.abc import Iterable
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from pylizlib.core.os.archives.zip.validation import DEFAULT_MAX_ARCHIVE_ENTRIES, DEFAULT_MAX_ARCHIVE_UNCOMPRESSED_BYTES, validate_zip_archive
 from pylizlib.core.os.filesystem.capacity import ensure_required_space
 from pylizlib.core.os.paths.safety import assert_no_link_components
+
+
+def _extract_members(archive: zipfile.ZipFile, destination: Path) -> None:
+    """Create each archive path without overwriting entries already on the volume.
+
+    Args:
+        archive (zipfile.ZipFile): Archive with validated member paths.
+        destination (Path): Extraction root.
+
+    Returns:
+        None: All entries were extracted at distinct filesystem paths.
+    """
+    assert_no_link_components(destination)
+    directories = {PurePosixPath(".")}
+    for member in archive.infolist():
+        relative = PurePosixPath(member.filename)
+        if os.name == "nt" and any(PureWindowsPath(part).is_reserved() or part != part.rstrip(" .") or any(c in part for c in '<>"|?*') for part in relative.parts):
+            raise ValueError(f"Archive member '{member.filename}' cannot be extracted as named on Windows.")
+
+        try:
+            for parent in reversed(relative.parents):
+                if parent not in directories:
+                    (destination / parent.as_posix()).mkdir()
+                    directories.add(parent)
+            target = destination / relative.as_posix()
+            if member.is_dir():
+                if relative not in directories:
+                    target.mkdir()
+                    directories.add(relative)
+            else:
+                with archive.open(member) as source, target.open("xb") as output:
+                    shutil.copyfileobj(source, output)
+        except FileExistsError as error:
+            raise ValueError(f"Archive path '{member.filename}' collides with an existing entry on the extraction volume.") from error
 
 
 def extract_zip(
@@ -56,7 +91,7 @@ def extract_zip(
         requirements.extend((Path(path), required) for path, required in additional_space_requirements)
         ensure_required_space(destination, preflight.uncompressed_bytes, requirements)
         with zipfile.ZipFile(zip_path, "r") as archive:
-            archive.extractall(destination)
+            _extract_members(archive, destination.resolve())
             if os.name != "posix":
                 return
 

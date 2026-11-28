@@ -87,7 +87,9 @@ def test_archive_journals_are_rejected_before_publication(snapshot_workspace: Pa
         output.write(metadata_source, prefix + catalogue.settings.json_filename)
         output.writestr(f"{prefix}{transaction_name}/injected/journal.json", json.dumps(journal))
 
-    with pytest.raises(ValueError, match="[Tt]ransaction"):
+    invalid_windows_name = os.name == "nt" and transaction_name != transaction_name.rstrip(" .")
+    error = "cannot be extracted as named on Windows" if invalid_windows_name else "[Tt]ransaction"
+    with pytest.raises(ValueError, match=error):
         getattr(catalogue, entry_point)(archive)
 
     assert [(snapshot.id, snapshot.name) for snapshot in catalogue.get_all()] == [(existing.id, existing.name)]
@@ -441,3 +443,20 @@ def test_catalogue_export_preserves_recoverable_zip_when_snapshot_changes(snapsh
     assert not report.failed
     restored_file = recovered.path_catalogue / snapshot.id / snapshot.directories[0].directory_name / "payload"
     assert restored_file.read_bytes() == b"capture"
+
+
+def test_restore_name_collision_keeps_the_live_snapshot(snapshot_workspace: Path) -> None:
+    probe = snapshot_workspace / "CaseProbe"
+    probe.touch()
+    if not (snapshot_workspace / "caseprobe").exists():
+        pytest.skip("requires a case-insensitive destination")
+    catalogue, snapshot, manager, archive = _captured_snapshot(snapshot_workspace)
+    (manager.path_snapshot / "keep").write_text("live data")
+    root = snapshot.directories[0].directory_name
+    with zipfile.ZipFile(archive, "a") as output:
+        output.writestr(f"{root}/Doc.txt", "first")
+        output.writestr(f"{root}/doc.txt", "second")
+
+    with pytest.raises(ValueError, match="collides"):
+        catalogue.restore_backup(archive)
+    assert (manager.path_snapshot / "keep").read_text() == "live data"
