@@ -29,6 +29,7 @@ from pylizlib.core.os.snap.operations.configuration import build_associations, c
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
 from pylizlib.core.os.snap.operations.removal import existing_associations, remove_confirmed_associations
 from pylizlib.core.os.snap.operations.statistics import collect_catalogue_statistics
+from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer, SnapshotSyncPlan
 from pylizlib.core.os.snap.operations.transfers import CatalogueTransferService
 from pylizlib.core.os.snap.storage.catalogue import _is_operational_directory, read_catalogue, read_snapshot_by_id
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
@@ -733,12 +734,32 @@ class SnapshotCatalogue:
         """
         self.sync_with_result(snap_id, message_callback=message_callback)
 
-    def sync_with_result(self, snap_id: str, message_callback: MessageCallback | None = None) -> SnapshotOperationResult:
+    def get_sync_plan(self, snap_id: str) -> SnapshotSyncPlan:
+        """Read live sources and their impact on the snapshot for confirmation.
+
+        Args:
+            snap_id (str): ID of the snapshot whose stored copies would be updated.
+
+        Returns:
+            SnapshotSyncPlan: Current sources and paths that would empty a populated stored copy.
+        """
+        with catalogue_access(self.path_catalogue, write=False):
+            manager = self._manager(self._require_snapshot(snap_id))
+            return SnapshotSynchronizer(manager._storage()).get_plan()
+
+    def sync_with_result(
+        self,
+        snap_id: str,
+        message_callback: MessageCallback | None = None,
+        *,
+        expected_plan: SnapshotSyncPlan | None = None,
+    ) -> SnapshotOperationResult:
         """Capture current associated folders and report the automatic backup.
 
         Args:
             snap_id (str): ID of the snapshot whose stored copies are updated.
             message_callback (MessageCallback | None): Optional status observer.
+            expected_plan (SnapshotSyncPlan | None): Previously confirmed plan, required to empty a populated copy.
 
         Returns:
             SnapshotOperationResult: Published backup path when a backup was created.
@@ -747,10 +768,12 @@ class SnapshotCatalogue:
             snap = self._require_snapshot(snap_id)
 
             snap_manager = self._manager(snap)
+            synchronizer = SnapshotSynchronizer(snap_manager._storage())
+            plan = synchronizer.check_plan(expected_plan)
             backup = None
             if self.settings.bck_before_modify_enabled:
                 backup = snap_manager.create_backup(self.settings.backup_path, "beforeUpdateLocal", BackupType.SNAPSHOT_DIRECTORY)
-            snap_manager.update_associated_dirs_from_system(message_callback=message_callback)
+            synchronizer.update_associated_dirs_from_system(message_callback=message_callback, expected_plan=plan)
             return SnapshotOperationResult(backup)
 
     def get_associated_paths_for_removal(self, snap_id: str) -> list[Path]:

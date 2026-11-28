@@ -1,12 +1,15 @@
 """Synchronize stored snapshot associations from their live system directories."""
 
 import shutil
+import stat
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.log.pylizLogger import logger
+from pylizlib.core.os.paths.safety import assert_no_link_components
+from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import SnapDirAssociation
 from pylizlib.core.os.snap.integrity import IntegrityManifest
 from pylizlib.core.os.snap.model_state import CapturedContentState
@@ -16,6 +19,32 @@ from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, prepare_snapshot_metadata, recover_storage_transactions
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
+
+
+@dataclass(frozen=True)
+class SnapshotSyncPlan:
+    """Describe the sources and stored copies affected by a local update.
+
+    Attributes:
+        catalogue_path (Path): Catalogue selected for the update.
+        snapshot_id (str): Snapshot whose associated folders will be replaced.
+        sources (tuple[tuple[str, Path, int, int], ...]): Association IDs, source paths and filesystem identities.
+        emptying_paths (tuple[Path, ...]): Empty sources that would replace populated stored directories.
+    """
+
+    catalogue_path: Path
+    snapshot_id: str
+    sources: tuple[tuple[str, Path, int, int], ...]
+    emptying_paths: tuple[Path, ...]
+
+    @property
+    def paths(self) -> tuple[Path, ...]:
+        """List source paths in association order.
+
+        Returns:
+            tuple[Path, ...]: Original paths for the confirmation dialog.
+        """
+        return tuple(path for _, path, _, _ in self.sources)
 
 
 @dataclass(frozen=True)
@@ -61,14 +90,63 @@ class SnapshotSynchronizer:
         """
         self.storage = storage
 
+    def get_plan(self) -> SnapshotSyncPlan:
+        """Inspect current source roots and report which stored directories would be emptied.
+
+        Returns:
+            SnapshotSyncPlan: Current association paths, source identities and emptying risks.
+
+        Raises:
+            FileNotFoundError: A source is missing or is not a directory.
+        """
+        validate_associations_outside_backups(self.storage.snapshot, self.storage.settings.backup_path)
+        sources = []
+        emptying_paths = []
+        for association in self.storage.snapshot.directories:
+            path = Path(association.original_path)
+            assert_no_link_components(path)
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                info = None
+            if info is None or not stat.S_ISDIR(info.st_mode):
+                raise FileNotFoundError(f"Original path '{path}' does not exist or is not a directory. Update aborted.")
+            sources.append((association.folder_id, path, info.st_dev, info.st_ino))
+            stored = self.storage.child_path(association.directory_name)
+            if next(path.iterdir(), None) is None and next(stored.iterdir(), None) is not None:
+                emptying_paths.append(path)
+        return SnapshotSyncPlan(self.storage.path_catalogue, self.storage.snapshot.id, tuple(sources), tuple(emptying_paths))
+
+    def check_plan(self, expected_plan: SnapshotSyncPlan | None) -> SnapshotSyncPlan:
+        """Recheck the source plan and require confirmation for emptying stored copies.
+
+        Args:
+            expected_plan (SnapshotSyncPlan | None): Plan approved by the caller, if any.
+
+        Returns:
+            SnapshotSyncPlan: Current, accepted source plan.
+
+        Raises:
+            SourceChangedError: The confirmed plan changed.
+            ValueError: The update would empty a populated copy without confirmation.
+        """
+        current = self.get_plan()
+        if expected_plan is not None and current != expected_plan:
+            raise SourceChangedError("The local folders or the update impact changed. Review the confirmation and try again.")
+        if expected_plan is None and current.emptying_paths:
+            paths = ", ".join(str(path) for path in current.emptying_paths)
+            raise ValueError(f"Empty local folders would replace populated snapshot folders. Confirm the update for: {paths}")
+        return current
+
     @coordinated("storage.path_catalogue")
-    def update_associated_dirs_from_system(self, message_callback=None):
+    def update_associated_dirs_from_system(self, message_callback=None, *, expected_plan: SnapshotSyncPlan | None = None):
         """Updates the snapshot's internal copy of each associated directory
         with the current version from the original system path.
 
         Args:
             message_callback (MessageCallback | None): Optional status observer receiving one message string; its
                 exceptions propagate according to the calling operation.
+            expected_plan (SnapshotSyncPlan | None): Source plan confirmed by the caller.
 
         Returns:
             None: No return value.
@@ -84,7 +162,9 @@ class SnapshotSynchronizer:
         self.storage.snapshot.validate()
         self.storage.root_path()
         recover_storage_transactions(self.storage)
-        self._validate_sources()
+        plan = self.check_plan(expected_plan)
+        for _, path, _, _ in plan.sources:
+            assert_no_symlinks(path)
         logger.info("Synchronizing snapshot id=%s associations=%s", self.storage.snapshot.id, len(self.storage.snapshot.directories))
 
         updated_manifests = {}
@@ -99,6 +179,12 @@ class SnapshotSynchronizer:
             self._update_model_metadata(replacements, updated_manifests)
             metadata = prepare_snapshot_metadata(self.storage, journal.workspace)
             journal.update_payload(metadata=metadata)
+
+            # A source can disappear or expose an empty mount point during copying.
+            self.check_plan(plan)
+            staged_emptying = tuple(rb.system_path for rb in replacements if next(rb.staging_dir.iterdir(), None) is None and next(rb.snapshot_copy_path.iterdir(), None) is not None)
+            if staged_emptying != plan.emptying_paths:
+                raise SourceChangedError("The staged update would empty different snapshot folders. Review the confirmation and try again.")
             publish_replacements(journal)
             journal.set_state("commit_decided")
         except Exception as error:
@@ -118,24 +204,6 @@ class SnapshotSynchronizer:
         journal.set_state("committed")
         journal.finalize([rb.backup_dir for rb in replacements] + [rb.staging_dir for rb in replacements], "Update from system")
         logger.info("Synchronized snapshot id=%s", self.storage.snapshot.id)
-
-    def _validate_sources(self) -> None:
-        """Validate every source before preparing or replacing any stored copy.
-
-        Returns:
-            None: No return value.
-
-        Raises:
-            FileNotFoundError: A required source, stored association or metadata entry is absent.
-        """
-
-        # Validate all sources before deleting anything
-        validate_associations_outside_backups(self.storage.snapshot, self.storage.settings.backup_path)
-        for dir_assoc in self.storage.snapshot.directories:
-            system_path = Path(dir_assoc.original_path)
-            if not system_path.exists() or not system_path.is_dir():
-                raise FileNotFoundError(f"Original path '{system_path}' for snapshot '{self.storage.snapshot.id}' does not exist or is not a directory. Update aborted.")
-            assert_no_symlinks(system_path)
 
     def _plan_replacements(self) -> list[SyncReplacement]:
         """Create the complete same-filesystem swap plan before copying sources.
