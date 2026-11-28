@@ -8,7 +8,13 @@ from pathlib import Path
 from pylizlib.core.log.pylizLogger import logger
 
 
-def write_verified_zip(zip_path: Path, files: Iterable[tuple[Path, Path]], message_callback=None) -> Path:
+def write_verified_zip(
+    zip_path: Path,
+    files: Iterable[tuple[Path, Path]],
+    message_callback=None,
+    *,
+    validate: Callable[[Path], None] | None = None,
+) -> Path:
     """Publish a ZIP after complete enumeration, close and CRC verification.
 
     Args:
@@ -17,6 +23,7 @@ def write_verified_zip(zip_path: Path, files: Iterable[tuple[Path, Path]], messa
             consumed before the temporary ZIP is created.
         message_callback (Callable[[str], None] | None): Optional observer called before each member is archived;
             its exceptions propagate.
+        validate (Callable[[Path], None] | None): Optional validation of the closed archive before replacement.
 
     Returns:
         Path: The final ZIP path after publication.
@@ -29,7 +36,7 @@ def write_verified_zip(zip_path: Path, files: Iterable[tuple[Path, Path]], messa
         Member-name policy belongs to the caller; use validation before extracting. CRC verification is not
         authentication or a guarantee of storage durability.
     """
-    return _write_verified_zip(zip_path, files, message_callback, replace_existing=True)
+    return _write_verified_zip(zip_path, files, message_callback, replace_existing=True, validate=validate)
 
 
 def write_verified_zip_exclusive(

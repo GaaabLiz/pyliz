@@ -650,7 +650,7 @@ class SnapshotCatalogue:
             snap_manager.create_backup(destination_path, "export_snap", BackupType.SNAPSHOT_DIRECTORY, is_export=True, message_callback=message_callback)
 
     def export_catalogue(self, destination_path: Path, file_name: str = "catalogue_export.zip"):
-        """Exports the entire catalogue to a single zip file.
+        """Export the catalogue after verifying the completed ZIP against captured manifests.
 
         Args:
             destination_path (Path): The folder where the exported zip file will be saved.
@@ -660,6 +660,7 @@ class SnapshotCatalogue:
             Path | None: Published ZIP path, or None when the catalogue has no snapshots.
 
         Raises:
+            SnapshotIntegrityError: An archived snapshot differs from its recorded manifest.
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
         with catalogue_access(self.path_catalogue):

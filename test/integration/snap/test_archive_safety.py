@@ -404,3 +404,40 @@ def test_import_refuses_an_association_overlapping_the_receiving_catalogue_backu
 
     assert not target.exists(snapshot.id)
     assert catalogue.exists(snapshot.id)
+
+
+@pytest.mark.parametrize("damage", ["before_export", "during_write"])
+def test_catalogue_export_preserves_recoverable_zip_when_snapshot_changes(snapshot_workspace: Path, monkeypatch, damage: str) -> None:
+    """Check the actual ZIP contents before replacing a restorable catalogue export."""
+    catalogue, snapshot, manager, _ = _captured_snapshot(snapshot_workspace)
+    second_source = snapshot_workspace / "second"
+    second_source.mkdir()
+    catalogue.create_snapshot(snap_id="second", name="Second", directory_paths=[second_source])
+    exports = snapshot_workspace / "catalogue_exports"
+    archive = catalogue.export_catalogue(exports)
+    original_bytes = archive.read_bytes()
+    stored_file = manager.path_snapshot / snapshot.directories[0].directory_name / "payload"
+
+    if damage == "before_export":
+        stored_file.write_bytes(b"changed")
+    else:
+        original_write = zipfile.ZipFile.write
+
+        def write_after_change(self, filename, *args, **kwargs):
+            if Path(filename) == stored_file:
+                stored_file.write_bytes(b"changed")
+            return original_write(self, filename, *args, **kwargs)
+
+        monkeypatch.setattr(zipfile.ZipFile, "write", write_after_change)
+
+    with pytest.raises(SnapshotIntegrityError):
+        catalogue.export_catalogue(exports)
+    assert list(exports.iterdir()) == [archive]
+    assert archive.read_bytes() == original_bytes
+
+    recovered = SnapshotCatalogue(snapshot_workspace / "recovered", SnapshotSettings())
+    report = recovered.import_catalogue_with_report(archive)
+    assert set(report.imported) == {snapshot.id, "second"}
+    assert not report.failed
+    restored_file = recovered.path_catalogue / snapshot.id / snapshot.directories[0].directory_name / "payload"
+    assert restored_file.read_bytes() == b"capture"
