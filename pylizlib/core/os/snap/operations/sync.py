@@ -8,6 +8,7 @@ from pathlib import Path
 
 from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.log.pylizLogger import logger
+from pylizlib.core.os.filesystem.tree import iter_files_strict
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import SnapDirAssociation
@@ -22,6 +23,21 @@ from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJourna
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
 
 
+def _would_empty_copy(source: Path, stored: Path) -> bool:
+    """Check whether a replacement removes all files or clears the entire stored tree.
+
+    Args:
+        source (Path): Live source or staged replacement.
+        stored (Path): Currently stored association directory.
+
+    Returns:
+        bool: True if the replacement would clear the tree or leave it without any of its files.
+    """
+    if next(source.iterdir(), None) is None:
+        return next(stored.iterdir(), None) is not None
+    return next(iter_files_strict(source), None) is None and next(iter_files_strict(stored), None) is not None
+
+
 @dataclass(frozen=True)
 class SnapshotSyncPlan:
     """Describe the sources and stored copies affected by a local update.
@@ -30,7 +46,7 @@ class SnapshotSyncPlan:
         catalogue_path (Path): Catalogue selected for the update.
         snapshot_id (str): Snapshot whose associated folders will be replaced.
         sources (tuple[tuple[str, Path, int, int], ...]): Association IDs, source paths and filesystem identities.
-        emptying_paths (tuple[Path, ...]): Empty sources that would replace populated stored directories.
+        emptying_paths (tuple[Path, ...]): Sources that would clear a stored tree or remove all of its files.
     """
 
     catalogue_path: Path
@@ -114,7 +130,7 @@ class SnapshotSynchronizer:
                 raise FileNotFoundError(f"Original path '{path}' does not exist or is not a directory. Update aborted.")
             sources.append((association.folder_id, path, info.st_dev, info.st_ino))
             stored = self.storage.child_path(association.directory_name)
-            if next(path.iterdir(), None) is None and next(stored.iterdir(), None) is not None:
+            if _would_empty_copy(path, stored):
                 emptying_paths.append(path)
         return SnapshotSyncPlan(self.storage.path_catalogue, self.storage.snapshot.id, tuple(sources), tuple(emptying_paths))
 
@@ -136,7 +152,7 @@ class SnapshotSynchronizer:
             raise SourceChangedError("The local folders or the update impact changed. Review the confirmation and try again.")
         if expected_plan is None and current.emptying_paths:
             paths = ", ".join(str(path) for path in current.emptying_paths)
-            raise ValueError(f"Empty local folders would replace populated snapshot folders. Confirm the update for: {paths}")
+            raise ValueError(f"Empty local folders or folders containing no files would clear stored contents. Confirm the update for: {paths}")
         return current
 
     @coordinated("storage.path_catalogue")
@@ -186,7 +202,7 @@ class SnapshotSynchronizer:
             # A source can disappear or expose an empty mount point during copying.
             report_phase(SnapshotOperationPhase.VERIFYING)
             self.check_plan(plan)
-            staged_emptying = tuple(rb.system_path for rb in replacements if next(rb.staging_dir.iterdir(), None) is None and next(rb.snapshot_copy_path.iterdir(), None) is not None)
+            staged_emptying = tuple(rb.system_path for rb in replacements if _would_empty_copy(rb.staging_dir, rb.snapshot_copy_path))
             if staged_emptying != plan.emptying_paths:
                 raise SourceChangedError("The staged update would empty different snapshot folders. Review the confirmation and try again.")
             publish_replacements(journal)

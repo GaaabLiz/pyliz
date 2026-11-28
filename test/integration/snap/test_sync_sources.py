@@ -33,9 +33,12 @@ def test_missing_source_blocks_the_whole_update(populated_snapshot):
     assert [(path / "data").read_text() for path in stored] == ["captured", "captured"]
 
 
-def test_existing_empty_source_requires_confirmation(populated_snapshot):
+@pytest.mark.parametrize("keep_subfolders", [False, True])
+def test_existing_empty_source_requires_confirmation(populated_snapshot, keep_subfolders):
     catalogue, snap_id, paths, stored = populated_snapshot
     (paths[1] / "data").unlink()
+    if keep_subfolders:
+        (paths[1] / "nested" / "empty").mkdir(parents=True)
     plan = catalogue.get_sync_plan(snap_id)
     assert plan.paths == tuple(paths)
     assert plan.emptying_paths == (paths[1],)
@@ -45,7 +48,8 @@ def test_existing_empty_source_requires_confirmation(populated_snapshot):
     assert (stored[1] / "data").read_text() == "captured"
 
     catalogue.sync_with_result(snap_id, expected_plan=plan)
-    assert not list(stored[1].iterdir())
+    assert not (stored[1] / "data").exists()
+    assert (stored[1] / "nested" / "empty").is_dir() is keep_subfolders
     assert catalogue.get_sync_plan(snap_id).emptying_paths == ()
 
 
@@ -87,6 +91,7 @@ def test_sync_checks_empty_staging_even_if_live_source_returns(populated_snapsho
     catalogue, snap_id, paths, stored = populated_snapshot
     plan = catalogue.get_sync_plan(snap_id)
     source_file = paths[1] / "data"
+    (paths[1] / "nested" / "empty").mkdir(parents=True)
     strategy_type = type(catalogue.settings.copy_strategy)
     original_copy = strategy_type.copy_directory
 
@@ -103,3 +108,15 @@ def test_sync_checks_empty_staging_even_if_live_source_returns(populated_snapsho
     with pytest.raises(SourceChangedError, match="staged update would empty"):
         catalogue.sync_with_result(snap_id, expected_plan=plan)
     assert (stored[1] / "data").read_text() == "captured"
+
+
+def test_nested_zero_byte_file_is_not_an_empty_source(populated_snapshot):
+    catalogue, snap_id, paths, stored = populated_snapshot
+    (paths[1] / "data").unlink()
+    nested = paths[1] / "nested"
+    nested.mkdir()
+    (nested / "empty-file").touch()
+
+    assert catalogue.get_sync_plan(snap_id).emptying_paths == ()
+    catalogue.sync_with_result(snap_id)
+    assert (stored[1] / "nested" / "empty-file").is_file()
