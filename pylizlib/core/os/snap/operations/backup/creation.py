@@ -16,9 +16,9 @@ from pylizlib.core.os.filesystem.tree import is_link_or_junction
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, Snapshot
-from pylizlib.core.os.snap.integrity import IntegrityManifest, assert_manifest_matches
 from pylizlib.core.os.snap.operations.archives import SnapshotIncompleteError
 from pylizlib.core.os.snap.operations.backup.associations import association_identities
+from pylizlib.core.os.snap.operations.backup.contents import validate_archived_associations
 from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME, build_backup_manifest, parse_backup_manifest
 from pylizlib.core.os.snap.operations.backup_names import build_backup_filename
 from pylizlib.core.os.snap.storage.archives import validate_zip_archive
@@ -488,29 +488,8 @@ class BackupCreator:
             if snapshot.id != manifest.snapshot_id or association_identities(snapshot.directories) != association_identities(manifest.associations):
                 raise ValueError("Snapshot-directory metadata does not match the backup manifest.")
 
-            names = set(archive.namelist())
-            observed: dict[str, IntegrityManifest] = {}
-            for association in snapshot.directories:
-                root = association.directory_name
-                if f"{root}/" not in names:
-                    raise FileNotFoundError(f"Snapshot backup is missing association directory '{root}'.")
-                if association.integrity_manifest is not None:
-                    observed[root] = {".": {"type": "directory", "size": 0, "sha256": None}}
-
-            for member in archive.infolist():
-                root, _, relative_path = member.filename.rstrip("/").partition("/")
-                if root not in observed or not relative_path:
-                    continue
-                if member.is_dir():
-                    observed[root][relative_path] = {"type": "directory", "size": 0, "sha256": None}
-                else:
-                    with archive.open(member) as stream:
-                        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                    observed[root][relative_path] = {"type": "file", "size": member.file_size, "sha256": digest}
-
-            for association in snapshot.directories:
-                if association.integrity_manifest is not None:
-                    assert_manifest_matches(association.integrity_manifest, observed[association.directory_name])
+            members = {member.filename: member for member in archive.infolist()}
+            validate_archived_associations(archive, snapshot, members)
 
     def _publish_unique_archive(self, backup_path: Path, base_zip_name: str, entries: list[tuple[Path, Path]], backup_type: BackupType, message_callback=None) -> Path:
         """Retry only final-name collisions while retaining exclusive publication.
