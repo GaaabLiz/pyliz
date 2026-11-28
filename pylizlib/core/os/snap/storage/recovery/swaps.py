@@ -1,0 +1,283 @@
+"""Publish and roll back a swap without assuming ownership of an occupied name."""
+
+from pathlib import Path
+
+from pylizlib.core.os.filesystem.entries import entry_exists, remove_entry
+from pylizlib.core.os.paths.safety import assert_no_link_components
+from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry, ReplacementPublication
+from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError, rename_and_sync
+
+
+def _identity(path: Path) -> list[int] | None:
+    """Read rename-stable evidence of a file or directory's identity.
+
+    Args:
+        path (Path): Entry to stat without following a leaf link.
+
+    Returns:
+        list[int] | None: Device and inode with timestamps to help detect inode reuse, or None if missing.
+    """
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not info.st_ino:
+        raise OSError(f"Cannot identify transaction entry '{path}' on this filesystem.")
+    return [info.st_dev, info.st_ino, info.st_mtime_ns, getattr(info, "st_birthtime_ns", 0)]
+
+
+def _valid_identity(value: object) -> bool:
+    """Check a journal identity before trusting it for ownership.
+
+    Args:
+        value (object): Decoded identity including device, inode and two timestamps.
+
+    Returns:
+        bool: Whether all fields are integers and the inode is usable.
+    """
+    return isinstance(value, list) and len(value) == 4 and all(type(part) is int for part in value) and value[1] > 0
+
+
+class ReplacementSwap:
+    """Operate on one validated set of staging, live and original-copy paths.
+
+    Attributes:
+        stage (Path): Private entry ready for publication or parked during rollback.
+        destination (Path): Live name assigned to the staged entry on publication.
+        backup (Path): Private name used to hold the displaced original.
+        original (Path): Live name before publication, including its original spelling.
+        had_original (bool): Whether the operation planned to replace an existing entry.
+        publication (ReplacementPublication | None): Persisted identities, absent before publication is prepared.
+        tracked (bool): Whether the journal format records publication identities.
+    """
+
+    def __init__(self, entry: ReplacementEntry, *, tracked: bool = True):
+        """Bind the paths and check the shape of any recorded ownership evidence.
+
+        Args:
+            entry (ReplacementEntry): Swap issued by the writer or checked by the recovery path validator.
+            tracked (bool): Whether the journal format records publication identities.
+
+        Returns:
+            None: When the entry's publication record is valid or still absent.
+        """
+        self.stage = Path(entry["stage"])
+        self.destination = Path(entry["destination"])
+        self.backup = Path(entry["backup"])
+        self.original = self.destination.with_name(entry.get("original_name", self.destination.name))
+        self.had_original = entry["had_original"]
+        self.publication: ReplacementPublication | None = None
+        self.tracked = tracked
+        if tracked and "publication" in entry:
+            proof = entry["publication"]
+            if not isinstance(proof, dict) or not _valid_identity(proof.get("staged")) or "original" not in proof:
+                raise self._conflict("invalid publication record")
+            if not (_valid_identity(proof["original"]) if self.had_original else proof["original"] is None):
+                raise self._conflict("invalid original identity")
+            self.publication = proof
+
+    def record(self) -> ReplacementPublication:
+        """Read the complete swap's identities before the first visible move.
+
+        Returns:
+            ReplacementPublication: Evidence to persist in the journal before moving either entry.
+
+        Raises:
+            FileExistsError: A new destination or a conflicting private name appeared.
+            FileNotFoundError: An expected original or the completed staging copy is missing.
+        """
+        for path in (self.stage, self.destination, self.backup):
+            assert_no_link_components(path.parent)
+        staged = _identity(self.stage)
+        original = _identity(self.original)
+        if staged is None:
+            raise FileNotFoundError(f"Staging copy '{self.stage}' is missing.")
+        if self.had_original:
+            same_spelling = self.original.name == self.destination.name or any(child.name == self.original.name for child in self.original.parent.iterdir())
+            if original is None or not same_spelling:
+                raise FileNotFoundError(f"Destination '{self.original}' disappeared before publication.")
+        if not self.had_original and original is not None:
+            raise FileExistsError(f"Destination '{self.destination}' appeared before publication.")
+        if entry_exists(self.backup):
+            raise FileExistsError(f"Backup path '{self.backup}' appeared before publication.")
+        return {"staged": staged, "original": original}
+
+    def publish(self) -> None:
+        """Publish the journaled copy, including resuming after the original was moved aside.
+
+        Returns:
+            None: After moving the expected entries and syncing their names.
+
+        Raises:
+            TransactionRecoveryError: The observed entry identities conflict with the journal.
+            FileExistsError: Another process occupied a name before the exclusive rename.
+        """
+        proof = self.publication
+        if proof is None or _identity(self.stage) != proof["staged"]:
+            raise self._conflict("the staging copy does not match the publication record")
+        if entry_exists(self.backup):
+            if _identity(self.backup) != proof["original"]:
+                raise self._conflict("the backup does not match the original")
+        elif self.had_original:
+            if _identity(self.original) != proof["original"]:
+                raise self._conflict("the original changed before publication")
+            rename_and_sync(self.original, self.backup, exclusive=True)
+            if _identity(self.backup) != proof["original"]:
+                raise self._conflict("the entry moved to backup does not match the original")
+
+        rename_and_sync(self.stage, self.destination, exclusive=True)
+        if _identity(self.destination) != proof["staged"]:
+            raise self._conflict("the published entry does not match the staging copy")
+
+    def rollback(self) -> None:
+        """Restore an original and park any copy published by this transaction.
+
+        Returns:
+            None: After an unambiguous rollback or if nothing was displaced.
+
+        Raises:
+            TransactionRecoveryError: A conflicting entry or missing recovery copy requires review.
+        """
+        proof = self.publication
+        have_backup = entry_exists(self.backup)
+        if proof is None:
+            if have_backup and (self.tracked or entry_exists(self.destination) or entry_exists(self.original)):
+                raise self._conflict("the journal cannot identify the entries at the destination and backup names")
+            if not self.tracked and not self.had_original and not entry_exists(self.stage) and entry_exists(self.destination):
+                raise self._conflict("the journal cannot identify the entry at the destination")
+        else:
+            stage_identity = _identity(self.stage)
+            if stage_identity is not None and stage_identity != proof["staged"]:
+                raise self._conflict(f"unexpected entry at staging path '{self.stage}'")
+            if have_backup and _identity(self.backup) != proof["original"]:
+                raise self._conflict("the backup does not match the original")
+            published = stage_identity is None and _identity(self.destination) == proof["staged"]
+            if published:
+                if self.had_original and not have_backup:
+                    raise self._conflict("the original backup is missing")
+
+                # Park instead of deleting at the live name. A crash can then
+                # resume rollback from staging without mistaking the original for our copy.
+                self._move_without_overwriting(self.destination, self.stage)
+                if _identity(self.stage) != proof["staged"]:
+                    self._move_without_overwriting(self.stage, self.destination)
+                    raise self._conflict("the destination changed while it was being moved back to staging")
+
+        if have_backup:
+            if entry_exists(self.destination) or entry_exists(self.original):
+                raise self._conflict("a different entry occupies the destination")
+            self._move_without_overwriting(self.backup, self.original)
+            if proof is not None and _identity(self.original) != proof["original"]:
+                raise self._conflict("the restored entry does not match the original")
+
+    def complete(self, *, committed: bool) -> None:
+        """Complete a decided publication, or confirm its destination before cleanup.
+
+        Args:
+            committed (bool): Whether only post-commit cleanup remains.
+
+        Returns:
+            None: When the publication can be considered complete.
+
+        Raises:
+            TransactionRecoveryError: The recorded copy cannot be published or confirmed safely.
+        """
+        proof = self.publication
+        if self.tracked and proof is None:
+            raise self._conflict("the publication record is missing")
+        if entry_exists(self.stage):
+            if committed:
+                raise self._conflict("the staging path is occupied after commit")
+            if self.tracked:
+                self.publish()
+            else:
+                if entry_exists(self.destination) or entry_exists(self.original):
+                    raise self._conflict("the legacy journal cannot identify the occupied destination")
+                self._move_without_overwriting(self.stage, self.destination)
+            return
+        if not entry_exists(self.destination):
+            raise self._conflict("the published destination is missing")
+        if proof is not None and not committed:
+            if _identity(self.destination) != proof["staged"]:
+                raise self._conflict("the destination does not match the published copy")
+            if entry_exists(self.backup) and _identity(self.backup) != proof["original"]:
+                raise self._conflict("the backup does not match the original")
+
+    def _move_without_overwriting(self, source: Path, target: Path) -> None:
+        """Move a recovery entry without overwriting a name created between checks.
+
+        Args:
+            source (Path): Entry to move.
+            target (Path): Expected vacant destination.
+
+        Returns:
+            None: After rename and directory flush attempts.
+        """
+        try:
+            rename_and_sync(source, target, exclusive=True)
+        except FileExistsError as error:
+            raise self._conflict(f"'{target}' was recreated while recovering '{source}'") from error
+
+    def _conflict(self, reason: str) -> TransactionRecoveryError:
+        """Report a conflict and name the available original's recovery location.
+
+        Args:
+            reason (str): Specific cause of the conflict.
+
+        Returns:
+            TransactionRecoveryError: Error describing the affected live and backup paths.
+        """
+        return TransactionRecoveryError(f"Cannot resolve replacement at '{self.destination}': {reason}. Original backup path: '{self.backup}'.")
+
+
+def publish_replacements(journal: SnapshotTransactionJournal) -> None:
+    """Persist every staged identity before any live replacement and publish in order.
+
+    Args:
+        journal (SnapshotTransactionJournal): Prepared journal listing the complete set of replacements.
+
+    Returns:
+        None: After all staged entries are published.
+    """
+    entries = journal.payload["payload"]["entries"]
+    recorded = [dict(entry, publication=ReplacementSwap(entry).record()) for entry in entries]
+    journal.update_payload(entries=recorded)
+    for entry in recorded:
+        ReplacementSwap(entry).publish()
+
+
+def rollback_replacements(journal: SnapshotTransactionJournal, entries: list[ReplacementEntry]) -> None:
+    """Restore independent targets and record that only staging cleanup remains.
+
+    Args:
+        journal (SnapshotTransactionJournal): Active rollback journal.
+        entries (list[ReplacementEntry]): Validated paths and any recorded publication identities.
+
+    Returns:
+        None: Once every swap has rolled back and its staging copies have been removed.
+
+    Raises:
+        TransactionRecoveryError: Conflicts remain or the recorded rollback phase is invalid.
+    """
+    tracked = journal.payload.get("version") == 3
+    swaps = [ReplacementSwap(entry, tracked=tracked) for entry in entries]
+    data = journal.payload["payload"]
+    if tracked and "rollback_swaps_complete" in data:
+        if data["rollback_swaps_complete"] is not True or any(entry_exists(swap.backup) for swap in swaps):
+            raise TransactionRecoveryError("Replacement rollback cleanup has unresolved original backups.")
+    else:
+        conflicts = []
+        for swap in reversed(swaps):
+            try:
+                swap.rollback()
+            except TransactionRecoveryError as error:
+                conflicts.append(error)
+        if len(conflicts) == 1:
+            raise conflicts[0]
+        if conflicts:
+            raise TransactionRecoveryError("\n".join(str(error) for error in conflicts))
+        if tracked:
+            journal.update_payload(rollback_swaps_complete=True)
+
+    for swap in swaps:
+        remove_entry(swap.stage)

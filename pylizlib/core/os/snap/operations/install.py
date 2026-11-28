@@ -23,11 +23,12 @@ from pylizlib.core.os.snap.operations.destinations import validate_destructive_d
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, InstalledCopyRegistry
+from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry
+from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.transactions import (
     SnapshotTransactionJournal,
     prepare_snapshot_metadata,
     recover_storage_transactions,
-    rename_and_sync,
 )
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
 from pylizlib.core.os.windows.security import grant_everyone_full_control
@@ -187,13 +188,11 @@ class SnapshotInstaller:
             journal.update_payload(metadata=metadata_info)
             self._stage_directories(replacements, total_dirs, progress_callback, message_callback)
 
-            merge_entries = []
             if not clear_destination:
-                merge_entries = self._plan_merge_entries(replacements)
-                journal.update_payload(entries=merge_entries)
+                journal.update_payload(entries=self._plan_merge_entries(replacements))
             if backup_path is not None:
                 backup = SnapshotArchiveService(self.storage).create_backup_for_existing_associations(backup_path, "preinstall", message_callback)
-            self._publish_directories(replacements, clear_destination, merge_entries)
+            self._publish_directories(replacements, clear_destination, journal)
 
             if backup_path is not None:
                 names = {association.folder_id: association.directory_name for association in self.storage.snapshot.directories}
@@ -215,7 +214,7 @@ class SnapshotInstaller:
                 journal.decide_rollback(self.storage)
             except Exception as rollback_error:
                 logger.error(f"Installation rollback is incomplete; journal retained at '{journal.path}': {rollback_error}")
-                error.add_note(f"Persistent recovery journal retained at '{journal.path}'.")
+                error.add_note(f"Persistent recovery journal retained at '{journal.path}': {rollback_error}")
             raise
 
         self._complete_install_metadata(journal, metadata_info, last_used, previous_date)
@@ -530,7 +529,7 @@ class SnapshotInstaller:
 
             # La strategia ha verificato il manifest prima di pubblicare lo staging.
 
-    def _plan_merge_entries(self, replacements: list[InstallReplacement]) -> list[dict]:
+    def _plan_merge_entries(self, replacements: list[InstallReplacement]) -> list[ReplacementEntry]:
         """Record every top-level merge replacement before modifying live copies.
 
         Args:
@@ -538,7 +537,7 @@ class SnapshotInstaller:
                 backup paths.
 
         Returns:
-            list[dict]: Ordered top-level member replacements preserving unrelated live children; each record belongs
+            list[ReplacementEntry]: Ordered top-level member replacements preserving unrelated live children; each record belongs
                 to the install journal.
 
         Raises:
@@ -553,7 +552,7 @@ class SnapshotInstaller:
                 backup = destination.with_name(f"{destination.name}_bck_{gen_random_string(6)}")
                 if backup.exists() or backup.is_symlink():
                     raise FileExistsError(f"Could not reserve merge backup '{backup}'.")
-                entry = {
+                entry: ReplacementEntry = {
                     "folder_id": replacement.folder_id,
                     "stage": staged_item.as_posix(),
                     "stage_root": replacement.staging_dir.as_posix(),
@@ -576,7 +575,7 @@ class SnapshotInstaller:
                 entries.append(entry)
         return entries
 
-    def _publish_directories(self, replacements: list[InstallReplacement], clear_destination: bool, merge_entries: list[dict]) -> None:
+    def _publish_directories(self, replacements: list[InstallReplacement], clear_destination: bool, journal: SnapshotTransactionJournal) -> None:
         """Publish prepared copies using replacement or the legacy top-level merge.
 
         Args:
@@ -584,8 +583,7 @@ class SnapshotInstaller:
                 backup paths.
             clear_destination (bool): Replace entire live roots after all staging copies complete when True; False
                 merges by replacing colliding top-level children and retaining unrelated ones.
-            merge_entries (list[dict]): Top-level install replacements, persisted after staging and before changing
-                live children.
+            journal (SnapshotTransactionJournal): Records for whole roots or top-level entries to publish.
 
         Returns:
             None: No return value.
@@ -604,39 +602,10 @@ class SnapshotInstaller:
             backup_path=self.storage.settings.backup_path,
         )
 
-        # Sostituire la destinazione soltanto dopo il completamento di tutti gli staging
-        for rb in replacements:
-            install_loc = rb.install_loc
-            staging_dir = rb.staging_dir
-            backup_dir = rb.backup_dir
-
-            install_loc.parent.mkdir(parents=True, exist_ok=True)
-
-            if clear_destination:
-                if rb.had_original:
-                    if not (install_loc.exists() or install_loc.is_symlink()):
-                        raise FileNotFoundError(f"Install destination '{install_loc}' disappeared before publication.")
-                    rename_and_sync(install_loc, backup_dir)
-                elif install_loc.exists() or install_loc.is_symlink():
-                    raise FileExistsError(f"Install destination '{install_loc}' appeared during staging.")
-                rename_and_sync(staging_dir, install_loc)
-            else:
-                if not install_loc.exists():
-                    install_loc.mkdir(parents=True, exist_ok=True)
-        if not clear_destination:
-            live_names = {rb.install_loc: {item.name for item in rb.install_loc.iterdir()} for rb in replacements}
-            for entry in merge_entries:
-                staged_item = Path(entry["stage"])
-                destination = Path(entry["destination"])
-                backup = Path(entry["backup"])
-                if entry["had_original"]:
-                    original = destination.with_name(entry.get("original_name", destination.name))
-                    if original.name not in live_names[destination.parent] or not (original.exists() or original.is_symlink()):
-                        raise FileNotFoundError(f"Merge destination '{original}' disappeared before publication.")
-                    rename_and_sync(original, backup)
-                elif destination.exists() or destination.is_symlink():
-                    raise FileExistsError(f"Merge destination '{destination}' appeared during staging.")
-                rename_and_sync(staged_item, destination)
+        for replacement in replacements:
+            parent = replacement.install_loc.parent if clear_destination else replacement.install_loc
+            parent.mkdir(parents=True, exist_ok=True)
+        publish_replacements(journal)
 
     def _apply_windows_permissions(self, replacements: list[InstallReplacement], enabled: bool, win32security, con) -> None:
         """Apply opted-in Windows ACLs, logging individual failures without aborting.
@@ -670,7 +639,7 @@ class SnapshotInstaller:
                 merges by replacing colliding top-level children and retaining unrelated ones.
 
         Returns:
-            SnapshotTransactionJournal: Prepared v1 installation journal.
+            SnapshotTransactionJournal: Prepared installation journal.
 
         Raises:
             OSError: If the intent cannot be persisted before changes begin.

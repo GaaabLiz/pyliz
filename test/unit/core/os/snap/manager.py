@@ -13,6 +13,7 @@ from pylizlib.core.os.snap.domain import (
     SnapshotSettings,
 )
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
+from pylizlib.core.os.snap.storage.recovery import swaps
 from test.support.snapshot import (
     CATALOGUE_PATH,
     SOURCE_DATA_PATH,
@@ -198,17 +199,17 @@ class TestSnapshotManagerCreate(SnapshotManagerTestHelper):
         (mgr.path_snapshot / "original_only.txt").write_text("must survive")
         before = {p.relative_to(mgr.path_snapshot): p.read_bytes() for p in mgr.path_snapshot.rglob("*") if p.is_file()}
         (self._src[0] / "new.txt").write_text("new version")
-        real_rename = Path.rename
+        real_rename = swaps.rename_and_sync
         failed = False
 
-        def fail_publication(source, target):
+        def fail_publication(source, target, **kwargs):
             nonlocal failed
             if not failed and Path(target) == mgr.path_snapshot:
                 failed = True
                 raise PermissionError("final rename denied")
-            return real_rename(source, target)
+            return real_rename(source, target, **kwargs)
 
-        with patch.object(Path, "rename", autospec=True, side_effect=fail_publication):
+        with patch.object(swaps, "rename_and_sync", autospec=True, side_effect=fail_publication):
             with self.assertRaisesRegex(PermissionError, "final rename denied"):
                 mgr.create(replace_existing=True)
 
@@ -226,7 +227,7 @@ class TestSnapshotManagerCreate(SnapshotManagerTestHelper):
         mgr.create()
         before = {p.relative_to(mgr.path_snapshot): p.read_bytes() for p in mgr.path_snapshot.rglob("*") if p.is_file()}
 
-        with patch.object(Path, "rename", side_effect=PermissionError("backup rename denied")):
+        with patch.object(swaps, "rename_and_sync", side_effect=PermissionError("backup rename denied")):
             with self.assertRaisesRegex(PermissionError, "backup rename denied"):
                 mgr.create(replace_existing=True)
 
@@ -243,14 +244,14 @@ class TestSnapshotManagerCreate(SnapshotManagerTestHelper):
         (mgr.path_snapshot / "original_only.txt").write_text("must survive")
         before = {p.relative_to(mgr.path_snapshot): p.read_bytes() for p in mgr.path_snapshot.rglob("*") if p.is_file()}
         (self._src[0] / "new.txt").write_text("new version")
-        real_rename = Path.rename
+        real_rename = swaps.rename_and_sync
 
-        def fail_publication_and_rollback(source, target):
+        def fail_publication_and_rollback(source, target, **kwargs):
             if Path(target) == mgr.path_snapshot:
                 raise PermissionError("destination unavailable")
-            return real_rename(source, target)
+            return real_rename(source, target, **kwargs)
 
-        with patch.object(Path, "rename", autospec=True, side_effect=fail_publication_and_rollback):
+        with patch.object(swaps, "rename_and_sync", autospec=True, side_effect=fail_publication_and_rollback):
             with self.assertRaises(PermissionError):
                 mgr.create(replace_existing=True)
 

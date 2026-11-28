@@ -13,7 +13,8 @@ from pylizlib.core.os.snap.model_state import CapturedContentState
 from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
-from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, prepare_snapshot_metadata, recover_storage_transactions, rename_and_sync
+from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
+from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, prepare_snapshot_metadata, recover_storage_transactions
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
 
 
@@ -98,7 +99,7 @@ class SnapshotSynchronizer:
             self._update_model_metadata(replacements, updated_manifests)
             metadata = prepare_snapshot_metadata(self.storage, journal.workspace)
             journal.update_payload(metadata=metadata)
-            self._replace_stored_copies(replacements)
+            publish_replacements(journal)
             journal.set_state("commit_decided")
         except Exception as error:
             logger.error(f"Update from system failed during transaction. Rolling back. Reason: {error}")
@@ -197,28 +198,6 @@ class SnapshotSynchronizer:
                     shutil.rmtree(staging_dir)
                 raise RuntimeError(f"Failed to copy system path '{system_path}' to staging '{staging_dir}': {e}") from e
 
-    def _replace_stored_copies(self, replacements: list[SyncReplacement]) -> None:
-        """Move originals aside and publish the prepared directories in order.
-
-        Args:
-            replacements (list[SyncReplacement]): Complete ordered replacement plan, including target, staging and
-                backup paths.
-
-        Returns:
-            None: No return value.
-        """
-
-        # Replace internal copy only at the end
-        for rb in replacements:
-            snap_path = rb.snapshot_copy_path
-            staging_dir = rb.staging_dir
-            backup_dir = rb.backup_dir
-
-            if rb.had_original:
-                rename_and_sync(snap_path, backup_dir)
-
-            rename_and_sync(staging_dir, snap_path)
-
     def _update_model_metadata(self, replacements: list[SyncReplacement], updated_manifests: dict[str, IntegrityManifest]) -> None:
         """Update in-memory manifests and sizes before staging the new JSON.
 
@@ -296,7 +275,7 @@ class SnapshotSynchronizer:
                 backup paths.
 
         Returns:
-            SnapshotTransactionJournal: Prepared v1 journal containing every sync replacement and staging root before
+            SnapshotTransactionJournal: Prepared journal containing every sync replacement and staging root before
                 acquisition begins.
         """
         return SnapshotTransactionJournal.begin(

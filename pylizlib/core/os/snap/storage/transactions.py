@@ -10,7 +10,7 @@ from pylizlib.core.os.filesystem.durability import sync_directory as _sync_direc
 from pylizlib.core.os.filesystem.entries import remove_entry as _remove_path
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.coordination import register_active_journal
-from pylizlib.core.os.snap.storage.recovery.models import JOURNAL_FILENAME, TRANSACTION_DIRECTORY, VALID_STATES, JournalCodec
+from pylizlib.core.os.snap.storage.recovery.models import JOURNAL_FILENAME, TRACKED_REPLACEMENT_OPERATIONS, TRANSACTION_DIRECTORY, VALID_STATES, JournalCodec
 from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
 _VALID_STATES = VALID_STATES
@@ -68,8 +68,8 @@ class SnapshotTransactionJournal:
 
         Notes:
             A non-empty payload dictionary is retained by reference; None or an empty dictionary uses a new empty
-            mapping, matching the existing truthiness rule. General operations retain the v1 envelope. Edits use
-            v2 and initialize ``rollback_phase`` so old readers reject progress they cannot safely replay.
+            mapping, matching the existing truthiness rule. Edits use v2 and initialize ``rollback_phase``.
+            Directory swaps record publication identities in v3, which older readers cannot safely replay.
         """
         scope_root = Path(scope_root).resolve(strict=False)
         if not scope_root.is_dir() or is_link_or_junction(scope_root):
@@ -83,8 +83,13 @@ class SnapshotTransactionJournal:
         workspace = transactions_path / uuid.uuid4().hex
         workspace.mkdir()
         register_active_journal(workspace)
+        version = 1
+        if operation == "edit":
+            version = 2
+        elif operation in TRACKED_REPLACEMENT_OPERATIONS:
+            version = 3
         data = {
-            "version": 2 if operation == "edit" else 1,
+            "version": version,
             "scope_root": scope_root.as_posix(),
             "operation": operation,
             "state": "prepared",

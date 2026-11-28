@@ -2,6 +2,7 @@
 
 import pytest
 
+from pylizlib.core.os.snap.storage.recovery.swaps import ReplacementSwap
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError, recover_pending_transactions
 
 
@@ -15,6 +16,14 @@ def test_snapshot_tree_recovery_is_repeatable(tmp_path, state, caplog):
     stage.mkdir()
     (stage / "content").write_text("new")
     destination = scope / "snapshot"
+    entry = {
+        "folder_id": "snapshot",
+        "stage": str(stage),
+        "destination": str(destination),
+        "backup": str(journal.workspace / "original"),
+        "had_original": False,
+    }
+    journal.update_payload(publication=ReplacementSwap(entry).record())
     if state == "committed":
         stage.rename(destination)
     journal.set_state(state)
@@ -44,6 +53,7 @@ def test_standalone_manifest_restore_preserves_the_decided_version(tmp_path, sta
     (target / "content").write_text("old")
     (stage / "content").write_text("new")
     entry = {"folder_id": "stable", "stage": str(stage), "destination": str(target), "backup": str(backup), "had_original": True}
+    entry["publication"] = ReplacementSwap(entry).record()
     journal = SnapshotTransactionJournal.begin(scope, "restore_associations_manifest", {"entries": [entry]})
     if state != "commit_decided":
         target.rename(backup)

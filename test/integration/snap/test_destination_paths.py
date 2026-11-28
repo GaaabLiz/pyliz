@@ -74,7 +74,7 @@ def test_parent_components_without_links_remain_usable(snapshot_workspace: Path,
 @pytest.mark.parametrize("legacy_normalized", [False, True])
 def test_recovery_retains_lexical_parent_paths_without_links(snapshot_workspace: Path, legacy_normalized: bool) -> None:
     """A paused installation rolls back using the same safe lexical paths as its journal."""
-    from pylizlib.core.os.snap.operations import install
+    from pylizlib.core.os.snap.storage.recovery import swaps
 
     (snapshot_workspace / "prefix/anchor").mkdir(parents=True)
     source = snapshot_workspace / "prefix/data"
@@ -86,22 +86,24 @@ def test_recovery_retains_lexical_parent_paths_without_links(snapshot_workspace:
     catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", settings)
     catalogue.add(snapshot)
     (source / "payload").write_bytes(b"live source")
-    rename = install.rename_and_sync
+    rename = swaps.rename_and_sync
 
-    def stop_after_backup(original, destination):
+    def stop_after_backup(original, destination, **kwargs):
         """Stop after the live directory has moved into its recoverable sibling."""
-        rename(original, destination)
+        rename(original, destination, **kwargs)
         if destination.name.startswith("data_bck_"):
             raise SystemExit("simulated process termination")
 
-    with patch.object(install, "rename_and_sync", side_effect=stop_after_backup):
+    with patch.object(swaps, "rename_and_sync", side_effect=stop_after_backup):
         with pytest.raises(SystemExit):
             catalogue.install(snapshot)
     journal_path = next(catalogue.path_catalogue.rglob("journal.json"))
     journal = json.loads(journal_path.read_text())
     assert ".." in journal["payload"]["entries"][0]["destination"]
     if legacy_normalized:
+        journal["version"] = 1
         for entry in journal["payload"]["entries"]:
+            del entry["publication"]
             for name in ("stage", "stage_root", "destination", "backup"):
                 entry[name] = str(Path(entry[name]).resolve(strict=False))
         journal["payload"]["staging_roots"] = [str(Path(path).resolve(strict=False)) for path in journal["payload"]["staging_roots"]]
