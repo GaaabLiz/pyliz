@@ -123,3 +123,20 @@ def test_regex_lookbehind_keeps_left_context_across_chunks_and_at_eof(tmp_path, 
 
     assert not TextFileSearcher().search_file(path, params, pattern, page, None)
     assert [match.line_number for match in page.results] == expected_lines
+
+
+@pytest.mark.parametrize("chunk_size", [1, 5, 6, 64])
+@pytest.mark.parametrize("line_count", [3, 5])
+def test_regex_matches_do_not_overlap_across_chunks(tmp_path, chunk_size, line_count):
+    """Keep the non-overlapping sequence produced by the engine on the full text."""
+    text = "\n".join(["A"] * line_count)
+    path = tmp_path / "text"
+    path.write_text(text, encoding="utf-8")
+    query = r"A\nA"
+    pattern = regex.compile(query)
+    expected_lines = [text.count("\n", 0, match.start()) + 1 for match in pattern.finditer(text)]
+    params = TextSearchOptions(query, literal=False, chunk_size=chunk_size, max_context_chars=4)
+    page = ResultPage(0, 10)
+
+    assert not TextFileSearcher().search_file(path, params, pattern, page, None)
+    assert [match.line_number for match in page.results] == expected_lines

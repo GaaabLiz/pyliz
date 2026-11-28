@@ -71,7 +71,7 @@ class _LineMatchCollector:
             self.last_result_line = line_number
         return is_new_line
 
-    def outcome(self, deferred_match: int | None = None, *, regex_timed_out: bool = False) -> BufferScanOutcome:
+    def outcome(self, deferred_match: int | None = None, *, regex_timed_out: bool = False, regex_match_end: int = 0) -> BufferScanOutcome:
         """Return the named line/delay/timeout outcome for this scan.
 
         Args:
@@ -79,11 +79,12 @@ class _LineMatchCollector:
                 nothing is pending.
             regex_timed_out (bool): Whether regex matching exhausted its per-operation timeout and the file scan
                 should stop.
+            regex_match_end (int): Absolute end of the last consumed regex match, or zero if none was consumed.
 
         Returns:
             BufferScanOutcome: Named last-line, deferred absolute start and timeout state for the current window.
         """
-        return BufferScanOutcome(self.last_result_line, deferred_match, regex_timed_out)
+        return BufferScanOutcome(self.last_result_line, deferred_match, regex_timed_out, regex_match_end)
 
 
 class BufferMatcher:
@@ -190,6 +191,7 @@ class BufferMatcher:
         """
         assert self.compiled_regex is not None
         text = window.text
+        regex_match_end = 0
         try:
             matches = self.compiled_regex.finditer(text, pos=scan_start, timeout=self.params.regex_timeout_seconds)
             for match in matches:
@@ -198,11 +200,12 @@ class BufferMatcher:
 
                 # Matches touching the current right edge can still change next read.
                 if match.end() >= len(text) - 1 and not collector.final:
-                    return collector.outcome(window.start_offset + match.start())
+                    return collector.outcome(window.start_offset + match.start(), regex_match_end=regex_match_end)
                 preview_limit = min(self.params.max_line_preview_chars, self.params.max_context_chars)
                 if needs_complete_line_preview(text, match.start(), preview_limit, window.starts_mid_line, collector.final):
-                    return collector.outcome(window.start_offset + match.start())
+                    return collector.outcome(window.start_offset + match.start(), regex_match_end=regex_match_end)
                 collector.add(match.start())
+                regex_match_end = window.start_offset + match.end()
         except TimeoutError:
             logger.warning(
                 "Regex search timed out for %s after %.3f seconds; remaining content in this file was skipped",
@@ -210,4 +213,4 @@ class BufferMatcher:
                 self.params.regex_timeout_seconds,
             )
             return collector.outcome(regex_timed_out=True)
-        return collector.outcome()
+        return collector.outcome(regex_match_end=regex_match_end)
