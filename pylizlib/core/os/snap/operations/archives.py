@@ -1,5 +1,6 @@
 """Snapshot backup creation and catalogue restore operations."""
 
+import stat
 import zipfile
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
@@ -8,7 +9,8 @@ from pathlib import Path
 from typing import Protocol
 
 from pylizlib.core.log.pylizLogger import logger
-from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, Snapshot, SnapshotBackupInfo, SnapshotSettings
+from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, Snapshot, SnapshotBackupCleanupPlan, SnapshotBackupInfo, SnapshotSettings
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, report_progress
 from pylizlib.core.os.snap.operations.backup_manifest import (
     LEGACY_ASSOCIATED_DIRECTORIES_MANIFEST,
     ArchivedAssociation,
@@ -33,6 +35,24 @@ def _iter_backup_archives(backup_dir: Path) -> Iterator[Path]:
     for path in backup_dir.iterdir():
         if path.is_file() and zipfile.is_zipfile(path):
             yield path
+
+
+def _backup_identity(path: Path) -> tuple[int, ...] | None:
+    """Identify one regular archive, skipping missing files and links.
+
+    Args:
+        path (Path): Direct archive path in the configured backup directory.
+
+    Returns:
+        tuple[int, ...] | None: File identity and change markers, or None for an unavailable archive.
+    """
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 @dataclass(frozen=True)
@@ -372,6 +392,55 @@ class CatalogueBackupService:
         from pylizlib.core.os.snap.operations.backup.restore import BackupRestorer
 
         BackupRestorer(self.path_catalogue, self.settings, self.lookup, self.parse_info, extractor=extract_zip).restore(backup_zip_path, destination_mapping)
+
+    def get_cleanup_plan(self) -> SnapshotBackupCleanupPlan:
+        """Capture managed archives from the configured directory under catalogue access.
+
+        Returns:
+            SnapshotBackupCleanupPlan: Exact archives and identities available for confirmation.
+        """
+        directory = self.settings.backup_path
+        directory = directory.resolve() if directory is not None else None
+        archives = []
+        if directory is not None:
+            try:
+                directory.stat()
+            except FileNotFoundError:
+                pass
+            else:
+                for backup in self.list_backups(directory):
+                    if not backup.is_export and backup.backup_type in (BackupType.ASSOCIATED_DIRECTORIES, BackupType.SNAPSHOT_DIRECTORY):
+                        identity = _backup_identity(backup.path)
+                        if identity is not None:
+                            archives.append((backup.path, identity))
+        return SnapshotBackupCleanupPlan(self.path_catalogue.resolve(), directory, tuple(archives))
+
+    def clear_confirmed_backups(self, plan: SnapshotBackupCleanupPlan) -> int:
+        """Validate every approved archive before deleting any of them under catalogue access.
+
+        Args:
+            plan (SnapshotBackupCleanupPlan): Cleanup selection approved by the caller.
+
+        Returns:
+            int: Number of approved archives removed.
+
+        Raises:
+            ValueError: The catalogue, backup directory or an approved file has changed.
+        """
+        directory = self.settings.backup_path
+        directory = directory.resolve() if directory is not None else None
+        if plan.catalogue_path != self.path_catalogue.resolve() or plan.directory != directory:
+            raise ValueError("The catalogue or backup folder changed. Review the backup list and try again.")
+        for path, identity in plan.archives:
+            if path.parent != directory or _backup_identity(path) != identity:
+                raise ValueError(f"Backup '{path.name}' changed or is missing. Review the backup list and try again.")
+
+        report_phase(SnapshotOperationPhase.PUBLISHING)
+        for index, (path, _) in enumerate(plan.archives, start=1):
+            report_detail(path.name)
+            self.delete_backup(path)
+            report_progress(100 * index // len(plan.archives))
+        return len(plan.archives)
 
     @coordinated("path_catalogue")
     def delete_backup(self, backup_zip_path: Path):

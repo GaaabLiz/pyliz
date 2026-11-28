@@ -15,6 +15,7 @@ from pylizlib.core.os.snap.domain import (
     BackupType,
     SnapEditAction,
     Snapshot,
+    SnapshotBackupCleanupPlan,
     SnapshotBackupInfo,
     SnapshotCatalogueImportReport,
     SnapshotCatalogueStatistics,
@@ -26,7 +27,7 @@ from pylizlib.core.os.snap.domain import (
     validate_directory_component,
 )
 from pylizlib.core.os.snap.manager import SnapshotManager
-from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, report_progress
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.archives import CatalogueBackupService
 from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
 from pylizlib.core.os.snap.operations.configuration import build_associations, check_confirmed_edit, configure_snapshot
@@ -185,28 +186,30 @@ class SnapshotCatalogue:
             report_phase(SnapshotOperationPhase.PUBLISHING)
             self._backups().delete_backup(backup_zip_path)
 
-    def clear_managed_backups(self) -> int:
-        """Delete automatic backups in the configured backup directory.
+    def get_backup_cleanup_plan(self) -> SnapshotBackupCleanupPlan:
+        """List the exact managed archives to present for confirmation.
+
+        Returns:
+            SnapshotBackupCleanupPlan: A selection bound to the catalogue and backup directory.
+        """
+        with self._access(write=False):
+            report_phase(SnapshotOperationPhase.READING)
+            return self._backups().get_cleanup_plan()
+
+    def clear_managed_backups(self, *, expected_plan: SnapshotBackupCleanupPlan | None = None) -> int:
+        """Delete approved automatic backups in the configured backup directory.
+
+        Args:
+            expected_plan (SnapshotBackupCleanupPlan | None): Previously confirmed selection.
+                When omitted, select backups at the start of deletion for existing callers.
 
         Returns:
             int: Number of backups removed.
         """
         with self._access():
-            backup_path = self.settings.backup_path
-            if backup_path is None:
-                return 0
-            try:
-                backup_path.stat()
-            except FileNotFoundError:
-                return 0
             service = self._backups()
-            backups = [backup for backup in service.list_backups(backup_path) if not backup.is_export and backup.backup_type in (BackupType.ASSOCIATED_DIRECTORIES, BackupType.SNAPSHOT_DIRECTORY)]
-            report_phase(SnapshotOperationPhase.PUBLISHING)
-            for index, backup in enumerate(backups, start=1):
-                report_detail(backup.file_name)
-                service.delete_backup(backup.path)
-                report_progress(100 * index // len(backups))
-            return len(backups)
+            plan = expected_plan if expected_plan is not None else service.get_cleanup_plan()
+            return service.clear_confirmed_backups(plan)
 
     def set_catalogue_path(self, new_path: Path):
         """Sets a new path for the snapshot catalogue.

@@ -152,6 +152,12 @@ source stops the whole update. Empty sources that would replace populated
 copies require explicit confirmation. The library rechecks the source
 identities and validates the staged result before replacing any stored copy.
 
+For interactive backup cleanup, call the catalogue's get_backup_cleanup_plan()
+and display its paths. Pass the confirmed selection as expected_plan to
+clear_managed_backups(). The library checks the selected file identities under
+the catalogue lock before deleting anything. Backups published after the
+selection remain available.
+
 ## Content search
 
 `SnapshotSearchParams` reads in chunks and limits candidates to `max_files`

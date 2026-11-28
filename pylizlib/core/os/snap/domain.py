@@ -217,6 +217,30 @@ class SnapshotBackupInfo:
 
 
 @dataclass(frozen=True)
+class SnapshotBackupCleanupPlan:
+    """Capture exactly which managed backup files the caller may confirm.
+
+    Attributes:
+        catalogue_path (Path): Catalogue used to prepare the cleanup.
+        directory (Path | None): Resolved configured backup directory.
+        archives (tuple[tuple[Path, tuple[int, ...]], ...]): Archive paths and their observed file identities.
+    """
+
+    catalogue_path: Path
+    directory: Path | None
+    archives: tuple[tuple[Path, tuple[int, ...]], ...]
+
+    @property
+    def paths(self) -> tuple[Path, ...]:
+        """Return the files to display in the cleanup confirmation.
+
+        Returns:
+            tuple[Path, ...]: Exact archive paths awaiting confirmation.
+        """
+        return tuple(path for path, _ in self.archives)
+
+
+@dataclass(frozen=True)
 class SnapshotCatalogueView:
     """Data loaded together for a catalogue overview.
 
