@@ -39,6 +39,12 @@ def test_original_exports_and_class_locations_are_preserved():
         "SnapshotUpdateResult",
         "SnapshotSearchReport",
         "SnapshotCatalogueImportReport",
+        "SnapshotOperationCancelled",
+        "SnapshotOperationPhase",
+        "SnapshotOperationUpdate",
+        "run_snapshot_operation",
+        "SnapshotCatalogueView",
+        "SnapshotInstallationPlan",
     ]
     for qualified_name in FIXTURE["classes"]:
         module_name, class_name = qualified_name.split(".")

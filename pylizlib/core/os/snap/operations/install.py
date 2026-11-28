@@ -17,6 +17,7 @@ from pylizlib.core.os.snap.callbacks import report_directory_progress
 from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import SnapDirAssociation
 from pylizlib.core.os.snap.integrity import SnapshotIntegrityError
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.backup.creation import verify_displaced_sources
 from pylizlib.core.os.snap.operations.destinations import validate_destructive_destinations
@@ -170,6 +171,7 @@ class SnapshotInstaller:
         logger.info("Installing snapshot id=%s associations=%s clear_destination=%s", self.storage.snapshot.id, len(self.storage.snapshot.directories), clear_destination)
         total_dirs = len(self.storage.snapshot.directories)
 
+        report_phase(SnapshotOperationPhase.VALIDATING)
         self._preflight()
 
         previous_date = self.storage.snapshot.date_last_used
@@ -186,6 +188,7 @@ class SnapshotInstaller:
                 field_value=last_used.isoformat(),
             )
             journal.update_payload(metadata=metadata_info)
+            report_phase(SnapshotOperationPhase.COPYING)
             self._stage_directories(replacements, total_dirs, progress_callback, message_callback)
 
             if not clear_destination:
@@ -204,6 +207,7 @@ class SnapshotInstaller:
                             original_name = entry.get("original_name", Path(entry["destination"]).name)
                             name = f"{name}/{original_name}"
                         displaced[name] = Path(entry["backup"])
+                report_phase(SnapshotOperationPhase.VERIFYING)
                 verify_displaced_sources(backup, displaced, merge=not clear_destination)
 
             self._apply_windows_permissions(replacements, enable_everyone_full_control, win32security, con)
@@ -217,6 +221,7 @@ class SnapshotInstaller:
                 error.add_note(f"Persistent recovery journal retained at '{journal.path}': {rollback_error}")
             raise
 
+        report_phase(SnapshotOperationPhase.FINALIZING)
         self._complete_install_metadata(journal, metadata_info, last_used, previous_date)
         cleanup_paths = [Path(entry["backup"]) for entry in journal.payload["payload"]["entries"] if entry["had_original"]]
         cleanup_paths.extend(staging_roots)

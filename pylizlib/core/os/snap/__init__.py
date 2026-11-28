@@ -27,7 +27,9 @@ from pylizlib.core.os.snap.domain import (
     SnapshotBackupInfo,
     SnapshotCatalogueImportReport,
     SnapshotCatalogueStatistics,
+    SnapshotCatalogueView,
     SnapshotFileInfo,
+    SnapshotInstallationPlan,
     SnapshotOperationResult,
     SnapshotSettings,
     SnapshotSortKey,
@@ -35,6 +37,7 @@ from pylizlib.core.os.snap.domain import (
 )
 from pylizlib.core.os.snap.integrity import IntegrityManifest, SnapshotIntegrityError
 from pylizlib.core.os.snap.manager import SnapshotManager
+from pylizlib.core.os.snap.operation import SnapshotOperationCancelled, SnapshotOperationPhase, SnapshotOperationUpdate, run_snapshot_operation
 from pylizlib.core.os.snap.operations.archives import SnapshotIncompleteError
 from pylizlib.core.os.snap.operations.install import SnapshotInstallMetadataError
 from pylizlib.core.os.snap.searcher import (
@@ -96,4 +99,10 @@ __all__ = [
     "SnapshotUpdateResult",
     "SnapshotSearchReport",
     "SnapshotCatalogueImportReport",
+    "SnapshotOperationCancelled",
+    "SnapshotOperationPhase",
+    "SnapshotOperationUpdate",
+    "run_snapshot_operation",
+    "SnapshotCatalogueView",
+    "SnapshotInstallationPlan",
 ]

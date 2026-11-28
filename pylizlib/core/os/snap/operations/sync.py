@@ -13,6 +13,7 @@ from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import SnapDirAssociation
 from pylizlib.core.os.snap.integrity import IntegrityManifest
 from pylizlib.core.os.snap.model_state import CapturedContentState
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
@@ -162,6 +163,7 @@ class SnapshotSynchronizer:
         self.storage.snapshot.validate()
         self.storage.root_path()
         recover_storage_transactions(self.storage)
+        report_phase(SnapshotOperationPhase.VALIDATING)
         plan = self.check_plan(expected_plan)
         for _, path, _, _ in plan.sources:
             assert_no_symlinks(path)
@@ -175,12 +177,14 @@ class SnapshotSynchronizer:
         try:
             self.storage.snapshot.capture_started_at = datetime.now(timezone.utc)
             self.storage.snapshot.capture_completed_at = None
+            report_phase(SnapshotOperationPhase.COPYING)
             self._stage_system_copies(replacements, updated_manifests, message_callback)
             self._update_model_metadata(replacements, updated_manifests)
             metadata = prepare_snapshot_metadata(self.storage, journal.workspace)
             journal.update_payload(metadata=metadata)
 
             # A source can disappear or expose an empty mount point during copying.
+            report_phase(SnapshotOperationPhase.VERIFYING)
             self.check_plan(plan)
             staged_emptying = tuple(rb.system_path for rb in replacements if next(rb.staging_dir.iterdir(), None) is None and next(rb.snapshot_copy_path.iterdir(), None) is not None)
             if staged_emptying != plan.emptying_paths:

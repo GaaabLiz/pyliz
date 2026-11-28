@@ -115,3 +115,49 @@ def configure_snapshot(
         updated.data.update(data_updates)
     updated.validate()
     return updated
+
+
+def check_confirmed_edit(
+    current: Snapshot,
+    expected: Snapshot,
+    *,
+    name: str | None,
+    desc: str | None,
+    tags: list[str] | None,
+    directory_paths: Sequence[str | Path] | None,
+    data_updates: Mapping[str, str] | None,
+    data_remove: Sequence[str],
+) -> None:
+    """Reject fields changed since the user opened the edit form.
+
+    Args:
+        current (Snapshot): Metadata reread under exclusive catalogue access.
+        expected (Snapshot): Original values displayed by the caller.
+        name (str | None): Proposed name when edited.
+        desc (str | None): Proposed description when edited.
+        tags (list[str] | None): Proposed tags when edited.
+        directory_paths (Sequence[str | Path] | None): Proposed source directories when edited.
+        data_updates (Mapping[str, str] | None): Proposed custom values when edited.
+        data_remove (Sequence[str]): Custom keys the caller removed.
+
+    Returns:
+        None: The requested fields can be updated without overwriting another edit.
+
+    Raises:
+        ValueError: Another operation changed a field being edited.
+    """
+    conflict = "This snapshot changed in another instance. Reopen it and try again."
+    for field, value in (("name", name), ("desc", desc)):
+        if value is not None and getattr(current, field) not in (getattr(expected, field), value):
+            raise ValueError(conflict)
+    if tags is not None and set(current.tags) not in (set(expected.tags), set(tags)):
+        raise ValueError(conflict)
+    if any(current.data.get(key) not in (expected.data.get(key), value) for key, value in (data_updates or {}).items()):
+        raise ValueError(conflict)
+    if any(key in current.data and current.data[key] != expected.data.get(key) for key in data_remove):
+        raise ValueError(conflict)
+    if directory_paths is not None:
+        before = [(item.folder_id, item.original_path) for item in expected.directories]
+        actual = [(item.folder_id, item.original_path) for item in current.directories]
+        if actual != before:
+            raise ValueError(conflict)

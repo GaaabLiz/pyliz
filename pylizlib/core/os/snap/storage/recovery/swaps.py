@@ -4,6 +4,7 @@ from pathlib import Path
 
 from pylizlib.core.os.filesystem.entries import entry_exists, remove_entry
 from pylizlib.core.os.paths.safety import assert_no_link_components
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry, ReplacementPublication
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError, rename_and_sync
 
@@ -239,6 +240,7 @@ def publish_replacements(journal: SnapshotTransactionJournal) -> None:
     Returns:
         None: After all staged entries are published.
     """
+    report_phase(SnapshotOperationPhase.PUBLISHING)
     entries = journal.payload["payload"]["entries"]
     recorded = [dict(entry, publication=ReplacementSwap(entry).record()) for entry in entries]
     journal.update_payload(entries=recorded)

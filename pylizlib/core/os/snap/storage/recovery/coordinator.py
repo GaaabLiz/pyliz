@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.entries import remove_entry as _remove_path
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_journal_check, report_phase
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, is_active_journal, register_active_journal
 from pylizlib.core.os.snap.storage.recovery.edits import _recover_edit
@@ -47,6 +48,7 @@ def recover_pending_transactions(scope_root: Path, storage=None) -> list[str]:
     """
     with catalogue_access(storage.path_catalogue if storage is not None else scope_root, write=False):
         scope_root = Path(scope_root).resolve(strict=False)
+        report_journal_check()
         transactions_path = scope_root / TRANSACTION_DIRECTORY
         if is_link_or_junction(transactions_path):
             raise TransactionRecoveryError(f"Transaction directory '{transactions_path}' cannot be a link.")
@@ -76,6 +78,7 @@ def recover_pending_transactions(scope_root: Path, storage=None) -> list[str]:
                 journal = SnapshotTransactionJournal(workspace, payload)
                 register_active_journal(workspace)
                 logger.info("Recovering snapshot operation=%s journal=%s state=%s", payload["operation"], workspace.name, payload["state"])
+                report_phase(SnapshotOperationPhase.RECOVERING, detail=payload["operation"])
                 _recover_one(journal, storage)
                 logger.info("Recovered snapshot operation=%s journal=%s", payload["operation"], workspace.name)
             except Exception as error:

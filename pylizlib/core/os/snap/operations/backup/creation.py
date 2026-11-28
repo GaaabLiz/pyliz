@@ -16,6 +16,7 @@ from pylizlib.core.os.filesystem.tree import is_link_or_junction
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, Snapshot
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.archives import SnapshotIncompleteError
 from pylizlib.core.os.snap.operations.backup.associations import association_identities
 from pylizlib.core.os.snap.operations.backup.contents import validate_archived_associations
@@ -264,6 +265,7 @@ class BackupCreator:
             )
             self._validate_archive_destination(backup_path / base_zip_name, archived_roots)
 
+            report_phase(SnapshotOperationPhase.BACKING_UP)
             backup_path.mkdir(parents=True, exist_ok=True)
 
             entries = list(self._files_to_archive(backup_type, associations=associations, captured=captured))
@@ -460,6 +462,7 @@ class BackupCreator:
         Returns:
             None: The archive passed restore preflight.
         """
+        report_phase(SnapshotOperationPhase.VERIFYING)
         validate_zip_archive(
             archive,
             max_entries=self.storage.settings.max_archive_entries,

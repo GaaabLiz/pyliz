@@ -8,6 +8,7 @@ from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.copy_strategy import DirectoryCopyStrategy, SequentialFileCopyStrategy
 from pylizlib.core.os.snap.domain import Snapshot, validate_directory_component
 from pylizlib.core.os.snap.integrity import assert_manifest_matches, build_integrity_manifest
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, observer_callback
 from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage, get_snapshot_path, validate_snapshot_root
@@ -144,9 +145,11 @@ def publish_snapshot_tree(
         # Reject source links, then recheck the completed private copy before publication.
         try:
             assert_no_symlinks(source)
+            report_phase(SnapshotOperationPhase.COPYING)
             selected_strategy.copy_directory(source, staged_path, message_callback=message_callback)
             assert_no_symlinks(staged_path)
             if prepare_staging is not None:
+                report_phase(SnapshotOperationPhase.VERIFYING)
                 prepare_staging(staged_path)
             assert_no_symlinks(staged_path)
             assert_no_operational_storage(staged_path)

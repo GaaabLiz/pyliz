@@ -9,6 +9,7 @@ from pathlib import Path
 
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.domain import BackupType, SnapshotBackupInfo, SnapshotSettings
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.archives import SnapshotLookup, _ArchiveMetadata
 from pylizlib.core.os.snap.operations.backup.associations import association_identities
 from pylizlib.core.os.snap.operations.backup.inspection import BackupArchiveInspector
@@ -217,6 +218,7 @@ class AssociationRestorer:
             journal.update_payload(entries=entries)
 
             # Complete every copy before making the first target visible.
+            report_phase(SnapshotOperationPhase.COPYING)
             self._stage_copies(tasks)
             validate_destructive_destinations(
                 [(task.folder_id, task.destination) for task in tasks],
@@ -362,6 +364,7 @@ class BackupRestorer:
         temp_parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".archive_staging_", dir=temp_parent) as temp_dir:
             temp_dir_path = Path(temp_dir)
+            report_phase(SnapshotOperationPhase.EXTRACTING)
             self.extractor(
                 backup_zip_path,
                 temp_dir_path,

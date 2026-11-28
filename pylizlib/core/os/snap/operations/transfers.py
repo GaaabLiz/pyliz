@@ -12,6 +12,7 @@ from typing import Protocol
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.domain import BackupType, Snapshot, SnapshotCatalogueImportReport, SnapshotSettings
 from pylizlib.core.os.snap.integrity import build_integrity_manifest
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, with_operation_feedback
 from pylizlib.core.os.snap.operations.backup.associations import association_identities
 from pylizlib.core.os.snap.operations.backup.contents import validate_archived_associations
 from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME, parse_backup_manifest
@@ -107,6 +108,7 @@ class CatalogueTransferService:
         temp_parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".archive_staging_", dir=temp_parent) as temp_dir:
             temp_dir_path = Path(temp_dir)
+            report_phase(SnapshotOperationPhase.EXTRACTING)
             extract_zip(
                 zip_path,
                 temp_dir_path,
@@ -151,7 +153,8 @@ class CatalogueTransferService:
                     yield tree_entry, tree_entry.relative_to(snap_dir.parent)
 
         validate = partial(self._validate_catalogue_export, snapshot_ids={snapshot.id for snapshot in snapshots})
-        return write_verified_zip(zip_path, files_to_archive(), validate=validate)
+        report_phase(SnapshotOperationPhase.BACKING_UP)
+        return write_verified_zip(zip_path, files_to_archive(), with_operation_feedback(None, report_detail), validate=validate)
 
     def _validate_catalogue_export(self, archive_path: Path, *, snapshot_ids: set[str]) -> None:
         """Verify each staged snapshot using its archived metadata and contents.
@@ -167,6 +170,7 @@ class CatalogueTransferService:
             ValueError: Missing or unexpected snapshots, invalid layout or invalid archived metadata.
             SnapshotIntegrityError: A stored manifest does not match archived contents.
         """
+        report_phase(SnapshotOperationPhase.VERIFYING)
         validate_zip_archive(
             archive_path,
             max_entries=self.settings.max_archive_entries,

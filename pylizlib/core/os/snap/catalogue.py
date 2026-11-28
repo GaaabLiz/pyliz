@@ -3,7 +3,8 @@
 This facade owns backup triggers and caller-visible orchestration. Storage
 scans and archive algorithms live in dedicated internal modules."""
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -17,15 +18,18 @@ from pylizlib.core.os.snap.domain import (
     SnapshotBackupInfo,
     SnapshotCatalogueImportReport,
     SnapshotCatalogueStatistics,
+    SnapshotCatalogueView,
+    SnapshotInstallationPlan,
     SnapshotOperationResult,
     SnapshotSettings,
     SnapshotUpdateResult,
     validate_directory_component,
 )
 from pylizlib.core.os.snap.manager import SnapshotManager
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, report_progress
 from pylizlib.core.os.snap.operations.archives import CatalogueBackupService
 from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
-from pylizlib.core.os.snap.operations.configuration import build_associations, configure_snapshot
+from pylizlib.core.os.snap.operations.configuration import build_associations, check_confirmed_edit, configure_snapshot
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
 from pylizlib.core.os.snap.operations.removal import existing_associations, remove_confirmed_associations
 from pylizlib.core.os.snap.operations.statistics import collect_catalogue_statistics
@@ -98,7 +102,7 @@ class SnapshotCatalogue:
         Raises:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
-        with catalogue_access(self.path_catalogue, write=False):
+        with self._access(write=False):
             return self._backups().list_backups(backup_dir)
 
     def get_backup_count(self) -> int:
@@ -111,7 +115,7 @@ class SnapshotCatalogue:
             SnapshotBusyError: Another operation owns the catalogue.
             OSError: The configured backup directory cannot be enumerated.
         """
-        with catalogue_access(self.path_catalogue, write=False):
+        with self._access(write=False):
             return self._backups().count_backups()
 
     def restore_backup(self, backup_zip_path: Path):
@@ -132,7 +136,7 @@ class SnapshotCatalogue:
                 ``missing_folders`` and ``unexpected_entries``.
             IOError: If extraction fails.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             self._backups().restore_backup(backup_zip_path)
 
     def restore_backup_with_mapping(self, backup_zip_path: Path, destination_mapping: Mapping[str, str | Path]) -> None:
@@ -160,7 +164,7 @@ class SnapshotCatalogue:
             path checks. Standalone restore requires embedded associations and origin OS; older archives missing
             either still need catalogue metadata.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             self._backups().restore_backup_with_mapping(backup_zip_path, destination_mapping)
 
     def delete_backup(self, backup_zip_path: Path):
@@ -177,8 +181,32 @@ class SnapshotCatalogue:
             ValueError: If the path is absent or is not recognized as a valid ZIP archive.
             OSError: If unlinking the existing archive fails.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
+            report_phase(SnapshotOperationPhase.PUBLISHING)
             self._backups().delete_backup(backup_zip_path)
+
+    def clear_managed_backups(self) -> int:
+        """Delete automatic backups in the configured backup directory.
+
+        Returns:
+            int: Number of backups removed.
+        """
+        with self._access():
+            backup_path = self.settings.backup_path
+            if backup_path is None:
+                return 0
+            try:
+                backup_path.stat()
+            except FileNotFoundError:
+                return 0
+            service = self._backups()
+            backups = [backup for backup in service.list_backups(backup_path) if not backup.is_export and backup.backup_type in (BackupType.ASSOCIATED_DIRECTORIES, BackupType.SNAPSHOT_DIRECTORY)]
+            report_phase(SnapshotOperationPhase.PUBLISHING)
+            for index, backup in enumerate(backups, start=1):
+                report_detail(backup.file_name)
+                service.delete_backup(backup.path)
+                report_progress(100 * index // len(backups))
+            return len(backups)
 
     def set_catalogue_path(self, new_path: Path):
         """Sets a new path for the snapshot catalogue.
@@ -194,7 +222,7 @@ class SnapshotCatalogue:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
             OSError: The new directory cannot be initialized; the previous path is retained.
         """
-        with catalogue_access(self.path_catalogue, allow_unavailable=True):
+        with self._access(allow_unavailable=True):
             new_path.mkdir(parents=True, exist_ok=True)
             self.path_catalogue = new_path
 
@@ -215,7 +243,7 @@ class SnapshotCatalogue:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
             FileExistsError: If the snapshot's ID is already present.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             snap_manager = self._manager(snap)
             snap_manager.create(progress_callback=progress_callback, message_callback=message_callback)
 
@@ -253,7 +281,7 @@ class SnapshotCatalogue:
             FileExistsError: The snapshot ID already exists.
             ValueError: Metadata, source paths or the configured association ID length is invalid.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             snapshot = Snapshot(
                 id=snap_id,
                 name=name,
@@ -294,7 +322,7 @@ class SnapshotCatalogue:
         Returns:
             SnapshotOperationResult: Published backup path when a backup was created.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             snap_manager = self._manager(self._require_snapshot(snap.id))
             backup = None
             if self.settings.bck_before_delete_enabled:
@@ -320,12 +348,41 @@ class SnapshotCatalogue:
             skipped. Operational directories are excluded. When called by an active operation's observer,
             recovery skips that operation's journals and reads the currently published metadata.
         """
-        with catalogue_access(self.path_catalogue, write=False):
+        with self._access(write=False):
             recover_pending_transactions(self.path_catalogue)
+            report_phase(SnapshotOperationPhase.READING)
             snapshots = read_catalogue(self.path_catalogue, self.settings, strict=strict)
             for snapshot in snapshots:
                 recover_storage_transactions(self._manager(snapshot)._storage())
             return snapshots
+
+    def get_overview(self) -> SnapshotCatalogueView:
+        """Read dashboard data with a single exclusive view of the catalogue.
+
+        Returns:
+            SnapshotCatalogueView: Snapshots, statistics and the configured backup listing.
+        """
+        with self._access(write=False):
+            snapshots = self.get_all(strict=True)
+            report_phase(SnapshotOperationPhase.READING)
+            statistics = None
+            try:
+                statistics = self.get_statistics(include_backups=False, snapshots=snapshots)
+            except (OSError, ValueError) as error:
+                logger.warning(f"Cannot calculate catalogue statistics: {error}")
+
+            backups = []
+            backup_path = self.settings.backup_path
+            if backup_path is not None:
+                try:
+                    backup_path.stat()
+                    backups = self.list_backups(backup_path)
+                except FileNotFoundError:
+                    pass
+                except (OSError, ValueError) as error:
+                    logger.warning(f"Cannot list backups in '{backup_path}': {error}")
+                    backups = None
+            return SnapshotCatalogueView(snapshots, statistics, backups)
 
     def get_snapshot_count(self, *, strict: bool = False) -> int:
         """Count published snapshots using the same metadata and recovery rules as get_all().
@@ -367,7 +424,7 @@ class SnapshotCatalogue:
             inspecting the stored files. For legacy associations without a manifest, the stored copy is measured
             using file metadata. Legacy scanning errors propagate even in tolerant catalogue mode.
         """
-        with catalogue_access(self.path_catalogue, write=False):
+        with self._access(write=False):
             if snapshots is None:
                 snapshots = self.get_all(strict=strict)
             backup_count = self._backups().count_backups() if include_backups else None
@@ -390,8 +447,9 @@ class SnapshotCatalogue:
             entry metadata lookup logs malformed/unreadable entries and returns None. Observer reentry skips
             the current operation's journals instead of treating them as abandoned work.
         """
-        with catalogue_access(self.path_catalogue, write=False):
+        with self._access(write=False):
             recover_pending_transactions(self.path_catalogue)
+            report_phase(SnapshotOperationPhase.READING)
             snapshot = read_snapshot_by_id(self.path_catalogue, snap_id, self.settings)
             if snapshot is not None:
                 recover_storage_transactions(self._manager(snapshot)._storage())
@@ -453,6 +511,7 @@ class SnapshotCatalogue:
         data_updates: Mapping[str, str] | None = None,
         data_remove: Sequence[str] = (),
         message_callback: MessageCallback | None = None,
+        expected_snapshot: Snapshot | None = None,
     ) -> SnapshotUpdateResult:
         """Apply a partial update and report the saved model and the automatic backup.
 
@@ -465,6 +524,7 @@ class SnapshotCatalogue:
             data_updates (Mapping[str, str] | None): Custom values to add or replace.
             data_remove (Sequence[str]): Custom keys to remove before applying updates.
             message_callback (MessageCallback | None): Optional status observer.
+            expected_snapshot (Snapshot | None): Original form values to verify before applying the edit.
 
         Returns:
             SnapshotUpdateResult: Saved snapshot and published backup path, if created.
@@ -472,10 +532,23 @@ class SnapshotCatalogue:
         Notes:
             The field and backup rules are the same as in update_snapshot().
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             previous = self.get_by_id(snap_id)
             if previous is None:
                 raise ValueError(f"No snapshot found with ID {snap_id}")
+            if expected_snapshot is not None:
+                if expected_snapshot.id != snap_id:
+                    raise ValueError("The confirmed snapshot does not match the edited snapshot.")
+                check_confirmed_edit(
+                    previous,
+                    expected_snapshot,
+                    name=name,
+                    desc=desc,
+                    tags=tags,
+                    directory_paths=directory_paths,
+                    data_updates=data_updates,
+                    data_remove=data_remove,
+                )
             snapshot = configure_snapshot(
                 previous,
                 self.settings.folder_id_length,
@@ -518,7 +591,7 @@ class SnapshotCatalogue:
         Returns:
             Path | None: Published backup path, if created.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             edits = SnapshotUtils.get_edits_between_snapshots(old, new)
             return self._update_snapshot_by_edits(new, edits, message_callback)
 
@@ -552,7 +625,7 @@ class SnapshotCatalogue:
         Returns:
             Path | None: Published backup path, if created.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             snap_manager = self._manager(snap)
             backup = None
             if self.settings.bck_before_modify_enabled:
@@ -577,7 +650,7 @@ class SnapshotCatalogue:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
             ValueError: If no snapshot is found with the given ID.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             snap = self.get_by_id(snap_id)
             if snap is None:
                 raise ValueError(f"No snapshot found with ID {snap_id}")
@@ -600,7 +673,7 @@ class SnapshotCatalogue:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
             SnapshotIncompleteError: If any associated source folder is missing. Inspect ``missing_folders``.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             snap = self._require_snapshot(snap_id)
 
             snap_manager = self._manager(snap)
@@ -625,7 +698,7 @@ class SnapshotCatalogue:
         """
         from pylizlib.core.os.snap.operations.backup.creation import BackupCreator
 
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             storage = self._manager(self._require_snapshot(snap_id))._storage()
             BackupCreator(storage).export_captured_associations(destination_path, message_callback)
 
@@ -644,7 +717,7 @@ class SnapshotCatalogue:
         Raises:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             snap = self._require_snapshot(snap_id)
 
             snap_manager = self._manager(snap)
@@ -664,7 +737,7 @@ class SnapshotCatalogue:
             SnapshotIntegrityError: An archived snapshot differs from its recorded manifest.
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             return self._transfers().export_catalogue(destination_path, file_name)
 
     def import_catalogue(self, zip_path: Path):
@@ -697,7 +770,7 @@ class SnapshotCatalogue:
             ValueError: The ZIP is invalid or contains operational transaction storage.
             OSError: The archive cannot be extracted.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             return self._transfers().import_catalogue_with_report(zip_path)
 
     def import_snapshot(self, zip_path: Path):
@@ -715,7 +788,7 @@ class SnapshotCatalogue:
                 or if a snapshot with the same ID already exists.
             IOError: If the zip file fails to extract.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             self._transfers().import_snapshot(zip_path)
 
     def update_assoc_with_installed(self, snap_id: str, message_callback=None):
@@ -744,7 +817,7 @@ class SnapshotCatalogue:
         Returns:
             SnapshotSyncPlan: Current sources and paths that would empty a populated stored copy.
         """
-        with catalogue_access(self.path_catalogue, write=False):
+        with self._access(write=False):
             manager = self._manager(self._require_snapshot(snap_id))
             return SnapshotSynchronizer(manager._storage()).get_plan()
 
@@ -765,7 +838,7 @@ class SnapshotCatalogue:
         Returns:
             SnapshotOperationResult: Published backup path when a backup was created.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             snap = self._require_snapshot(snap_id)
 
             snap_manager = self._manager(snap)
@@ -786,7 +859,7 @@ class SnapshotCatalogue:
         Returns:
             list[Path]: Validated local directory paths in association order.
         """
-        with catalogue_access(self.path_catalogue, write=False):
+        with self._access(write=False):
             storage = self._manager(self._require_snapshot(snap_id))._storage()
             return [path for _, path in existing_associations(storage)]
 
@@ -796,6 +869,7 @@ class SnapshotCatalogue:
         *,
         expected_paths: Collection[Path],
         verify_backup: bool = False,
+        expected_catalogue_path: Path | None = None,
         message_callback: MessageCallback | None = None,
     ) -> Path | None:
         """Back up and transactionally remove the confirmed local association paths.
@@ -804,6 +878,7 @@ class SnapshotCatalogue:
             snap_id (str): Snapshot whose associated directories should be removed.
             expected_paths (Collection[Path]): Exact paths returned for confirmation.
             verify_backup (bool): Compare the backed-up contents with the directories moved for removal.
+            expected_catalogue_path (Path | None): Catalogue used to confirm removal.
             message_callback (MessageCallback | None): Optional callback for backup progress messages.
 
         Returns:
@@ -814,7 +889,9 @@ class SnapshotCatalogue:
             ValueError: The confirmed paths changed, a path is unsafe, or backup storage is unset.
             SnapshotBusyError: Another operation owns the catalogue.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
+            if expected_catalogue_path is not None and self.path_catalogue != expected_catalogue_path:
+                raise ValueError("The catalogue changed. Review the folder list and try again.")
             storage = self._manager(self._require_snapshot(snap_id))._storage()
             return remove_confirmed_associations(storage, expected_paths, verify_backup=verify_backup, message_callback=message_callback)
 
@@ -860,7 +937,7 @@ class SnapshotCatalogue:
         Raises:
             ValueError: A snapshot with confirmed destinations is missing or its removable paths have changed.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             snap = self.get_by_id(snap_id)
             if not snap:
                 if expected_paths is not None:
@@ -887,7 +964,7 @@ class SnapshotCatalogue:
             RuntimeError: A removal was interrupted and its backup needs review before retrying.
             SnapshotBusyError: Another operation owns the catalogue.
         """
-        with catalogue_access(self.path_catalogue):
+        with self._access():
             snap = self.get_by_id(snap_id)
             if snap is None:
                 raise ValueError(f"No snapshot found with ID {snap_id}.")
@@ -922,20 +999,53 @@ class SnapshotCatalogue:
         """
         self.install_with_result(snap, clear_destination=clear_destination, progress_callback=progress_callback, message_callback=message_callback)
 
+    def get_installation_plan(self, snap_id: str, *, clear_destination: bool) -> SnapshotInstallationPlan:
+        """Read the current destinations for an installation confirmation.
+
+        Args:
+            snap_id (str): ID of the snapshot to install.
+            clear_destination (bool): Requested replacement or merge policy.
+
+        Returns:
+            SnapshotInstallationPlan: Destinations and mode to show to the caller.
+        """
+        with self._access(write=False):
+            return self._installation_plan(self._require_snapshot(snap_id), clear_destination)
+
+    def _installation_plan(self, snapshot: Snapshot, clear_destination: bool) -> SnapshotInstallationPlan:
+        """Capture the association identities and paths for a current snapshot model.
+
+        Args:
+            snapshot (Snapshot): Snapshot loaded under exclusive catalogue access.
+            clear_destination (bool): Requested replacement or merge policy.
+
+        Returns:
+            SnapshotInstallationPlan: Ordered paths bound to this catalogue and mode.
+        """
+        return SnapshotInstallationPlan(
+            self.path_catalogue,
+            snapshot.id,
+            tuple((association.folder_id, Path(association.original_path).absolute()) for association in snapshot.directories),
+            clear_destination,
+        )
+
     def install_with_result(
         self,
-        snap: Snapshot,
+        snap: Snapshot | str,
         clear_destination: bool = True,
         progress_callback: SnapshotPercentCallback | None = None,
         message_callback: MessageCallback | None = None,
+        *,
+        expected_plan: SnapshotInstallationPlan | None = None,
     ) -> SnapshotOperationResult:
         """Install a snapshot and report the published backup of existing targets.
 
         Args:
-            snap (Snapshot): Snapshot whose latest stored contents are installed.
+            snap (Snapshot | str): Snapshot or ID whose latest stored contents are installed.
             clear_destination (bool): Replace the target roots when True, or merge their top-level entries when False.
             progress_callback (SnapshotPercentCallback | None): Optional percentage observer.
             message_callback (MessageCallback | None): Optional status observer.
+            expected_plan (SnapshotInstallationPlan | None): The plan confirmed by the caller.
 
         Returns:
             SnapshotOperationResult: Published backup path when a backup was created. Missing targets are omitted.
@@ -943,10 +1053,19 @@ class SnapshotCatalogue:
         Raises:
             SourceChangedError: A displaced entry changed after the backup was written; the installation is rolled back.
         """
-        with catalogue_access(self.path_catalogue):
-            stored_snapshot = self.get_by_id(snap.id)
-            if stored_snapshot is None:
-                raise ValueError(f"No snapshot found with ID {snap.id}.")
+        with self._access():
+            if expected_plan is not None:
+                if self.path_catalogue != expected_plan.catalogue_path:
+                    raise ValueError("The catalogue changed. Review the folder list and try again.")
+                if clear_destination != expected_plan.clear_destination:
+                    raise ValueError("The installation mode changed. Review the confirmation and try again.")
+
+            snap_id = snap.id if isinstance(snap, Snapshot) else snap
+            stored_snapshot = self._require_snapshot(snap_id)
+            if expected_plan is not None:
+                current = self._installation_plan(stored_snapshot, clear_destination)
+                if current.snapshot_id != expected_plan.snapshot_id or current.associations != expected_plan.associations:
+                    raise ValueError("The associated folders changed. Review the list and try again.")
 
             # The caller may hold a model loaded before the snapshot was updated.
             # Installation must use the persisted manifest that matches on-disk data.
@@ -958,7 +1077,8 @@ class SnapshotCatalogue:
                 message_callback=message_callback,
                 backup_path=self.settings.backup_path if self.settings.bck_before_install_enabled else None,
             )
-            snap.date_last_used = stored_snapshot.date_last_used
+            if isinstance(snap, Snapshot):
+                snap.date_last_used = stored_snapshot.date_last_used
             return SnapshotOperationResult(backup)
 
     def exists(self, snap_id: str) -> bool:
@@ -977,7 +1097,7 @@ class SnapshotCatalogue:
             This is a metadata-based lookup, not a pure path-existence predicate. Recovery runs first and may perform
             writes or raise; an existing but invalid directory does not count as a snapshot.
         """
-        with catalogue_access(self.path_catalogue, write=False):
+        with self._access(write=False):
             return self.get_by_id(snap_id) is not None
 
     def get_snap_directory_path(self, snap: Snapshot) -> Path | None:
@@ -994,7 +1114,8 @@ class SnapshotCatalogue:
         Raises:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
-        with catalogue_access(self.path_catalogue, write=False):
+        with self._access(write=False):
+            report_phase(SnapshotOperationPhase.READING)
             if _is_operational_directory(snap.id):
                 return None
             try:
@@ -1005,6 +1126,26 @@ class SnapshotCatalogue:
             if not snapshot_path.is_dir() or not snapshot_json_path.is_file():
                 return None
             return snapshot_path
+
+    @contextmanager
+    def _access(self, *, write: bool = True, allow_unavailable: bool = False) -> Iterator[None]:
+        """Pin the catalogue selection while acquiring and using its storage gate.
+
+        Args:
+            write (bool): Whether this call may modify catalogue data.
+            allow_unavailable (bool): Allow switching away from an unavailable catalogue.
+
+        Yields:
+            None: Exclusive access to this instance's selected catalogue.
+
+        Raises:
+            ValueError: This instance switched catalogues while waiting.
+        """
+        path = self.path_catalogue
+        with catalogue_access(path, write=write, allow_unavailable=allow_unavailable):
+            if self.path_catalogue != path:
+                raise ValueError("The catalogue changed while waiting. Review the selection and try again.")
+            yield
 
     def _backups(self) -> CatalogueBackupService:
         """Build backup dependencies from the current path, settings and lookup.
