@@ -286,7 +286,10 @@ class TextScanSession:
         self.last_result_line = result.last_result_line
         if result.regex_timed_out:
             return True
-        self.scanned_until = result.deferred_match if result.deferred_match is not None else safe_until
+        next_start = result.deferred_match if result.deferred_match is not None else safe_until
+
+        # Resume after consumed regex matches, even when they extend past the safe-start boundary.
+        self.scanned_until = max(next_start, result.regex_match_end)
         return False
 
     def _consume_final_window(self) -> bool:

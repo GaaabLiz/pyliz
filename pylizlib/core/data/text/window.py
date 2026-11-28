@@ -75,8 +75,10 @@ class BufferScanOutcome:
         last_result_line (int | None): Last reported starting line for deduplication.
         deferred_match (int | None): Absolute start to retry after another chunk.
         regex_timed_out (bool): Whether the current file's remaining scan must stop.
+        regex_match_end (int): Absolute end of the last consumed regex match, or zero if none was consumed.
     """
 
     last_result_line: int | None
     deferred_match: int | None = None
     regex_timed_out: bool = False
+    regex_match_end: int = 0
