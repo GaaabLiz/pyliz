@@ -23,7 +23,23 @@ from pylizlib.core.os.snap.storage.publication import publish_snapshot_tree, val
 from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry
 from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_pending_transactions
-from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
+from pylizlib.core.os.snap.storage.tree import assert_no_symlinks, iter_tree_entries_strict
+
+
+def _validate_restore_paths(source: Path, staged: Path) -> None:
+    """Check that copying to the target volume retained every archived name.
+
+    Args:
+        source (Path): Extracted archive tree.
+        staged (Path): Private copy on the target volume.
+
+    Returns:
+        None: Both trees contain the same relative paths.
+    """
+    expected = {path.relative_to(source).as_posix() for path in iter_tree_entries_strict(source)}
+    actual = {path.relative_to(staged).as_posix() for path in iter_tree_entries_strict(staged)}
+    if actual != expected:
+        raise ValueError(f"Restore staging changed archived paths on the target volume: {sorted(expected - actual)[:5]}.")
 
 
 class SnapshotTreeRestorer:
@@ -98,6 +114,7 @@ class SnapshotTreeRestorer:
                 FileNotFoundError: A declared association is missing.
                 SnapshotIntegrityError: Staged association content differs from its recorded manifest.
             """
+            _validate_restore_paths(temp_dir_path, staged_path)
             actual = validate_staged_snapshot_tree(staged_path, restored_snapshot.id, self.settings.json_filename)
             if association_identities(actual.directories) != association_identities(restored_snapshot.directories):
                 raise ValueError("Staged snapshot associations changed while copying the backup.")
@@ -237,7 +254,7 @@ class AssociationRestorer:
         for task in tasks:
             assert_no_symlinks(task.extracted_dir)
             self.settings.copy_strategy.copy_directory(task.extracted_dir, task.staged_dir)
-            assert_no_symlinks(task.staged_dir)
+            _validate_restore_paths(task.extracted_dir, task.staged_dir)
 
 
 class BackupRestorer:

@@ -55,3 +55,24 @@ def test_extraction_applies_unix_executable_bits_without_special_permissions(tmp
     assert (destination / "unix-script").stat().st_mode & 0o7111 == 0o110
     assert (destination / "unix-text").stat().st_mode & 0o111 == 0
     assert (destination / "other").stat().st_mode & 0o111 == 0
+
+
+@pytest.mark.parametrize("names", [("Doc.txt", "doc.txt"), ("Docs/first", "docs/second")])
+def test_zip_extraction_respects_destination_case_rules(tmp_path, names):
+    probe = tmp_path / "CaseProbe"
+    probe.touch()
+    case_insensitive = (tmp_path / "caseprobe").exists()
+    archive = tmp_path / "data.zip"
+    with zipfile.ZipFile(archive, "w") as stream:
+        for index, name in enumerate(names):
+            stream.writestr(name, str(index))
+
+    destination = tmp_path / "extracted"
+    if case_insensitive:
+        with pytest.raises(ValueError, match="collides"):
+            extract_zip(archive, destination)
+        assert (destination / names[0]).read_text() == "0"
+    else:
+        extract_zip(archive, destination)
+        for index, name in enumerate(names):
+            assert (destination / name).read_text() == str(index)
