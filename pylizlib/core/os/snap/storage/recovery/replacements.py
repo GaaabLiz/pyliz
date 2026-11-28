@@ -5,13 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from pylizlib.core.os.filesystem.durability import rename_and_sync
-from pylizlib.core.os.filesystem.entries import entry_exists as _lexists
 from pylizlib.core.os.filesystem.entries import remove_entry as _remove_path
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.domain import validate_directory_component
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, InstalledCopyRegistry
 from pylizlib.core.os.snap.storage.recovery.metadata import _publish_new_metadata, _restore_old_metadata, _validate_metadata_paths
+from pylizlib.core.os.snap.storage.recovery.swaps import ReplacementSwap, rollback_replacements
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError
 from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
@@ -186,61 +185,20 @@ def _validate_replacement_entries(operation: str, data: dict, storage, workspace
     _validate_metadata_paths(data, storage, workspace)
 
 
-def _rollback_replacements(data: dict) -> None:
-    """Restore replaced originals and remove copies that had no prior target.
+def _complete_replacements(data: dict, *, tracked: bool, committed: bool) -> None:
+    """Confirm every decided replacement before allowing cleanup.
 
     Args:
         data (dict): Operation-specific payload, validated before destructive recovery actions.
+        tracked (bool): Whether the journal records the identities of published copies.
+        committed (bool): Whether only post-commit cleanup remains.
 
     Returns:
-        None: No return value; failure handling follows this operation's contract.
+        None: When each live copy meets its recovery policy.
     """
-    for entry in reversed(data.get("entries", [])):
-        stage = Path(entry["stage"])
-        destination = Path(entry["destination"])
-        backup = Path(entry["backup"])
-        if _lexists(backup):
-            original = destination.with_name(entry.get("original_name", destination.name))
-            if "original_name" in entry and any(item.name == original.name for item in original.parent.iterdir()):
-                raise TransactionRecoveryError(f"Unexpected original path while rolling back '{destination}'.")
-            if _lexists(destination):
-                _remove_path(destination)
-            rename_and_sync(backup, original)
-        elif not entry["had_original"] and not _lexists(stage) and _lexists(destination):
-            _remove_path(destination)
-        if _lexists(stage):
-            _remove_path(stage)
-    for path in data.get("staging_roots", []):
-        _remove_path(Path(path))
-
-
-def _complete_replacements(data: dict) -> None:
-    """Finish directory swaps after the durable commit decision was written.
-
-    Args:
-        data (dict): Operation-specific payload, validated before destructive recovery actions.
-
-    Returns:
-        None: No return value; failure handling follows this operation's contract.
-
-    Raises:
-        TransactionRecoveryError: The journal is invalid, ambiguous or cannot be recovered safely; unresolved work
-            is retained.
-    """
-    for entry in data.get("entries", []):
-        stage = Path(entry["stage"])
-        destination = Path(entry["destination"])
-        backup = Path(entry["backup"])
-        if _lexists(stage):
-            if _lexists(destination):
-                if entry["had_original"] and not _lexists(backup):
-                    original = destination.with_name(entry.get("original_name", destination.name))
-                    rename_and_sync(original, backup)
-                else:
-                    raise TransactionRecoveryError(f"Unexpected destination while completing '{destination}'.")
-            rename_and_sync(stage, destination)
-        elif not _lexists(destination):
-            raise TransactionRecoveryError(f"Neither staging nor published data exists for '{destination}'.")
+    swaps = [ReplacementSwap(entry, tracked=tracked) for entry in data["entries"]]
+    for swap in swaps:
+        swap.complete(committed=committed)
 
 
 def _cleanup_replacements(data: dict) -> None:
@@ -467,12 +425,13 @@ def recover_manifest_restore(journal: SnapshotTransactionJournal, state: str, da
             is retained.
     """
     _validate_manifest_restore_entries(data, journal.workspace)
+    tracked = journal.payload.get("version") == 3
     if state in {"prepared", "rollback_decided"}:
-        _rollback_replacements(data)
+        rollback_replacements(journal, data["entries"])
         journal.cleanup()
         return
     if state in {"commit_decided", "committed"}:
-        _complete_replacements(data)
+        _complete_replacements(data, tracked=tracked, committed=state == "committed")
         if state == "commit_decided":
             journal.set_state("committed")
         _cleanup_replacements(data)
@@ -498,14 +457,17 @@ def recover_replacements(journal: SnapshotTransactionJournal, state: str, data: 
         None: No return value.
     """
     _validate_replacement_entries(operation, data, storage, journal.workspace)
+    tracked = journal.payload.get("version") == 3
     if state in {"prepared", "rollback_decided"}:
-        _rollback_replacements(data)
+        rollback_replacements(journal, data["entries"])
+        for path in data.get("staging_roots", []):
+            _remove_path(Path(path))
         if state == "rollback_decided" and data.get("metadata"):
             _restore_old_metadata(journal, data, storage)
         journal.cleanup()
         return
     if state in {"commit_decided", "committed"}:
-        _complete_replacements(data)
+        _complete_replacements(data, tracked=tracked, committed=state == "committed")
         if state == "commit_decided":
             _publish_new_metadata(journal, data, storage)
             if operation == "install" and "installed_destinations" in data:

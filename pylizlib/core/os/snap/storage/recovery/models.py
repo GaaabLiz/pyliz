@@ -1,4 +1,4 @@
-"""Describe legacy v1 journals and v2 edits with durable rollback progress."""
+"""Describe versioned snapshot transaction journals and their payloads."""
 
 import json
 from pathlib import Path
@@ -6,6 +6,7 @@ from typing import Literal, NotRequired, TypedDict
 
 TRANSACTION_DIRECTORY = ".pyliz_transactions"
 JOURNAL_FILENAME = "journal.json"
+TRACKED_REPLACEMENT_OPERATIONS = {"install", "restore_associations_manifest", "snapshot_tree", "sync"}
 VALID_STATES = {"prepared", "rollback_decided", "commit_decided", "committed"}
 JournalState = Literal["prepared", "rollback_decided", "commit_decided", "committed"]
 
@@ -24,6 +25,18 @@ class MetadataPaths(TypedDict):
     target: str
 
 
+class ReplacementPublication(TypedDict):
+    """Identify the staged and original entries before either name changes.
+
+    Attributes:
+        staged (list[int]): Device, inode, modification time and birth time of the staged entry.
+        original (list[int] | None): Same identity for the live entry, or None if it did not exist.
+    """
+
+    staged: list[int]
+    original: list[int] | None
+
+
 class ReplacementEntry(TypedDict):
     """Describe one directory swap; validators retain operation-specific policies.
 
@@ -37,6 +50,7 @@ class ReplacementEntry(TypedDict):
         stage_root (NotRequired[str]): Optional shared staging root, used for install merge.
         merge_child (NotRequired[bool]): Optional flag identifying a top-level merge child.
         original_name (NotRequired[str]): Existing merge entry spelling when it differs from the incoming name.
+        publication (NotRequired[ReplacementPublication]): Ownership evidence persisted before a v3 swap.
     """
 
     folder_id: str
@@ -47,6 +61,7 @@ class ReplacementEntry(TypedDict):
     stage_root: NotRequired[str]
     merge_child: NotRequired[bool]
     original_name: NotRequired[str]
+    publication: NotRequired[ReplacementPublication]
 
 
 class EditEntry(TypedDict):
@@ -67,7 +82,7 @@ class JournalEnvelope(TypedDict):
     """Describe persisted journal envelopes without discarding unknown fields.
 
     Attributes:
-        version (int): Format version: 1 for legacy/general operations, 2 for durable edit rollback progress.
+        version (int): Format version: 1 for legacy/general operations, 2 for edit rollback and 3 for tracked swaps.
         scope_root (str): Resolved scope path serialized with forward slashes.
         operation (str): Operation discriminator used by the recovery coordinator.
         state (JournalState): Durable decision; allowed names do not impose an FSM.
@@ -101,7 +116,7 @@ class JournalCodec:
 
     @staticmethod
     def validate(payload: dict, scope_root: Path) -> None:
-        """Validate legacy envelopes and the v2 envelope reserved for resumable edits.
+        """Validate legacy envelopes and operation-specific journal versions.
 
         Args:
             payload (dict): Decoded journal, checked without copying or coercion.
@@ -112,15 +127,18 @@ class JournalCodec:
 
         Raises:
             TransactionRecoveryError: If version, scope, operation, state or payload shape is invalid. Existing
-                equality semantics for v1 are retained; v2 requires an integer version and an edit operation.
+                equality semantics for v1 are retained; newer formats require an integer version and its matching operation.
         """
         from pylizlib.core.os.snap.storage.transactions import TransactionRecoveryError
 
         if not isinstance(payload, dict):
             raise TransactionRecoveryError("Unsupported snapshot transaction journal version.")
         version = payload.get("version")
-        if version != 1 and not (type(version) is int and version == 2 and payload.get("operation") == "edit"):
-            raise TransactionRecoveryError("Unsupported snapshot transaction journal version.")
+        operation = payload.get("operation")
+        if version != 1:
+            supported = isinstance(operation, str) and (version == 2 and operation == "edit" or version == 3 and operation in TRACKED_REPLACEMENT_OPERATIONS)
+            if type(version) is not int or not supported:
+                raise TransactionRecoveryError("Unsupported snapshot transaction journal version.")
         if payload.get("scope_root") != scope_root.as_posix():
             raise TransactionRecoveryError("Transaction journal belongs to another storage scope.")
         if not isinstance(payload.get("operation"), str):

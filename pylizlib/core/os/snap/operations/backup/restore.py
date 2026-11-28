@@ -21,7 +21,8 @@ from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage, get_snapshot_path
 from pylizlib.core.os.snap.storage.publication import publish_snapshot_tree, validate_staged_snapshot_tree
 from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry
-from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_pending_transactions, rename_and_sync
+from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
+from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_pending_transactions
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
 
 
@@ -208,7 +209,7 @@ class AssociationRestorer:
                 backup_path=self.settings.backup_path,
                 archive_path=archive_path,
             )
-            self._publish_copies(tasks)
+            publish_replacements(journal)
 
             # Preserve the two existing durable decisions before cleanup.
             journal.set_state("commit_decided")
@@ -237,31 +238,6 @@ class AssociationRestorer:
             assert_no_symlinks(task.extracted_dir)
             self.settings.copy_strategy.copy_directory(task.extracted_dir, task.staged_dir)
             assert_no_symlinks(task.staged_dir)
-
-    @staticmethod
-    def _publish_copies(tasks: list[AssociationRestoreTask]) -> None:
-        """Swap staged trees in association order while preserving every original.
-
-        Args:
-            tasks (list[AssociationRestoreTask]): Complete AD restore plan with distinct extracted source, sibling
-                staging, target and backup paths.
-
-        Returns:
-            None: No return value.
-
-        Raises:
-            FileNotFoundError: A required source, stored association or metadata entry is absent.
-            FileExistsError: A destination or generated staging name already exists or changes before publication.
-        """
-        for task in tasks:
-            destination = task.destination
-            if task.had_original:
-                if not (destination.exists() or destination.is_symlink()):
-                    raise FileNotFoundError(f"Restore destination '{destination}' disappeared before publication.")
-                rename_and_sync(destination, task.backup_dest)
-            elif destination.exists() or destination.is_symlink():
-                raise FileExistsError(f"Restore destination '{destination}' appeared before publication.")
-            rename_and_sync(task.staged_dir, destination)
 
 
 class BackupRestorer:

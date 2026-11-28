@@ -11,7 +11,8 @@ from pylizlib.core.os.snap.integrity import assert_manifest_matches, build_integ
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, observer_callback
 from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage, get_snapshot_path, validate_snapshot_root
-from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_pending_transactions, rename_and_sync
+from pylizlib.core.os.snap.storage.recovery.tree import publish_snapshot_replacement
+from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_pending_transactions
 from pylizlib.core.os.snap.storage.tree import assert_destination_outside_source, assert_no_symlinks
 
 
@@ -159,20 +160,7 @@ def publish_snapshot_tree(
                 if not replace_existing:
                     raise FileExistsError(f"Snapshot destination '{destination_path}' already exists.")
 
-            # Persist commit intent before moving the old root aside.
-            journal.set_state("commit_decided")
-            if currently_exists:
-                rename_and_sync(destination_path, backup_path)
-
-            # Revalidate after the old entry has moved. rename() publishes the
-            # staged directory itself and never writes through a destination link.
-            destination_path = validate_snapshot_root(snapshot_id, catalogue_path)
-            if destination_path.exists() or destination_path.is_symlink():
-                raise FileExistsError(f"Snapshot destination '{destination_path}' was recreated during publication.")
-            rename_and_sync(staged_path, destination_path)
-            if not destination_path.is_dir():
-                raise FileNotFoundError(f"Published snapshot '{destination_path}' is not visible after its rename.")
-            journal.set_state("committed")
+            publish_snapshot_replacement(journal)
         except Exception as error:
             try:
                 journal.decide_rollback()

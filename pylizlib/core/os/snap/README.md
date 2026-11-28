@@ -420,12 +420,28 @@ Previous copies are deleted only after the journal records the commit.
 Edit journals use format v2: rollback records parking the new names, restoring
 the originals, and completion as separate phases before cleanup. A second crash
 resumes from the recorded phase without mistaking already-restored originals
-for new directories to remove. Other journals remain v1. Edit v1 journals are
-recovered when their state can be determined; if old and new names overlap and
-an original copy is no longer in staging, recovery stops and preserves every
-available copy. Do not use an older library version while v2 journals are
-pending: the older reader rejects them because it does not know the new
-rollback phases.
+for new directories to remove. Edit v1 journals are recovered when their state
+can be determined. If old and new names overlap and an original copy is no
+longer in staging, recovery stops and preserves every available copy.
+
+Install, synchronization, association restore and whole-snapshot swaps use
+format v3. They record the filesystem identities of the staged and live entries
+before either is moved. Rollback can recognize the published copy even if the
+process stopped immediately after its rename. It moves the recognized copy back
+to staging, restores the original, and records that the moves are complete
+before cleaning up staging.
+
+If another application occupies the destination, recovery keeps that entry
+at its path, retains the original backup, and reports both paths. Move the
+conflicting entry to a safe location to allow the journal's recorded decision
+to resume. Ambiguous v1 swaps are retained for review because those journals
+lack publication identities. Use a library version that understands the
+journal format when resuming work. Versions written before tracked swaps reject
+v3 journals.
+
+Swap renames require native no-overwrite support on the destination volume.
+When the filesystem cannot provide it, the operation fails and preserves the
+available copies.
 
 Each operation holds exclusive access to the catalogue from initial recovery
 through cleanup. Coordination uses a thread gate and a native lock on the

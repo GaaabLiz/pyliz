@@ -17,6 +17,7 @@ from pylizlib.core.os.snap.manager import SnapshotManager
 from pylizlib.core.os.snap.operations.archives import SnapshotIncompleteError
 from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
+from pylizlib.core.os.snap.storage.recovery import swaps
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_pending_transactions, rename_and_sync
 from test.support.snapshot import (
     BACKUP_PATH,
@@ -294,17 +295,15 @@ class TestSnapshotCatalogueBackupAndRestore(unittest.TestCase):
         staged.mkdir()
         (staged / "new.txt").write_text("new data")
         backup = destination.with_name(f"{destination.name}_bck_crash")
-        journal.update_payload(
-            entries=[
-                {
-                    "folder_id": "crash-association",
-                    "stage": staged.as_posix(),
-                    "destination": destination.as_posix(),
-                    "backup": backup.as_posix(),
-                    "had_original": True,
-                }
-            ]
-        )
+        entry = {
+            "folder_id": "crash-association",
+            "stage": staged.as_posix(),
+            "destination": destination.as_posix(),
+            "backup": backup.as_posix(),
+            "had_original": True,
+        }
+        entry["publication"] = swaps.ReplacementSwap(entry).record()
+        journal.update_payload(entries=[entry])
         rename_and_sync(destination, backup)
 
         recovered = recover_pending_transactions(CATALOGUE_PATH)
@@ -385,7 +384,7 @@ class TestSnapshotCatalogueBackupFailurePaths(unittest.TestCase):
         original_files = {p.relative_to(dest): p.read_bytes() for p in dest.rglob("*") if p.is_file()}
         rename_error = PermissionError("snapshot directory is busy")
 
-        with patch.object(Path, "rename", side_effect=rename_error) as mock_rename:
+        with patch.object(swaps, "rename_and_sync", side_effect=rename_error) as mock_rename:
             with self.assertRaisesRegex(IOError, "Failed to restore snapshot directory") as ctx:
                 self.cat.restore_backup(backup_zip)
 

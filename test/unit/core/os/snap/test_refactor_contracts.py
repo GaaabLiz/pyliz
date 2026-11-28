@@ -16,6 +16,7 @@ from pylizlib.core.os import snap as api
 from pylizlib.core.os.snap.domain import SnapDirAssociation, Snapshot, SnapshotSettings
 from pylizlib.core.os.snap.manager import SnapshotManager
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
+from pylizlib.core.os.snap.storage.recovery import swaps
 
 
 @pytest.fixture
@@ -549,18 +550,18 @@ def test_snapshot_tree_journal_finishes_publication_after_process_stops(tmp_path
     source, _, manager = stored_snapshot(tmp_path, "crash-create")
     (manager.path_snapshot / "old-only.txt").write_text("old version")
     (source / "value.txt").write_text("new version")
-    real_rename = Path.rename
+    real_rename = swaps.rename_and_sync
 
-    def stop_after_backup(source_path, target_path):
+    def stop_after_backup(source_path, target_path, **kwargs):
         """Stop after the old root reached its durable transaction backup."""
         source_path = Path(source_path)
         target_path = Path(target_path)
         if source_path == manager.path_snapshot and target_path.name == "original" and target_path.parent.parent.name == ".pyliz_transactions":
-            real_rename(source_path, target_path)
+            real_rename(source_path, target_path, **kwargs)
             raise SystemExit("simulated process termination")
-        return real_rename(source_path, target_path)
+        return real_rename(source_path, target_path, **kwargs)
 
-    with patch.object(Path, "rename", autospec=True, side_effect=stop_after_backup):
+    with patch.object(swaps, "rename_and_sync", autospec=True, side_effect=stop_after_backup):
         with pytest.raises(SystemExit, match="simulated process termination"):
             manager.create(replace_existing=True)
 
@@ -583,18 +584,18 @@ def test_install_journal_restores_original_after_process_stops_mid_swap(tmp_path
     """A prepared install journal restores a destination moved before a crash."""
     source, _, manager = stored_snapshot(tmp_path, "crash-install")
     (source / "value.txt").write_text("live version")
-    real_rename = Path.rename
+    real_rename = swaps.rename_and_sync
 
-    def stop_after_backup(source_path, target_path):
+    def stop_after_backup(source_path, target_path, **kwargs):
         """Stop after the original destination has moved aside."""
         source_path = Path(source_path)
         target_path = Path(target_path)
         if source_path == source and target_path.parent == source.parent and target_path.name.startswith(f"{source.name}_bck_"):
-            real_rename(source_path, target_path)
+            real_rename(source_path, target_path, **kwargs)
             raise SystemExit("simulated process termination")
-        return real_rename(source_path, target_path)
+        return real_rename(source_path, target_path, **kwargs)
 
-    with patch.object(Path, "rename", autospec=True, side_effect=stop_after_backup):
+    with patch.object(swaps, "rename_and_sync", autospec=True, side_effect=stop_after_backup):
         with pytest.raises(SystemExit, match="simulated process termination"):
             manager.install()
 
@@ -619,18 +620,18 @@ def test_unreadable_install_journal_preserves_both_recovery_copies(tmp_path):
 
     source, _, manager = stored_snapshot(tmp_path, "crash-invalid-journal")
     (source / "value.txt").write_text("live version")
-    real_rename = Path.rename
+    real_rename = swaps.rename_and_sync
 
-    def stop_after_backup(source_path, target_path):
+    def stop_after_backup(source_path, target_path, **kwargs):
         """Leave a prepared install journal after moving the live directory."""
         source_path = Path(source_path)
         target_path = Path(target_path)
         if source_path == source and target_path.name.startswith(f"{source.name}_bck_"):
-            real_rename(source_path, target_path)
+            real_rename(source_path, target_path, **kwargs)
             raise SystemExit("simulated process termination")
-        return real_rename(source_path, target_path)
+        return real_rename(source_path, target_path, **kwargs)
 
-    with patch.object(Path, "rename", autospec=True, side_effect=stop_after_backup):
+    with patch.object(swaps, "rename_and_sync", autospec=True, side_effect=stop_after_backup):
         with pytest.raises(SystemExit):
             manager.install()
 
@@ -652,18 +653,18 @@ def test_sync_journal_restores_stored_copy_after_process_stops_mid_swap(tmp_path
     association = snapshot.directories[0]
     stored_copy = manager.path_snapshot / association.directory_name
     (source / "value.txt").write_text("new live version")
-    real_rename = Path.rename
+    real_rename = swaps.rename_and_sync
 
-    def stop_after_backup(source_path, target_path):
+    def stop_after_backup(source_path, target_path, **kwargs):
         """Stop after the previous stored copy has moved to its backup."""
         source_path = Path(source_path)
         target_path = Path(target_path)
         if source_path == stored_copy and target_path.parent == manager.path_snapshot and target_path.name.startswith(f"{stored_copy.name}_bck_"):
-            real_rename(source_path, target_path)
+            real_rename(source_path, target_path, **kwargs)
             raise SystemExit("simulated process termination")
-        return real_rename(source_path, target_path)
+        return real_rename(source_path, target_path, **kwargs)
 
-    with patch.object(Path, "rename", autospec=True, side_effect=stop_after_backup):
+    with patch.object(swaps, "rename_and_sync", autospec=True, side_effect=stop_after_backup):
         with pytest.raises(SystemExit, match="simulated process termination"):
             manager.update_associated_dirs_from_system()
 

@@ -136,7 +136,7 @@ def _recover_one(journal: SnapshotTransactionJournal, storage) -> None:
     state = journal.payload["state"]
     data = journal.payload["payload"]
     if operation == "snapshot_tree":
-        _recover_snapshot_tree(journal, state, data)
+        _recover_snapshot_tree(journal, state)
         return
     if operation == "restore_associations_manifest":
         recover_manifest_restore(journal, state, data)
