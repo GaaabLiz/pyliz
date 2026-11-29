@@ -1,15 +1,18 @@
 """Plan and apply directory-association changes using stable folder IDs."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from pylizlib.core.log.pylizLogger import logger
+from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.diff import get_edits_between_snapshots
-from pylizlib.core.os.snap.domain import SnapDirAssociation, SnapEditAction, SnapEditType, Snapshot
+from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, SnapEditAction, SnapEditType, Snapshot
 from pylizlib.core.os.snap.model_state import restore_snapshot_model
+from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
-from pylizlib.core.os.snap.storage.coordination import coordinated
+from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated
 from pylizlib.core.os.snap.storage.path_identity import same_filesystem_entry
 from pylizlib.core.os.snap.storage.transactions import (
     SnapshotTransactionJournal,
@@ -210,6 +213,28 @@ class SnapshotEditor:
             None: No return value.
         """
         self.storage = storage
+
+    def apply_catalogue_edit(self, edits: list[SnapEditAction], message_callback: MessageCallback | None, *, backup_path: Path | None) -> Path | None:
+        """Back up the stored snapshot when requested, then timestamp and apply the edit.
+
+        Args:
+            edits (list[SnapEditAction]): Association actions expected for the desired model.
+            message_callback (MessageCallback | None): Observer for the edit.
+            backup_path (Path | None): Pre-edit backup directory selected by the catalogue, or None to skip it.
+
+        Returns:
+            Path | None: Archive published before the edit, if requested.
+        """
+        with catalogue_access(self.storage.path_catalogue):
+            backup = None
+            if backup_path is not None:
+                backup = SnapshotArchiveService(self.storage).create_backup(backup_path, "beforeEdit", BackupType.SNAPSHOT_DIRECTORY)
+
+            snapshot = self.storage.snapshot
+            snapshot.date_modified = datetime.now()
+            snapshot.date_last_modified = datetime.now()
+            self.apply(edits, message_callback=message_callback)
+            return backup
 
     @coordinated("storage.path_catalogue")
     def apply(self, edits: list[SnapEditAction], message_callback=None) -> None:

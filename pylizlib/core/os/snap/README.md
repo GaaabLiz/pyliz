@@ -254,6 +254,11 @@ rejected. An empty list removes all associations from the catalogue entry.
 `data_remove` to explicitly remove keys. An update wins if a key appears in
 both arguments. Normal catalogue edit timestamps still apply.
 
+Field-based updates, object comparisons and explicit action lists all reach
+`SnapshotEditor`. The catalogue selects the backup directory from its current
+settings. The editor publishes any requested backup before setting the
+catalogue edit timestamps and applying the journaled directory changes.
+
 ## Sizes and capture times
 
 `SnapDirAssociation` does not measure the source when constructed or when JSON
