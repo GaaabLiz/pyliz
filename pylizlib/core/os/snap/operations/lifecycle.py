@@ -7,9 +7,10 @@ from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.directories import remove_directory_or_move_to_temp
 from pylizlib.core.os.snap.callbacks import MessageCallback, report_directory_progress
-from pylizlib.core.os.snap.domain import validate_directory_component
+from pylizlib.core.os.snap.domain import BackupType, validate_directory_component
 from pylizlib.core.os.snap.model_state import CapturedContentState
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, report_progress, with_operation_feedback
+from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated, observer_callback
@@ -112,19 +113,26 @@ class SnapshotLifecycle:
             logger.info("Created snapshot id=%s", self.storage.snapshot.id)
 
     @coordinated("storage.path_catalogue")
-    def delete(self, message_callback=None):
-        """Deletes the snapshot's directory, propagating filesystem failures.
+    def delete(self, message_callback: MessageCallback | None = None, *, backup_path: Path | None = None) -> Path | None:
+        """Delete the stored tree after publishing any requested backup.
+
+        Backup failures abort the delete. Clearing the installed-copy record
+        after a successful delete is best effort.
 
         Args:
-            message_callback (MessageCallback | None): Optional status observer receiving one message string; its
-                exceptions propagate according to the calling operation.
+            message_callback (MessageCallback | None): Observer for the removal of the stored tree.
+            backup_path (Path | None): Directory for the pre-delete archive, or None to skip the backup.
 
         Returns:
-            None: No return value.
+            Path | None: Published archive path if a backup was requested, otherwise None.
 
         Raises:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
+        backup = None
+        if backup_path is not None:
+            backup = SnapshotArchiveService(self.storage).create_backup(backup_path, "beforeDelete", BackupType.SNAPSHOT_DIRECTORY)
+
         recover_storage_transactions(self.storage)
         report_phase(SnapshotOperationPhase.PUBLISHING)
         remove_directory_or_move_to_temp(self.storage.root_path(), message_callback=message_callback)
@@ -132,6 +140,7 @@ class SnapshotLifecycle:
             InstalledCopyRegistry(self.storage.path_catalogue).set(self.storage.snapshot.id, [])
         except Exception as error:
             logger.warning("Could not clear installed-copy history for deleted snapshot '%s': %s", self.storage.snapshot.id, error)
+        return backup
 
     @coordinated("storage.path_catalogue")
     def duplicate(self, message_callback: MessageCallback | None = None) -> None:

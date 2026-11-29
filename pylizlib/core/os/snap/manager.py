@@ -128,6 +128,9 @@ class SnapshotManager:
     def delete(self, message_callback=None):
         """Deletes the snapshot's directory, propagating filesystem failures.
 
+        Use ``SnapshotCatalogue.delete_with_result()`` to apply the catalogue's
+        automatic backup settings to a deletion.
+
         Args:
             message_callback (MessageCallback | None): Optional status observer receiving one message string; its
                 exceptions propagate according to the calling operation.
