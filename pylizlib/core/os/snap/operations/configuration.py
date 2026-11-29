@@ -119,8 +119,9 @@ def configure_snapshot(
     directory_paths: Sequence[str | Path] | None,
     data_updates: Mapping[str, str] | None,
     data_remove: Sequence[str],
+    expected_snapshot: Snapshot | None = None,
 ) -> Snapshot:
-    """Apply a partial configuration to an independent clone of a stored snapshot.
+    """Check the requested fields and apply them to a clone of the stored snapshot.
 
     Args:
         snapshot (Snapshot): Current stored snapshot.
@@ -131,10 +132,26 @@ def configure_snapshot(
         directory_paths (Sequence[str | Path] | None): Replacement ordered paths, or None to preserve them.
         data_updates (Mapping[str, str] | None): Custom values to add or replace.
         data_remove (Sequence[str]): Custom keys to remove before applying updates.
+        expected_snapshot (Snapshot | None): Values shown when the edit was prepared, if confirmation is required.
 
     Returns:
         Snapshot: Validated desired model, independent of the stored model.
+
+    Raises:
+        ValueError: A requested field changed after confirmation or the proposed configuration is invalid.
     """
+    if expected_snapshot is not None:
+        check_confirmed_edit(
+            snapshot,
+            expected_snapshot,
+            name=name,
+            desc=desc,
+            tags=tags,
+            directory_paths=directory_paths,
+            data_updates=data_updates,
+            data_remove=data_remove,
+        )
+
     updated = snapshot.clone()
     if name is not None:
         updated.name = name
