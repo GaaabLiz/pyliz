@@ -7,6 +7,7 @@ from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.entries import remove_entry as _remove_path
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_journal_check, report_phase
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
+from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, is_active_journal, register_active_journal
 from pylizlib.core.os.snap.storage.recovery.edits import _recover_edit
 from pylizlib.core.os.snap.storage.recovery.metadata import _refresh_snapshot_model
@@ -115,9 +116,22 @@ def recover_storage_transactions(storage) -> list[str]:
     """
     with catalogue_access(storage.path_catalogue, write=False):
         recovered = recover_pending_transactions(storage.path_catalogue, storage)
-        if storage.path_snapshot.is_dir():
-            recovered.extend(recover_pending_transactions(storage.path_snapshot, storage))
+        recovered.extend(recover_snapshot_transactions(storage))
         return recovered
+
+
+def recover_snapshot_transactions(storage: SnapshotStorage) -> list[str]:
+    """Recover one snapshot after its catalogue root has been checked under the same gate.
+
+    Args:
+        storage (SnapshotStorage): Selected snapshot and metadata adapter used to refresh the live model.
+
+    Returns:
+        list[str]: Recovered operation names in journal order, or an empty list if the snapshot directory is absent.
+    """
+    if not storage.path_snapshot.is_dir():
+        return []
+    return recover_pending_transactions(storage.path_snapshot, storage)
 
 
 def _recover_one(journal: SnapshotTransactionJournal, storage) -> None:
