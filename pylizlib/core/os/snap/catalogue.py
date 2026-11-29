@@ -5,12 +5,12 @@ scans and archive algorithms live in dedicated internal modules."""
 
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.callbacks import MessageCallback, SnapshotPercentCallback
+from pylizlib.core.os.snap.diff import get_edits_between_snapshots
 from pylizlib.core.os.snap.domain import (
     BackupType,
     SnapEditAction,
@@ -32,6 +32,7 @@ from pylizlib.core.os.snap.operations.archives import CatalogueBackupService
 from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
 from pylizlib.core.os.snap.operations.catalogue_reads import collect_catalogue_overview, load_catalogue_snapshots, load_snapshot_by_id
 from pylizlib.core.os.snap.operations.configuration import build_snapshot, check_confirmed_edit, configure_snapshot
+from pylizlib.core.os.snap.operations.edits import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
 from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
 from pylizlib.core.os.snap.operations.removal import existing_associations, remove_confirmed_associations
@@ -41,7 +42,6 @@ from pylizlib.core.os.snap.operations.transfers import CatalogueTransferService
 from pylizlib.core.os.snap.storage.catalogue import find_snapshot_directory
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
-from pylizlib.core.os.snap.utils import SnapshotUtils
 
 
 class SnapshotCatalogue:
@@ -592,7 +592,7 @@ class SnapshotCatalogue:
             Path | None: Published backup path, if created.
         """
         with self._access():
-            edits = SnapshotUtils.get_edits_between_snapshots(old, new)
+            edits = get_edits_between_snapshots(old, new)
             return self._update_snapshot_by_edits(new, edits, message_callback)
 
     def update_snapshot_by_edits(self, snap: Snapshot, edits: list[SnapEditAction], message_callback=None):
@@ -626,14 +626,9 @@ class SnapshotCatalogue:
             Path | None: Published backup path, if created.
         """
         with self._access():
-            snap_manager = self._manager(snap)
-            backup = None
-            if self.settings.bck_before_modify_enabled:
-                backup = snap_manager.create_backup(self.settings.backup_path, "beforeEdit", BackupType.SNAPSHOT_DIRECTORY)
-            snap_manager.snapshot.date_modified = datetime.now()
-            snap_manager.snapshot.date_last_modified = datetime.now()
-            snap_manager.update_from_actions_list(edits, message_callback=message_callback)
-            return backup
+            storage = SnapshotStorage.for_snapshot(snap, self.path_catalogue, self.settings)
+            backup_path = self.settings.backup_path if self.settings.bck_before_modify_enabled else None
+            return SnapshotEditor(storage).apply_catalogue_edit(edits, message_callback, backup_path=backup_path)
 
     def duplicate_by_id(self, snap_id: str, message_callback=None):
         """Duplicates a snapshot by its ID.
