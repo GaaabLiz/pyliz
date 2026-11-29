@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from pylizlib.core.os.filesystem.locking import FileLock
-from pylizlib.core.os.snap import SnapshotBusyError, SnapshotCatalogue, SnapshotSettings
+from pylizlib.core.os.snap import SnapshotBusyError, SnapshotCatalogue, SnapshotSerializer, SnapshotSettings
 from pylizlib.core.os.snap.storage.coordination import CATALOGUE_LOCK_FILENAME
 
 
@@ -160,3 +160,40 @@ def test_confirmed_associations_are_checked_before_backup(snapshot_workspace: Pa
     assert catalogue.get_by_id(confirmed.id) == current
     (association,) = current.directories
     assert (catalogue.path_catalogue / current.id / association.directory_name / "data.txt").read_text(encoding="utf-8") == "changed"
+
+
+def test_catalogue_edit_restores_copies_and_metadata_after_write_failure(snapshot_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Roll back the edit after a failed publication and retain its pre-edit backup."""
+    original, replacement = (snapshot_workspace / name for name in ("original", "replacement"))
+    for source in (original, replacement):
+        source.mkdir()
+        (source / "data.txt").write_text(source.name, encoding="utf-8")
+    settings = SnapshotSettings(backup_path=snapshot_workspace / "backups", backup_pre_modify=True)
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", settings)
+    snapshot = catalogue.create_snapshot(snap_id="configuration", name="Original", directory_paths=[original])
+    root = catalogue.path_catalogue / snapshot.id
+    original_copy = root / snapshot.directories[0].directory_name
+    metadata_path = root / settings.json_filename
+    old_metadata = metadata_path.read_bytes()
+    write_bytes = SnapshotSerializer.write_bytes
+    failed = False
+
+    def fail_active_write(path: Path, contents: bytes) -> None:
+        """Interrupt the active metadata write after the original copy is staged."""
+        nonlocal failed
+        if path == metadata_path and not failed:
+            assert not original_copy.exists()
+            failed = True
+            path.write_bytes(b"interrupted update")
+            raise OSError("snapshot metadata write failed")
+        write_bytes(path, contents)
+
+    monkeypatch.setattr(SnapshotSerializer, "write_bytes", fail_active_write)
+    with pytest.raises(OSError, match="snapshot metadata write failed"):
+        catalogue.update_snapshot_with_result(snapshot.id, name="Changed", directory_paths=[replacement])
+
+    assert metadata_path.read_bytes() == old_metadata
+    assert (original_copy / "data.txt").read_text(encoding="utf-8") == "original"
+    assert [path for path in root.iterdir() if path.is_dir()] == [original_copy]
+    assert catalogue.get_by_id(snapshot.id) == snapshot
+    assert catalogue.get_backup_count() == 1

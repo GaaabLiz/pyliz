@@ -7,22 +7,22 @@ from pathlib import Path
 
 from pylizlib.core.os.snap.domain import SnapDirAssociation, validate_directory_component
 from pylizlib.core.os.snap.model_state import restore_snapshot_model
+from pylizlib.core.os.snap.storage.context import SnapshotStorage
+from pylizlib.core.os.snap.storage.recovery.models import MetadataPaths
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError
 
 
-def prepare_snapshot_metadata(storage, workspace: Path, *, field_name: str | None = None, field_value=None) -> dict:
+def prepare_snapshot_metadata(storage: SnapshotStorage, workspace: Path, *, field_name: str | None = None, field_value=None) -> MetadataPaths:
     """Save exact old and proposed JSON bytes inside a transaction workspace.
 
     Args:
-        storage (SnapshotStorage | None): Snapshot model, layout and metadata adapter; required for operations
-            using snapshot metadata.
+        storage (SnapshotStorage): Snapshot model, layout and metadata adapter.
         workspace (Path): Private transaction workspace containing staged metadata and relative edit names.
         field_name (str | None): Single metadata field to patch, or None to serialize the complete live model.
         field_value (object): Value for the requested partial metadata update; ignored for a complete model save.
 
     Returns:
-        dict: Workspace-relative old/new filenames and the active metadata basename under keys old, new and
-            target.
+        MetadataPaths: Workspace-relative old/new filenames and the active metadata basename.
     """
     workspace = Path(workspace)
     old_path = workspace / "metadata-old.json"
@@ -35,6 +35,20 @@ def prepare_snapshot_metadata(storage, workspace: Path, *, field_name: str | Non
         storage.metadata.write_bytes(new_path, old_bytes)
         storage.metadata.update_field(new_path, field_name, field_value)
     return {"old": old_path.name, "new": new_path.name, "target": storage.path_snapshot_json.name}
+
+
+def publish_staged_metadata(storage: SnapshotStorage, staged_path: Path) -> None:
+    """Write the exact staged bytes to the snapshot's recorded JSON path.
+
+    Args:
+        storage (SnapshotStorage): Snapshot storage with the active JSON path and protected writer.
+        staged_path (Path): Proposed metadata file in the operation's validated journal workspace.
+
+    Returns:
+        None: The staged metadata has been published through the configured adapter.
+    """
+    contents = storage.metadata.read_bytes(staged_path)
+    storage.metadata.write_bytes(storage.path_snapshot_json, contents)
 
 
 def _validate_metadata_paths(data: dict, storage, workspace: Path) -> None:
@@ -80,8 +94,7 @@ def _publish_new_metadata(journal: SnapshotTransactionJournal, data: dict, stora
     metadata = data.get("metadata")
     if metadata is None:
         return
-    new_bytes = storage.metadata.read_bytes(journal.workspace / metadata["new"])
-    storage.metadata.write_bytes(storage.path_snapshot_json, new_bytes)
+    publish_staged_metadata(storage, journal.workspace / metadata["new"])
 
 
 def _restore_old_metadata(journal: SnapshotTransactionJournal, data: dict, storage) -> None:
