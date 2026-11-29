@@ -1,4 +1,4 @@
-"""Exercise installation and ZIP restore when another writer recreates a target."""
+"""Exercise publication and recovery when another writer occupies a target."""
 
 import json
 import shutil
@@ -6,9 +6,42 @@ from pathlib import Path
 
 import pytest
 
-from pylizlib.core.os.snap import BackupType, SnapshotCatalogue, SnapshotManager, SnapshotSettings
+from pylizlib.core.os.snap import BackupType, Snapshot, SnapshotCatalogue, SnapshotManager, SnapshotSerializer, SnapshotSettings
+from pylizlib.core.os.snap.operations import lifecycle
 from pylizlib.core.os.snap.storage.recovery import swaps
 from pylizlib.core.os.snap.storage.transactions import TransactionRecoveryError
+
+
+@pytest.mark.parametrize(("operation", "diagnostic"), [("create", "creation"), ("duplicate", "publication")])
+def test_snapshot_tree_publication_preserves_a_new_external_destination(snapshot_workspace: Path, monkeypatch: pytest.MonkeyPatch, operation: str, diagnostic: str) -> None:
+    """Abort a new publication if another writer occupies the target during staging."""
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", SnapshotSettings())
+    destination = catalogue.path_catalogue / "new-snapshot"
+    external_file = destination / "external.txt"
+    original_id = "original"
+    if operation == "duplicate":
+        catalogue.create_snapshot(snap_id=original_id, name="Original", directory_paths=[])
+        monkeypatch.setattr(lifecycle, "gen_random_string", lambda _: destination.name)
+
+    write_metadata = SnapshotSerializer.to_json
+
+    def occupy_destination_after_staging(snapshot: Snapshot, path: Path) -> None:
+        """Create a competing directory right after the metadata has been staged."""
+        write_metadata(snapshot, path)
+        if snapshot.id == destination.name:
+            destination.mkdir()
+            external_file.write_bytes(b"created outside the catalogue")
+
+    monkeypatch.setattr(SnapshotSerializer, "to_json", occupy_destination_after_staging)
+    with pytest.raises(FileExistsError, match=f"changed during {diagnostic}"):
+        if operation == "create":
+            catalogue.create_snapshot(snap_id=destination.name, name="New", directory_paths=[])
+        else:
+            catalogue.duplicate_by_id(original_id)
+
+    assert list(destination.iterdir()) == [external_file]
+    assert external_file.read_bytes() == b"created outside the catalogue"
+    assert not (catalogue.path_catalogue / ".pyliz_transactions").exists()
 
 
 @pytest.fixture(params=["install", "install_merge", "restore_ad", "restore_sd"])

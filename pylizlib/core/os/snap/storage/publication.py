@@ -81,6 +81,30 @@ def validate_staged_snapshot_tree(
     return snapshot
 
 
+def publish_staged_snapshot_tree(journal: SnapshotTransactionJournal, destination_path: Path, *, replace_existing: bool, operation: str) -> None:
+    """Check the destination against the journal and publish the staged tree.
+
+    Args:
+        journal (SnapshotTransactionJournal): Prepared tree journal with the original destination presence.
+        destination_path (Path): Validated destination to recheck after staging.
+        replace_existing (bool): Allow publication over the original snapshot tree.
+        operation (str): Action name used to describe a change to the destination.
+
+    Returns:
+        None: The staged tree is published and its commit is recorded.
+
+    Raises:
+        FileExistsError: The destination appeared, disappeared or is occupied without replacement enabled.
+    """
+    had_original = journal.payload["payload"]["had_original"]
+    currently_exists = destination_path.exists() or destination_path.is_symlink()
+    if currently_exists != had_original:
+        raise FileExistsError(f"Snapshot destination '{destination_path}' changed during {operation}.")
+    if currently_exists and not replace_existing:
+        raise FileExistsError(f"Snapshot destination '{destination_path}' already exists.")
+    publish_snapshot_replacement(journal)
+
+
 def publish_snapshot_tree(
     source: Path,
     snapshot_id: str,
@@ -156,14 +180,7 @@ def publish_snapshot_tree(
 
             # Recheck the target after staging; concurrent presence changes abort publication.
             destination_path = validate_snapshot_root(snapshot_id, catalogue_path)
-            currently_exists = destination_path.exists() or destination_path.is_symlink()
-            if currently_exists != had_original:
-                raise FileExistsError(f"Snapshot destination '{destination_path}' changed during publication.")
-            if currently_exists:
-                if not replace_existing:
-                    raise FileExistsError(f"Snapshot destination '{destination_path}' already exists.")
-
-            publish_snapshot_replacement(journal)
+            publish_staged_snapshot_tree(journal, destination_path, replace_existing=replace_existing, operation="publication")
         except Exception as error:
             try:
                 journal.decide_rollback()

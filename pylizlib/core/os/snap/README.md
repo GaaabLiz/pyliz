@@ -539,7 +539,7 @@ operation. Local tests do not establish durability on a network filesystem.
 
 | Workflow | Ordering and limit to preserve |
 |---|---|
-| Creation | Prepare associations and JSON in staging, then publish the root. Recovery completes publication if the commit was already decided. |
+| Creation and duplication | Prepare the complete tree and JSON in staging. Check destination presence before recording the commit decision and publishing the root. Recovery completes a decided publication. |
 | Edit | Plan using persisted identities, move the originals, publish, and save; if JSON publication does not happen, restore directories, bytes, and model. If publication happens but flush fails, keep the new state and retain removed directories still in staging. |
 | Synchronization | Prepare all copies, replace them, update sizes/manifests, and save; restore copies and in-memory metadata according to the existing protocol. |
 | Installation | Reject coincident or nested destinations before staging; verify and prepare all copies before changing targets; save `date_last_used` after the content commit. |
