@@ -9,6 +9,43 @@ from pylizlib.core.os.snap.domain import SnapDirAssociation, Snapshot
 from pylizlib.core.os.snap.storage.original_paths import normalize_original_path
 
 
+def build_snapshot(
+    *,
+    snap_id: str,
+    name: str,
+    desc: str,
+    author: str,
+    tags: list[str] | None,
+    data: Mapping[str, str] | None,
+    directory_paths: Sequence[str | Path],
+    folder_id_length: int,
+) -> Snapshot:
+    """Build the model for a new capture from catalogue input fields.
+
+    Args:
+        snap_id (str): Caller-supplied catalogue ID.
+        name (str): Display name.
+        desc (str): Display description.
+        author (str): Snapshot author.
+        tags (list[str] | None): Initial tags, copied when supplied.
+        data (Mapping[str, str] | None): Initial custom metadata, copied when supplied.
+        directory_paths (Sequence[str | Path]): Source directories in capture order.
+        folder_id_length (int): Configured ID length for the new associations.
+
+    Returns:
+        Snapshot: Validated model ready to capture its source directories.
+    """
+    return Snapshot(
+        id=snap_id,
+        name=name,
+        desc=desc,
+        author=author,
+        tags=tags.copy() if tags is not None else [],
+        data=dict(data) if data is not None else {},
+        directories=build_associations(directory_paths, folder_id_length),
+    )
+
+
 def build_associations(
     directory_paths: Sequence[str | Path],
     folder_id_length: int,
