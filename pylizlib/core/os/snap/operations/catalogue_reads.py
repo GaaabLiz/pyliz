@@ -8,7 +8,7 @@ from pylizlib.core.os.snap.domain import Snapshot, SnapshotBackupInfo, SnapshotC
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.storage.catalogue import read_catalogue, read_snapshot_by_id
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
-from pylizlib.core.os.snap.storage.transactions import recover_pending_transactions, recover_storage_transactions
+from pylizlib.core.os.snap.storage.recovery import coordinator
 
 
 def load_catalogue_snapshots(path_catalogue: Path, settings: SnapshotSettings, *, strict: bool = False, require_complete: bool = False) -> list[Snapshot]:
@@ -23,11 +23,11 @@ def load_catalogue_snapshots(path_catalogue: Path, settings: SnapshotSettings, *
     Returns:
         list[Snapshot]: Loaded snapshots refreshed by recovery where needed.
     """
-    recover_pending_transactions(path_catalogue)
+    coordinator.recover_pending_transactions(path_catalogue)
     report_phase(SnapshotOperationPhase.READING)
     snapshots = read_catalogue(path_catalogue, settings, strict=strict, require_complete=require_complete)
     for snapshot in snapshots:
-        recover_storage_transactions(SnapshotStorage.for_snapshot(snapshot, path_catalogue, settings))
+        coordinator.recover_snapshot_transactions(SnapshotStorage.for_snapshot(snapshot, path_catalogue, settings))
     return snapshots
 
 
@@ -42,11 +42,11 @@ def load_snapshot_by_id(path_catalogue: Path, snap_id: str, settings: SnapshotSe
     Returns:
         Snapshot | None: Matching snapshot refreshed by recovery, or None if its metadata could not be loaded.
     """
-    recover_pending_transactions(path_catalogue)
+    coordinator.recover_pending_transactions(path_catalogue)
     report_phase(SnapshotOperationPhase.READING)
     snapshot = read_snapshot_by_id(path_catalogue, snap_id, settings)
     if snapshot is not None:
-        recover_storage_transactions(SnapshotStorage.for_snapshot(snapshot, path_catalogue, settings))
+        coordinator.recover_snapshot_transactions(SnapshotStorage.for_snapshot(snapshot, path_catalogue, settings))
     return snapshot
 
 

@@ -437,7 +437,9 @@ the library can detect and recover states left by a process crash, but cannot
 attest that the server physically persisted the data.
 
 Recovery runs when the catalogue loads snapshots and before later operations
-that modify or copy their trees. `prepared` is rolled back;
+that modify or copy their trees. A catalogue lookup checks the root journals
+once before loading metadata, then recovers each selected snapshot under the
+same gate. `prepared` is rolled back;
 `commit_decided` is completed; `committed` repeats cleanup only. If a journal
 cannot be read or an expected copy is missing, recovery stops and preserves
 the journal and available copies rather than proceeding with ambiguous data.

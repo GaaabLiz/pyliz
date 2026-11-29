@@ -1,18 +1,43 @@
-"""Exercise recovery across mount paths and computer ownership boundaries."""
+"""Exercise recovery across catalogue scopes, mount paths and computers."""
 
 import json
+from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from pylizlib.core.os.snap import SnapshotCatalogue, SnapshotSettings
-from pylizlib.core.os.snap.storage.recovery import swaps
+from pylizlib.core.os.snap.storage.recovery import coordinator, swaps
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError, recover_pending_transactions
 
 
 class InterruptedOperation(BaseException):
     """Simulate loss of the process without running ordinary exception rollback."""
+
+
+@pytest.mark.parametrize("requested_id", [None, "first"])
+def test_catalogue_reads_check_each_journal_scope_once(snapshot_workspace: Path, requested_id: str | None):
+    """Check the catalogue root first and visit only the requested snapshots."""
+    root = (snapshot_workspace / "catalogue").resolve()
+    catalogue = SnapshotCatalogue(root, SnapshotSettings())
+    for snapshot_id in ("first", "second"):
+        catalogue.create_snapshot(snap_id=snapshot_id, name=snapshot_id, directory_paths=[])
+
+    with patch.object(coordinator, "recover_pending_transactions", wraps=coordinator.recover_pending_transactions) as recover:
+        if requested_id is None:
+            snapshots = catalogue.get_all()
+        else:
+            snapshot = catalogue.get_by_id(requested_id)
+            assert snapshot is not None
+            snapshots = [snapshot]
+
+    expected_ids = {"first", "second"} if requested_id is None else {requested_id}
+    assert {snapshot.id for snapshot in snapshots} == expected_ids
+    scopes = [call.args[0] for call in recover.call_args_list]
+    expected_scopes = [root] + [root / snapshot_id for snapshot_id in expected_ids]
+    assert scopes[0] == root
+    assert Counter(scopes) == Counter(expected_scopes)
 
 
 @pytest.mark.parametrize("operation", ["create", "sync"])
