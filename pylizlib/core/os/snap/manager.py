@@ -6,15 +6,13 @@ legacy metadata-update ordering and the small association add/remove API."""
 from collections.abc import Collection
 from pathlib import Path
 
-from pylizlib.core.data.gen import gen_random_string
-from pylizlib.core.os.filesystem.directories import remove_directory_or_move_to_temp
 from pylizlib.core.os.snap.domain import (
     BackupType,
-    SnapDirAssociation,
     SnapEditAction,
     Snapshot,
     SnapshotSettings,
 )
+from pylizlib.core.os.snap.operations import legacy_associations
 from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.edits import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
@@ -23,7 +21,6 @@ from pylizlib.core.os.snap.operations.metadata_updates import update_metadata_fi
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
-from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
 
 
 class SnapshotManager:
@@ -80,25 +77,6 @@ class SnapshotManager:
             Path: Revalidated root matching the snapshot ID captured when the manager was created.
         """
         return self._storage().root_path()
-
-    def _snapshot_child_path(self, name: str) -> Path:
-        """Return a validated, contained child of this snapshot.
-
-        Args:
-            name (str): Attribute or filesystem-entry name inspected by this operation.
-
-        Returns:
-            Path: Validated direct child below the captured stored snapshot root.
-        """
-        return self._storage().child_path(name)
-
-    def __save_json(self):
-        """Saves the current snapshot object state to its JSON file.
-
-        Returns:
-            None: No return value.
-        """
-        self._storage().save_json()
 
     def create(self, progress_callback=None, message_callback=None, *, replace_existing: bool = False):
         """Creates the snapshot by preparing its contents and metadata in staging.
@@ -188,30 +166,7 @@ class SnapshotManager:
             use the complete edit journal; failures can have different rollback effects from update_from_actions_list.
         """
         with catalogue_access(self.path_catalogue):
-            recover_storage_transactions(self._storage())
-            if not destination_path.exists() or not destination_path.is_dir():
-                raise ValueError(f"The provided path {destination_path} is not a valid directory.")
-            used_ids = {association.folder_id for association in self.snapshot.directories}
-            existing_indices = [association.index for association in self.snapshot.directories]
-            index = max(existing_indices, default=0) + 1
-            storage_root = self._snapshot_root_path()
-            while True:
-                folder_id = gen_random_string(self.settings.folder_id_length)
-                if folder_id in used_ids:
-                    continue
-                new_dir = SnapDirAssociation(index=index, original_path=destination_path.as_posix(), folder_id=folder_id)
-                stored_path = storage_root / new_dir.directory_name
-                if not stored_path.exists() and not stored_path.is_symlink():
-                    break
-                used_ids.add(folder_id)
-            manifest = {}
-            new_dir.copy_install_to(
-                storage_root,
-                copy_strategy=self.settings.copy_strategy,
-                manifest=manifest,
-            )
-            self.snapshot.directories.append(new_dir)
-            self.__save_json()
+            legacy_associations.add_directory(self._storage(), destination_path)
 
     def uninstall_directory_by_folder_id(self, folder_id: str):
         """Removes a directory from the snapshot based on its folder_id.
@@ -227,13 +182,7 @@ class SnapshotManager:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
         with catalogue_access(self.path_catalogue):
-            recover_storage_transactions(self._storage())
-            dir_to_remove = next((d for d in self.snapshot.directories if d.folder_id == folder_id), None)
-            if dir_to_remove:
-                dir_path = self._snapshot_child_path(dir_to_remove.directory_name)
-                remove_directory_or_move_to_temp(dir_path)
-                self.snapshot.directories.remove(dir_to_remove)
-                self.__save_json()
+            legacy_associations.remove_directory(self._storage(), folder_id)
 
     def update_from_actions_list(self, edits: list[SnapEditAction], message_callback=None):
         """Plans edits by association ID against the stored metadata, then stages all

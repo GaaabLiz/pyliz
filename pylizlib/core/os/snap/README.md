@@ -21,6 +21,7 @@ preserving formats, signatures, return values, and error behavior.
 | Catalogue statistics | `operations/statistics.py` |
 | Edit planning and execution | `operations/edits.py` |
 | Ordered field-by-field metadata updates | `operations/metadata_updates.py` |
+| Legacy single-directory association changes | `operations/legacy_associations.py` |
 | Compatible backup and restore facade | `operations/archives.py` |
 | Archive creation and inspection | `operations/backup/creation.py`, `inspection.py` |
 | Restore planning, staging, and publication | `operations/backup/planning.py`, `restore.py` |
@@ -264,6 +265,10 @@ catalogue edit timestamps and applying the journaled directory changes.
 write each field separately through the metadata adapter. If a write fails,
 earlier fields can already be published. Each write preserves unrelated JSON
 keys, and the manager updates the live timestamp after the last write succeeds.
+
+The legacy `install_directory()` and `uninstall_directory_by_folder_id()`
+methods change one stored copy, update the live association list and then
+save JSON. The directory change may already be complete if that save fails.
 
 ## Sizes and capture times
 
