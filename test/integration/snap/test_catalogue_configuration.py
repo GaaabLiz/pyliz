@@ -139,3 +139,24 @@ def test_invalid_path_edits_leave_the_snapshot_unchanged(snapshot_workspace: Pat
 
     assert catalogue.get_by_id(snapshot.id) == snapshot
     assert (catalogue.path_catalogue / snapshot.id / snapshot.directories[0].directory_name).is_dir()
+
+
+def test_confirmed_associations_are_checked_before_backup(snapshot_workspace: Path) -> None:
+    """Reject an outdated directory selection before starting its backup or edit."""
+    original, changed, requested = (snapshot_workspace / name for name in ("original", "changed", "requested"))
+    for source in (original, changed, requested):
+        source.mkdir()
+        (source / "data.txt").write_text(source.name, encoding="utf-8")
+    backups = snapshot_workspace / "backups"
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", SnapshotSettings(backup_path=backups, backup_pre_modify=True))
+    other = SnapshotCatalogue(catalogue.path_catalogue, SnapshotSettings())
+    confirmed = catalogue.create_snapshot(snap_id="configuration", name="Original", directory_paths=[original])
+    current = other.update_snapshot(confirmed.id, directory_paths=[changed])
+
+    with pytest.raises(ValueError, match="changed in another instance"):
+        catalogue.update_snapshot_with_result(confirmed.id, directory_paths=[requested], expected_snapshot=confirmed)
+
+    assert not backups.exists()
+    assert catalogue.get_by_id(confirmed.id) == current
+    (association,) = current.directories
+    assert (catalogue.path_catalogue / current.id / association.directory_name / "data.txt").read_text(encoding="utf-8") == "changed"

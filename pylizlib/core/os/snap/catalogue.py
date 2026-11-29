@@ -31,7 +31,7 @@ from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.archives import CatalogueBackupService
 from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
 from pylizlib.core.os.snap.operations.catalogue_reads import collect_catalogue_overview, load_catalogue_snapshots, load_snapshot_by_id
-from pylizlib.core.os.snap.operations.configuration import build_snapshot, check_confirmed_edit, configure_snapshot
+from pylizlib.core.os.snap.operations.configuration import build_snapshot, configure_snapshot
 from pylizlib.core.os.snap.operations.edits import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
 from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
@@ -536,19 +536,8 @@ class SnapshotCatalogue:
             previous = self.get_by_id(snap_id)
             if previous is None:
                 raise ValueError(f"No snapshot found with ID {snap_id}")
-            if expected_snapshot is not None:
-                if expected_snapshot.id != snap_id:
-                    raise ValueError("The confirmed snapshot does not match the edited snapshot.")
-                check_confirmed_edit(
-                    previous,
-                    expected_snapshot,
-                    name=name,
-                    desc=desc,
-                    tags=tags,
-                    directory_paths=directory_paths,
-                    data_updates=data_updates,
-                    data_remove=data_remove,
-                )
+            if expected_snapshot is not None and expected_snapshot.id != snap_id:
+                raise ValueError("The confirmed snapshot does not match the edited snapshot.")
             snapshot = configure_snapshot(
                 previous,
                 self.settings.folder_id_length,
@@ -558,6 +547,7 @@ class SnapshotCatalogue:
                 directory_paths=directory_paths,
                 data_updates=data_updates,
                 data_remove=data_remove,
+                expected_snapshot=expected_snapshot,
             )
             backup = self._update_snapshot_by_objs(previous, snapshot, message_callback)
             return SnapshotUpdateResult(backup_path=backup, snapshot=snapshot)
