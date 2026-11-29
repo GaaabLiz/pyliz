@@ -294,6 +294,33 @@ def test_metadata_updates_keep_separate_ordered_writes(tmp_path):
     ]
 
 
+def test_failed_legacy_metadata_update_keeps_earlier_fields(tmp_path):
+    """Keep published fields and extension keys when a later field write fails."""
+    _, snapshot, manager = stored_snapshot(tmp_path)
+    path = manager.path_snapshot_json
+    original = json.loads(path.read_text(encoding="utf-8"))
+    original["extension"] = {"value": "keep"}
+    path.write_text(json.dumps(original), encoding="utf-8")
+    old_timestamp = snapshot.date_modified
+    snapshot.name = "Updated name"
+    snapshot.desc = "Updated description"
+    snapshot.author = "Updated author"
+    snapshot.tags = ["updated"]
+    update_field = SnapshotSerializer.update_field
+
+    def fail_on_author(filepath, field_name, value):
+        """Interrupt the third write after the name and description were saved."""
+        if field_name == "author":
+            raise OSError("author write failed")
+        update_field(filepath, field_name, value)
+
+    with patch.object(SnapshotSerializer, "update_field", side_effect=fail_on_author), pytest.raises(OSError, match="author write failed"):
+        manager.update_json_base_fields()
+
+    assert json.loads(path.read_text(encoding="utf-8")) == {**original, "name": snapshot.name, "desc": snapshot.desc}
+    assert snapshot.date_modified == old_timestamp
+
+
 def test_edit_planner_keeps_storage_path_when_presentation_index_changes(tmp_path):
     """Changing an index does not create a stored-directory move."""
     from pylizlib.core.os.snap.operations.edits import SnapshotEditPlanner
