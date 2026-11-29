@@ -653,11 +653,10 @@ class SnapshotCatalogue:
             ValueError: If no snapshot is found with the given ID.
         """
         with self._access():
-            snap = self.get_by_id(snap_id)
-            if snap is None:
+            snapshot = self.get_by_id(snap_id)
+            if snapshot is None:
                 raise ValueError(f"No snapshot found with ID {snap_id}")
-            snap_manager = self._manager(snap)
-            snap_manager.duplicate(message_callback=message_callback)
+            self._lifecycle(snapshot).duplicate(message_callback=message_callback)
 
     def export_assoc_dirs(self, snap_id: str, destination_path: Path, message_callback=None):
         """Exports the associated directories of a snapshot to a zip file.
