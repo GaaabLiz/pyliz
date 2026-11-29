@@ -6,7 +6,7 @@ from pathlib import Path
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.domain import Snapshot, SnapshotSettings
 from pylizlib.core.os.snap.storage.metadata import get_snapshot_from_path
-from pylizlib.core.os.snap.storage.paths import get_snapshot_path, is_operational_storage_name
+from pylizlib.core.os.snap.storage.paths import get_snapshot_json_path, get_snapshot_path, is_operational_storage_name, validate_snapshot_root
 from pylizlib.core.os.snap.storage.transactions import TRANSACTION_DIRECTORY as TRANSACTION_DIRECTORY
 
 
@@ -82,3 +82,26 @@ def read_catalogue(path_catalogue: Path, settings: SnapshotSettings, *, strict: 
                 raise ValueError(f"Cannot read snapshot '{current_dir.name}' for complete catalogue export: {error}") from error
             logger.warning(f"Skipping unreadable snapshot entry '{current_dir}': {error}")
     return snapshots
+
+
+def find_snapshot_directory(path_catalogue: Path, snapshot: Snapshot, settings: SnapshotSettings) -> Path | None:
+    """Locate an already loaded snapshot by checking its stored directory and metadata file.
+
+    Args:
+        path_catalogue (Path): Root of the catalogue containing the snapshot.
+        snapshot (Snapshot): Loaded snapshot whose ID selects its directory.
+        settings (SnapshotSettings): Settings that select the metadata filename.
+
+    Returns:
+        Path | None: Contained snapshot directory if the directory and metadata file exist, otherwise None.
+    """
+    if _is_operational_directory(snapshot.id):
+        return None
+    try:
+        snapshot_path = validate_snapshot_root(snapshot.folder_name, path_catalogue)
+        metadata_path = get_snapshot_json_path(snapshot.folder_name, path_catalogue, settings.json_filename)
+    except ValueError:
+        return None
+    if not snapshot_path.is_dir() or not metadata_path.is_file():
+        return None
+    return snapshot_path

@@ -10,6 +10,7 @@ preserving formats, signatures, return values, and error behavior.
 |---|---|
 | API for one snapshot | `manager.py` |
 | Catalogue API, statistics, and backup operations | `catalogue.py` |
+| Catalogue lookups and dashboard overview | `operations/catalogue_reads.py` |
 | Public model, enum, action, and configuration declarations | `domain.py` |
 | Association validation and operations | `association_model.py` |
 | Snapshot validation, metadata, and cloning | `snapshot_model.py` |
@@ -364,10 +365,17 @@ The manager and catalogue coordinate operations; they no longer contain the
 large copy, publication, or restore algorithms. Services receive explicit
 dependencies and do not inherit from a general-purpose manager.
 
-`SnapshotStorage` is constructed on each manager invocation using its current
-public attributes. It retains references to the model and settings without
-copying them. Destinations captured by the manager continue to be compared
-against the requested paths to detect changes to an ID or JSON filename.
+The catalogue acquires access before calling the read workflows in
+`operations/catalogue_reads.py`. These workflows coordinate recovery and
+delegate metadata loading to `storage/catalogue.py`. The overview keeps the
+gate across reading snapshots, measuring them, and listing backups. It passes
+the snapshots it already loaded to the statistics calculation.
+
+`SnapshotStorage.for_snapshot()` validates a snapshot and captures the paths
+used by catalogue lookups and new managers. Each manager operation constructs
+a context using the manager's current model and settings references and its
+captured paths. Comparing against those paths detects changes to the snapshot
+ID or JSON filename.
 
 The contracts are limited to the capabilities in use:
 
