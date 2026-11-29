@@ -14,10 +14,10 @@ from pylizlib.core.os.snap.operations.destinations import validate_associations_
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated
 from pylizlib.core.os.snap.storage.path_identity import same_filesystem_entry
+from pylizlib.core.os.snap.storage.recovery.metadata import prepare_snapshot_metadata, publish_staged_metadata
 from pylizlib.core.os.snap.storage.transactions import (
     SnapshotTransactionJournal,
     TransactionRecoveryError,
-    prepare_snapshot_metadata,
     recover_storage_transactions,
     rename_and_sync,
 )
@@ -28,8 +28,8 @@ class EditMove:
     """Move a stored association to a new name, or remove it when target is None.
 
     Attributes:
-        source (Path): Source file or directory whose contents or metadata are read.
-        target (Path | None): Final relative metadata/edit target name, or None for an edit removal.
+        source (Path): Validated path of the currently stored association.
+        target (Path | None): Validated path for a rename, or None for a removal.
     """
 
     source: Path
@@ -294,8 +294,7 @@ class SnapshotEditor:
             raise
 
         try:
-            new_metadata = self.storage.metadata.read_bytes(staging_path / metadata["new"])
-            self.storage.metadata.write_bytes(self.storage.path_snapshot_json, new_metadata)
+            publish_staged_metadata(self.storage, staging_path / metadata["new"])
         except Exception as error:
             if getattr(error, "published", False) is True:
                 raise
@@ -304,21 +303,6 @@ class SnapshotEditor:
 
         journal.set_state("committed")
         journal.finalize(operation="Snapshot update")
-
-    @staticmethod
-    def _restore_snapshot_model(snapshot: Snapshot, previous: Snapshot) -> None:
-        """Restore a failed edit's model while preserving existing association objects.
-
-        Args:
-            snapshot (Snapshot): Snapshot model used or mutated by this operation; association identities are retained
-                where documented.
-            previous (Snapshot): Previously persisted model to restore; mutable field values are copied where the
-                complete model helper documents it.
-
-        Returns:
-            None: No return value.
-        """
-        restore_snapshot_model(snapshot, previous)
 
     def _rollback_failed_edit(self, journal: SnapshotTransactionJournal, plan: EditPlan, error: Exception) -> None:
         """Restore persisted copies and the complete caller-owned model after failure.
@@ -339,7 +323,7 @@ class SnapshotEditor:
         """
         try:
             journal.decide_rollback(self.storage)
-            self._restore_snapshot_model(self.storage.snapshot, plan.old_snapshot)
+            restore_snapshot_model(self.storage.snapshot, plan.old_snapshot)
         except Exception as rollback_error:
             logger.error(f"Snapshot edit rollback is incomplete; journal retained at '{journal.path}': {rollback_error}")
             raise TransactionRecoveryError(f"Snapshot edit rollback is incomplete; journal retained at '{journal.path}'.") from error

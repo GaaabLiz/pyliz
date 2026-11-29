@@ -260,6 +260,8 @@ Field-based updates, object comparisons and explicit action lists all reach
 `SnapshotEditor`. The catalogue selects the backup directory from its current
 settings. The editor publishes any requested backup before setting the
 catalogue edit timestamps and applying the journaled directory changes.
+The edit and its recovery use the same writer to publish the exact staged
+JSON bytes.
 
 `SnapshotManager.update_json_base_fields()` and `update_json_data_fields()`
 write each field separately through the metadata adapter. If a write fails,
