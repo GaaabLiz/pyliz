@@ -20,6 +20,7 @@ preserving formats, signatures, return values, and error behavior.
 | Updating internal copies from the source | `operations/sync.py` |
 | Catalogue statistics | `operations/statistics.py` |
 | Edit planning and execution | `operations/edits.py` |
+| Ordered field-by-field metadata updates | `operations/metadata_updates.py` |
 | Compatible backup and restore facade | `operations/archives.py` |
 | Archive creation and inspection | `operations/backup/creation.py`, `inspection.py` |
 | Restore planning, staging, and publication | `operations/backup/planning.py`, `restore.py` |
@@ -258,6 +259,11 @@ Field-based updates, object comparisons and explicit action lists all reach
 `SnapshotEditor`. The catalogue selects the backup directory from its current
 settings. The editor publishes any requested backup before setting the
 catalogue edit timestamps and applying the journaled directory changes.
+
+`SnapshotManager.update_json_base_fields()` and `update_json_data_fields()`
+write each field separately through the metadata adapter. If a write fails,
+earlier fields can already be published. Each write preserves unrelated JSON
+keys, and the manager updates the live timestamp after the last write succeeds.
 
 ## Sizes and capture times
 

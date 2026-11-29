@@ -4,7 +4,6 @@ Filesystem workflows live in operations; this module retains public methods,
 legacy metadata-update ordering and the small association add/remove API."""
 
 from collections.abc import Collection
-from datetime import datetime
 from pathlib import Path
 
 from pylizlib.core.data.gen import gen_random_string
@@ -20,8 +19,8 @@ from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.edits import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
 from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
+from pylizlib.core.os.snap.operations.metadata_updates import update_metadata_fields
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer
-from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
 from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
@@ -155,12 +154,7 @@ class SnapshotManager:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
         with catalogue_access(self.path_catalogue):
-            recover_storage_transactions(self._storage())
-            self.snapshot.validate()
-            json_path = self._snapshot_child_path(self.settings.json_filename)
-            SnapshotSerializer.update_field(json_path, "data", self.snapshot.data)
-            SnapshotSerializer.update_field(json_path, "date_last_modified", datetime.now().isoformat())
-            self.snapshot.date_last_modified = datetime.now()
+            update_metadata_fields(self._storage(), ("data",), timestamp_field="date_last_modified")
 
     def update_json_base_fields(self):
         """Updates the basic metadata fields (name, desc, author, tags, date_modified)
@@ -173,15 +167,7 @@ class SnapshotManager:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
         with catalogue_access(self.path_catalogue):
-            recover_storage_transactions(self._storage())
-            self.snapshot.validate()
-            json_path = self._snapshot_child_path(self.settings.json_filename)
-            SnapshotSerializer.update_field(json_path, "name", self.snapshot.name)
-            SnapshotSerializer.update_field(json_path, "desc", self.snapshot.desc)
-            SnapshotSerializer.update_field(json_path, "author", self.snapshot.author)
-            SnapshotSerializer.update_field(json_path, "tags", self.snapshot.tags)
-            SnapshotSerializer.update_field(json_path, "date_modified", datetime.now().isoformat())
-            self.snapshot.date_modified = datetime.now()
+            update_metadata_fields(self._storage(), ("name", "desc", "author", "tags"), timestamp_field="date_modified")
 
     def install_directory(self, destination_path: Path):
         """Adds a new directory to the snapshot, copying its contents into the
