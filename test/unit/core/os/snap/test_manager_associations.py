@@ -94,7 +94,7 @@ class TestSnapshotManagerDirectoryManagement(SnapshotManagerTestHelper):
             restarted_snapshot = SnapshotSerializer.from_json(original_manager.path_snapshot_json)
             restarted_manager = self._mgr(restarted_snapshot)
             with patch(
-                "pylizlib.core.os.snap.manager.gen_random_string",
+                "pylizlib.core.os.snap.operations.legacy_associations.gen_random_string",
                 side_effect=["existing-id", "new-id"],
             ):
                 restarted_manager.install_directory(second_source)
