@@ -238,7 +238,10 @@ directory is missing or not configured, the count is zero.
 `SnapshotCatalogue.create_snapshot(snap_id=..., name=..., directory_paths=...)`
 captures the supplied sources and returns the saved snapshot. The caller
 supplies the snapshot ID; new association IDs use the catalogue's current
-`SnapshotSettings.folder_id_length`.
+`SnapshotSettings.folder_id_length`. Configuration from fields lives in
+`operations/configuration.py`. The resulting model goes through
+`SnapshotCatalogue.add()`, which uses the same capture workflow as
+`SnapshotManager.create()`.
 
 `SnapshotCatalogue.update_snapshot(snap_id, ...)` reads the stored snapshot
 and applies the existing edit and backup workflow under one catalogue lock.

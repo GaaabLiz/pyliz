@@ -31,13 +31,15 @@ from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.archives import CatalogueBackupService
 from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
 from pylizlib.core.os.snap.operations.catalogue_reads import collect_catalogue_overview, load_catalogue_snapshots, load_snapshot_by_id
-from pylizlib.core.os.snap.operations.configuration import build_associations, check_confirmed_edit, configure_snapshot
+from pylizlib.core.os.snap.operations.configuration import build_snapshot, check_confirmed_edit, configure_snapshot
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
+from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
 from pylizlib.core.os.snap.operations.removal import existing_associations, remove_confirmed_associations
 from pylizlib.core.os.snap.operations.statistics import collect_catalogue_statistics
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer, SnapshotSyncPlan
 from pylizlib.core.os.snap.operations.transfers import CatalogueTransferService
 from pylizlib.core.os.snap.storage.catalogue import find_snapshot_directory
+from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
 from pylizlib.core.os.snap.utils import SnapshotUtils
 
@@ -247,8 +249,7 @@ class SnapshotCatalogue:
             FileExistsError: If the snapshot's ID is already present.
         """
         with self._access():
-            snap_manager = self._manager(snap)
-            snap_manager.create(progress_callback=progress_callback, message_callback=message_callback)
+            self._lifecycle(snap).create(progress_callback=progress_callback, message_callback=message_callback)
 
     def create_snapshot(
         self,
@@ -285,14 +286,15 @@ class SnapshotCatalogue:
             ValueError: Metadata, source paths or the configured association ID length is invalid.
         """
         with self._access():
-            snapshot = Snapshot(
-                id=snap_id,
+            snapshot = build_snapshot(
+                snap_id=snap_id,
                 name=name,
                 desc=desc,
                 author=author,
-                tags=tags.copy() if tags is not None else [],
-                data=dict(data) if data is not None else {},
-                directories=build_associations(directory_paths, self.settings.folder_id_length),
+                tags=tags,
+                data=data,
+                directory_paths=directory_paths,
+                folder_id_length=self.settings.folder_id_length,
             )
             self.add(snapshot, progress_callback=progress_callback, message_callback=message_callback)
             return snapshot
@@ -1157,6 +1159,18 @@ class SnapshotCatalogue:
                 methods.
         """
         return CatalogueTransferService(self.path_catalogue, self.settings, self)
+
+    def _lifecycle(self, snapshot: Snapshot) -> SnapshotLifecycle:
+        """Bind the selected snapshot and catalogue storage to a lifecycle operation.
+
+        Args:
+            snapshot (Snapshot): Snapshot model for the operation.
+
+        Returns:
+            SnapshotLifecycle: Lifecycle service using the catalogue's current settings and validated paths.
+        """
+        storage = SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
+        return SnapshotLifecycle(storage)
 
     def _manager(self, snapshot: Snapshot) -> SnapshotManager:
         """Construct a manager using current shared settings without copying them.
