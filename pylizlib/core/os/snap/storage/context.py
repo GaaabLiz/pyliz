@@ -4,9 +4,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
 
-from pylizlib.core.os.snap.domain import Snapshot, SnapshotSettings
+from pylizlib.core.os.snap.domain import Snapshot, SnapshotSettings, validate_directory_component
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
-from pylizlib.core.os.snap.storage.paths import get_snapshot_child_path, validate_snapshot_root
+from pylizlib.core.os.snap.storage.paths import get_snapshot_child_path, get_snapshot_json_path, validate_snapshot_root
 
 
 class SnapshotMetadata(Protocol):
@@ -89,12 +89,12 @@ class SnapshotMetadata(Protocol):
 
 @dataclass
 class SnapshotStorage:
-    """Live model and storage paths for one invocation of a manager operation.
+    """Live model, settings and storage paths for one snapshot.
 
-    Facades construct this context from their current public attributes on each
-    call. Paths retain the manager's originally captured values, so changing an
-    ID or JSON filename is detected instead of silently redirecting writes.
-    Constructing this context performs no I/O and no extra model validation.
+    Use ``for_snapshot()`` to validate a model and capture its storage paths.
+    The direct constructor accepts previously captured paths without I/O or
+    validation. The manager reuses its captured paths so later changes to the
+    snapshot ID or JSON filename cannot redirect writes.
 
     Attributes:
         snapshot (Snapshot): Snapshot model used or mutated by this operation; association identities are retained
@@ -116,6 +116,27 @@ class SnapshotStorage:
 
     # The class object provides bound class/static methods, as verified by the adapter tests.
     metadata: SnapshotMetadata = cast(SnapshotMetadata, SnapshotSerializer)
+
+    @classmethod
+    def for_snapshot(cls, snapshot: Snapshot, path_catalogue: Path, settings: SnapshotSettings) -> "SnapshotStorage":
+        """Validate one snapshot and capture its contained storage paths.
+
+        Args:
+            snapshot (Snapshot): Model to validate and retain by reference.
+            path_catalogue (Path): Catalogue containing the snapshot directory.
+            settings (SnapshotSettings): Live settings that select the metadata filename.
+
+        Returns:
+            SnapshotStorage: Storage bound to the validated snapshot root and metadata path.
+
+        Raises:
+            ValueError: The model, filename or contained storage path is invalid.
+        """
+        snapshot.validate()
+        validate_directory_component(settings.json_filename, "Snapshot JSON filename")
+        root = validate_snapshot_root(snapshot.folder_name, path_catalogue)
+        metadata_path = get_snapshot_json_path(snapshot.folder_name, path_catalogue, settings.json_filename)
+        return cls(snapshot, settings, path_catalogue, root, metadata_path)
 
     def root_path(self) -> Path:
         """Revalidate the root and reject an ID changed after manager creation.

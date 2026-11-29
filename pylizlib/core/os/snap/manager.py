@@ -15,7 +15,6 @@ from pylizlib.core.os.snap.domain import (
     SnapEditAction,
     Snapshot,
     SnapshotSettings,
-    validate_directory_component,
 )
 from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.edits import SnapshotEditor
@@ -26,7 +25,6 @@ from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
 from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
-from pylizlib.core.os.snap.utils import SnapshotUtils
 
 
 class SnapshotManager:
@@ -72,10 +70,9 @@ class SnapshotManager:
         self.snapshot = snapshot
         self.settings = settings
         self.path_catalogue = catalogue_path
-        self.snapshot.validate()
-        validate_directory_component(self.settings.json_filename, "Snapshot JSON filename")
-        self.path_snapshot = SnapshotUtils.validate_snapshot_root(self.snapshot.folder_name, self.path_catalogue)
-        self.path_snapshot_json = SnapshotUtils.get_snapshot_json_path(self.snapshot.folder_name, self.path_catalogue, self.settings.json_filename)
+        storage = SnapshotStorage.for_snapshot(self.snapshot, self.path_catalogue, self.settings)
+        self.path_snapshot = storage.path_snapshot
+        self.path_snapshot_json = storage.path_snapshot_json
 
     def _snapshot_root_path(self) -> Path:
         """Validate that the catalogue entry still names this snapshot root.
