@@ -15,8 +15,7 @@ from pylizlib.core.os.snap.operations.destinations import validate_associations_
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated, observer_callback
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopyRegistry
-from pylizlib.core.os.snap.storage.publication import publish_snapshot_tree, validate_staged_snapshot_tree
-from pylizlib.core.os.snap.storage.recovery.tree import publish_snapshot_replacement
+from pylizlib.core.os.snap.storage.publication import publish_snapshot_tree, publish_staged_snapshot_tree, validate_staged_snapshot_tree
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_storage_transactions
 from pylizlib.core.os.snap.storage.tree import assert_destination_outside_source
 
@@ -99,7 +98,7 @@ class SnapshotLifecycle:
             try:
                 report_phase(SnapshotOperationPhase.COPYING)
                 self._stage_snapshot_contents(staging_path, progress_callback, message_callback)
-                self._publish_created_snapshot(journal, had_original, replace_existing)
+                publish_staged_snapshot_tree(journal, self.storage.path_snapshot, replace_existing=replace_existing, operation="creation")
             except Exception as error:
                 previous_state.restore_associations(self.storage.snapshot)
                 previous_state.restore_capture_interval(self.storage.snapshot)
@@ -269,33 +268,3 @@ class SnapshotLifecycle:
         # Write json to staging BEFORE making it the final destination
         json_path = staging_path / validate_directory_component(self.storage.settings.json_filename, "Snapshot JSON filename")
         self.storage.metadata.to_json(self.storage.snapshot, json_path)
-
-    def _publish_created_snapshot(self, journal: SnapshotTransactionJournal, had_original: bool, replace_existing: bool) -> None:
-        """Recheck target presence and publish only after a durable commit decision.
-
-        Args:
-            journal (SnapshotTransactionJournal): Transaction journal owning staged paths, persisted decisions and
-                cleanup.
-            had_original (bool): Whether the destination existed during planning; publication still checks concurrent
-                changes.
-            replace_existing (bool): Allow an existing snapshot ID to be replaced when True; otherwise collisions are
-                rejected.
-
-        Returns:
-            None: No return value.
-
-        Raises:
-            FileExistsError: A destination or generated staging name already exists or changes before publication.
-            FileNotFoundError: A required source, stored association or metadata entry is absent.
-
-        Notes:
-            The presence check compares whether an entry exists, not inode identity of an arbitrary replaced target.
-            Journal and storage checks preserve the existing publication policy.
-        """
-        currently_exists = self.storage.path_snapshot.exists() or self.storage.path_snapshot.is_symlink()
-        if currently_exists != had_original:
-            raise FileExistsError(f"Snapshot destination '{self.storage.path_snapshot}' changed during creation.")
-        if currently_exists:
-            if not replace_existing:
-                raise FileExistsError(f"Snapshot destination '{self.storage.path_snapshot}' already exists.")
-        publish_snapshot_replacement(journal)
