@@ -337,8 +337,12 @@ published even when others fail. `import_catalogue()` keeps its existing
 return value.
 
 Before deleting a snapshot, the catalogue reloads its metadata under the same
-lock as backup creation and removal. Before publication, a backup ZIP passes the
-same member and size checks used to preflight restore. SD ZIPs also check every
+lock as backup creation and removal. The catalogue passes the configured
+backup directory to the lifecycle service when pre-delete backups are enabled.
+`SnapshotManager.delete()` directly removes the stored tree.
+
+Before publication, a backup ZIP passes the same member and size checks used
+to preflight restore. SD ZIPs also check every
 association root and verify archived bytes against any recorded integrity
 manifest. A failed check prevents automatic deletion, edit, or synchronization
 from proceeding with an unusable backup. Associated-directory

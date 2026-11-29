@@ -328,11 +328,9 @@ class SnapshotCatalogue:
             SnapshotOperationResult: Published backup path when a backup was created.
         """
         with self._access():
-            snap_manager = self._manager(self._require_snapshot(snap.id))
-            backup = None
-            if self.settings.bck_before_delete_enabled:
-                backup = snap_manager.create_backup(self.settings.backup_path, "beforeDelete", BackupType.SNAPSHOT_DIRECTORY)
-            snap_manager.delete(message_callback=message_callback)
+            lifecycle = self._lifecycle(self._require_snapshot(snap.id))
+            backup_path = self.settings.backup_path if self.settings.bck_before_delete_enabled else None
+            backup = lifecycle.delete(message_callback=message_callback, backup_path=backup_path)
             return SnapshotOperationResult(backup)
 
     def get_all(self, *, strict: bool = False) -> list[Snapshot]:

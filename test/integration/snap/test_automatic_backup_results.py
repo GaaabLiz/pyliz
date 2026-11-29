@@ -5,7 +5,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from pylizlib.core.os.snap import BackupType, SnapshotCatalogue, SnapshotSettings, SourceChangedError
+from pylizlib.core.os.snap import BackupType, SnapshotCatalogue, SnapshotManager, SnapshotSettings, SourceChangedError
 from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 
 
@@ -147,6 +147,34 @@ def test_edit_sync_and_delete_report_only_their_own_backups(snapshot_workspace: 
         assert reported == [None, None, None]
         assert catalogue.get_backup_count() == 0
     assert catalogue.get_by_id(snap.id) is None
+
+
+@pytest.mark.parametrize("use_catalogue", [False, True], ids=["manager", "catalogue"])
+def test_delete_applies_the_backup_policy_of_its_entry_point(snapshot_workspace: Path, use_catalogue: bool) -> None:
+    """Verify which entry point requests a backup and when it becomes visible."""
+    backups = snapshot_workspace / "backups"
+    settings = SnapshotSettings(backup_path=backups, backup_pre_delete=True)
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", settings)
+    snapshot = catalogue.create_snapshot(snap_id="sample", name="Sample", directory_paths=[])
+    messages = []
+
+    def observe_removal(message: str) -> None:
+        """Observe that the archive decision has been applied before removal starts."""
+        messages.append(message)
+        assert catalogue.exists(snapshot.id)
+        assert catalogue.get_backup_count() == int(use_catalogue)
+
+    if use_catalogue:
+        result = catalogue.delete_with_result(snapshot, message_callback=observe_removal)
+        assert result.backup_path is not None
+        assert result.backup_path.is_file()
+    else:
+        manager = SnapshotManager(snapshot, catalogue.path_catalogue, settings)
+        assert manager.delete(message_callback=observe_removal) is None
+        assert not backups.exists()
+
+    assert messages
+    assert catalogue.get_by_id(snapshot.id) is None
 
 
 def test_removal_reports_its_backup_and_skips_when_nothing_is_installed(snapshot_workspace: Path) -> None:
