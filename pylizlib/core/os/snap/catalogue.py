@@ -30,16 +30,15 @@ from pylizlib.core.os.snap.manager import SnapshotManager
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.archives import CatalogueBackupService
 from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
+from pylizlib.core.os.snap.operations.catalogue_reads import collect_catalogue_overview, load_catalogue_snapshots, load_snapshot_by_id
 from pylizlib.core.os.snap.operations.configuration import build_associations, check_confirmed_edit, configure_snapshot
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
 from pylizlib.core.os.snap.operations.removal import existing_associations, remove_confirmed_associations
 from pylizlib.core.os.snap.operations.statistics import collect_catalogue_statistics
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer, SnapshotSyncPlan
 from pylizlib.core.os.snap.operations.transfers import CatalogueTransferService
-from pylizlib.core.os.snap.storage.catalogue import _is_operational_directory, read_catalogue, read_snapshot_by_id
-from pylizlib.core.os.snap.storage.context import SnapshotStorage
+from pylizlib.core.os.snap.storage.catalogue import find_snapshot_directory
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
-from pylizlib.core.os.snap.storage.transactions import recover_pending_transactions, recover_storage_transactions
 from pylizlib.core.os.snap.utils import SnapshotUtils
 
 
@@ -373,12 +372,7 @@ class SnapshotCatalogue:
             list[Snapshot]: Recovered snapshots matching the requested read policy.
         """
         with self._access(write=False):
-            recover_pending_transactions(self.path_catalogue)
-            report_phase(SnapshotOperationPhase.READING)
-            snapshots = read_catalogue(self.path_catalogue, self.settings, strict=strict, require_complete=require_complete)
-            for snapshot in snapshots:
-                recover_storage_transactions(SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings))
-            return snapshots
+            return load_catalogue_snapshots(self.path_catalogue, self.settings, strict=strict, require_complete=require_complete)
 
     def get_overview(self) -> SnapshotCatalogueView:
         """Read dashboard data with a single exclusive view of the catalogue.
@@ -388,25 +382,12 @@ class SnapshotCatalogue:
         """
         with self._access(write=False):
             snapshots = self.get_all()
-            report_phase(SnapshotOperationPhase.READING)
-            statistics = None
-            try:
-                statistics = self.get_statistics(include_backups=False, snapshots=snapshots)
-            except (OSError, ValueError) as error:
-                logger.warning(f"Cannot calculate catalogue statistics: {error}")
-
-            backups = []
-            backup_path = self.settings.backup_path
-            if backup_path is not None:
-                try:
-                    backup_path.stat()
-                    backups = self.list_backups(backup_path)
-                except FileNotFoundError:
-                    pass
-                except (OSError, ValueError) as error:
-                    logger.warning(f"Cannot list backups in '{backup_path}': {error}")
-                    backups = None
-            return SnapshotCatalogueView(snapshots, statistics, backups)
+            return collect_catalogue_overview(
+                snapshots,
+                self.settings,
+                get_statistics=lambda: self.get_statistics(include_backups=False, snapshots=snapshots),
+                list_backups=self.list_backups,
+            )
 
     def get_snapshot_count(self, *, strict: bool = False) -> int:
         """Count published snapshots using the same metadata and recovery rules as get_all().
@@ -472,12 +453,7 @@ class SnapshotCatalogue:
             the current operation's journals instead of treating them as abandoned work.
         """
         with self._access(write=False):
-            recover_pending_transactions(self.path_catalogue)
-            report_phase(SnapshotOperationPhase.READING)
-            snapshot = read_snapshot_by_id(self.path_catalogue, snap_id, self.settings)
-            if snapshot is not None:
-                recover_storage_transactions(SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings))
-            return snapshot
+            return load_snapshot_by_id(self.path_catalogue, snap_id, self.settings)
 
     def update_snapshot(
         self,
@@ -1142,16 +1118,7 @@ class SnapshotCatalogue:
         """
         with self._access(write=False):
             report_phase(SnapshotOperationPhase.READING)
-            if _is_operational_directory(snap.id):
-                return None
-            try:
-                snapshot_path = SnapshotUtils.validate_snapshot_root(snap.folder_name, self.path_catalogue)
-                snapshot_json_path = SnapshotUtils.get_snapshot_json_path(snap.folder_name, self.path_catalogue, self.settings.json_filename)
-            except ValueError:
-                return None
-            if not snapshot_path.is_dir() or not snapshot_json_path.is_file():
-                return None
-            return snapshot_path
+            return find_snapshot_directory(self.path_catalogue, snap, self.settings)
 
     @contextmanager
     def _access(self, *, write: bool = True, allow_unavailable: bool = False) -> Iterator[None]:
