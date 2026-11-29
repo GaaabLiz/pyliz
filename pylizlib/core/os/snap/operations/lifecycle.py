@@ -6,7 +6,7 @@ from pathlib import Path
 from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.directories import remove_directory_or_move_to_temp
-from pylizlib.core.os.snap.callbacks import report_directory_progress
+from pylizlib.core.os.snap.callbacks import MessageCallback, report_directory_progress
 from pylizlib.core.os.snap.domain import validate_directory_component
 from pylizlib.core.os.snap.model_state import CapturedContentState
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, report_progress, with_operation_feedback
@@ -134,9 +134,11 @@ class SnapshotLifecycle:
             logger.warning("Could not clear installed-copy history for deleted snapshot '%s': %s", self.storage.snapshot.id, error)
 
     @coordinated("storage.path_catalogue")
-    def duplicate(self, message_callback=None):
-        """Creates a duplicate of the current snapshot with a new ID and name.
-        The entire snapshot directory is copied, and a new JSON file is created for the copy.
+    def duplicate(self, message_callback: MessageCallback | None = None) -> None:
+        """Copy the captured tree and publish it with its own metadata and identity.
+
+        The duplicate keeps the original capture interval and starts with an
+        empty installation record.
 
         Args:
             message_callback (MessageCallback | None): Optional status observer receiving one message string; its
@@ -150,18 +152,18 @@ class SnapshotLifecycle:
             FileNotFoundError: If the original snapshot path does not exist.
         """
         recover_storage_transactions(self.storage)
-        self.storage.root_path()
-        if not self.storage.path_snapshot.exists():
-            raise FileNotFoundError(f"The snapshot path {self.storage.path_snapshot} does not exist.")
-        new_snap = self.storage.snapshot.clone()
-        validate_associations_outside_backups(new_snap, self.storage.settings.backup_path)
-        new_snap.id = gen_random_string(self.storage.settings.snap_id_length)
-        install_registry = InstalledCopyRegistry(self.storage.path_catalogue)
-        new_snap.name = self.storage.snapshot.name + " Copy"
-        new_snap.date_created = datetime.now()
-        duplicate_path = self.storage.path_catalogue / new_snap.folder_name
+        source_path = self.storage.root_path()
+        if not source_path.exists():
+            raise FileNotFoundError(f"The snapshot path {source_path} does not exist.")
+
+        duplicate = self.storage.snapshot.clone()
+        validate_associations_outside_backups(duplicate, self.storage.settings.backup_path)
+        duplicate.id = gen_random_string(self.storage.settings.snap_id_length)
+        duplicate.name = self.storage.snapshot.name + " Copy"
+        duplicate.date_created = datetime.now()
+        duplicate_path = self.storage.path_catalogue / duplicate.folder_name
         if not (duplicate_path.exists() or duplicate_path.is_symlink()):
-            install_registry.set(new_snap.id, [])
+            InstalledCopyRegistry(self.storage.path_catalogue).set(duplicate.id, [])
 
         def prepare_duplicate(staging_path: Path) -> None:
             """Write and validate cloned metadata before making the duplicate visible.
@@ -173,17 +175,17 @@ class SnapshotLifecycle:
                 None: No return value.
             """
             json_path = staging_path / validate_directory_component(self.storage.settings.json_filename, "Snapshot JSON filename")
-            self.storage.metadata.to_json(new_snap, json_path)
+            self.storage.metadata.to_json(duplicate, json_path)
             validate_staged_snapshot_tree(
                 staging_path,
-                new_snap.id,
+                duplicate.id,
                 self.storage.settings.json_filename,
                 metadata_reader=self.storage.metadata.from_json,
             )
 
         publish_snapshot_tree(
             self.storage.root_path(),
-            new_snap.folder_name,
+            duplicate.folder_name,
             self.storage.path_catalogue,
             prepare_staging=prepare_duplicate,
             copy_strategy=self.storage.settings.copy_strategy,

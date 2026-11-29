@@ -62,3 +62,27 @@ def test_remove_rejects_destinations_installed_after_confirmation(snapshot_works
     assert catalogue.remove_installed_copies_with_result(snapshot.id, expected_paths=refreshed).backup_path is not None
     assert not first.exists()
     assert not second.exists()
+
+
+def test_duplicate_preserves_capture_without_inheriting_registered_paths(snapshot_workspace: Path) -> None:
+    """A duplicate keeps the captured data and starts with no installed paths."""
+    source = snapshot_workspace / "source"
+    source.mkdir()
+    (source / "payload").write_bytes(b"captured")
+    settings = SnapshotSettings(json_filename="metadata.json")
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", settings)
+    original = catalogue.create_snapshot(snap_id="original", name="Original", directory_paths=[source])
+    catalogue.install(original)
+    (source / "payload").write_bytes(b"local changes")
+
+    catalogue.duplicate_by_id(original.id)
+
+    (duplicate,) = [snapshot for snapshot in catalogue.get_all() if snapshot.id != original.id]
+    assert duplicate.capture_completed_at == original.capture_completed_at
+    assert catalogue.get_removable_paths(original.id) == [source]
+    assert catalogue.get_removable_paths(duplicate.id) == []
+    duplicate_path = catalogue.get_snap_directory_path(duplicate)
+    assert duplicate_path is not None
+    assert (duplicate_path / settings.json_filename).is_file()
+    (association,) = duplicate.directories
+    assert (duplicate_path / association.directory_name / "payload").read_bytes() == b"captured"
