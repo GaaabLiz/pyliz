@@ -37,6 +37,7 @@ from pylizlib.core.os.snap.operations.statistics import collect_catalogue_statis
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer, SnapshotSyncPlan
 from pylizlib.core.os.snap.operations.transfers import CatalogueTransferService
 from pylizlib.core.os.snap.storage.catalogue import _is_operational_directory, read_catalogue, read_snapshot_by_id
+from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
 from pylizlib.core.os.snap.storage.transactions import recover_pending_transactions, recover_storage_transactions
 from pylizlib.core.os.snap.utils import SnapshotUtils
@@ -376,7 +377,7 @@ class SnapshotCatalogue:
             report_phase(SnapshotOperationPhase.READING)
             snapshots = read_catalogue(self.path_catalogue, self.settings, strict=strict, require_complete=require_complete)
             for snapshot in snapshots:
-                recover_storage_transactions(self._manager(snapshot)._storage())
+                recover_storage_transactions(SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings))
             return snapshots
 
     def get_overview(self) -> SnapshotCatalogueView:
@@ -475,7 +476,7 @@ class SnapshotCatalogue:
             report_phase(SnapshotOperationPhase.READING)
             snapshot = read_snapshot_by_id(self.path_catalogue, snap_id, self.settings)
             if snapshot is not None:
-                recover_storage_transactions(self._manager(snapshot)._storage())
+                recover_storage_transactions(SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings))
             return snapshot
 
     def update_snapshot(
