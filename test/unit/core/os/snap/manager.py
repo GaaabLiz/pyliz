@@ -410,7 +410,7 @@ class TestSnapshotManagerDuplicate(SnapshotManagerTestHelper):
                 raise OSError("duplicate metadata write interrupted")
             return real_to_json(snapshot, path)
 
-        with patch("pylizlib.core.os.snap.operations.lifecycle.gen_random_string", return_value=duplicate_id):
+        with patch("pylizlib.core.os.snap.operations.lifecycle.service.gen_random_string", return_value=duplicate_id):
             with patch.object(SnapshotSerializer, "to_json", side_effect=fail_duplicate_metadata):
                 with self.assertRaisesRegex(OSError, "duplicate metadata write interrupted"):
                     mgr.duplicate()
@@ -422,7 +422,7 @@ class TestSnapshotManagerDuplicate(SnapshotManagerTestHelper):
         self.assertFalse(duplicate_path.exists())
         self.assertEqual(SnapshotSerializer.from_json(mgr.path_snapshot_json).id, original_id)
 
-        with patch("pylizlib.core.os.snap.operations.lifecycle.gen_random_string", return_value=duplicate_id):
+        with patch("pylizlib.core.os.snap.operations.lifecycle.service.gen_random_string", return_value=duplicate_id):
             mgr.duplicate()
         self.assertEqual(SnapshotSerializer.from_json(duplicate_path / SnapshotSettings().json_filename).id, duplicate_id)
 

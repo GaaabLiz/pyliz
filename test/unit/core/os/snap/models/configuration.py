@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from pylizlib.core.os.snap.domain import SnapDirAssociation, Snapshot
-from pylizlib.core.os.snap.operations import configuration
+from pylizlib.core.os.snap.models import configuration
 
 
 def test_association_ids_are_not_recycled_when_replacing_a_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

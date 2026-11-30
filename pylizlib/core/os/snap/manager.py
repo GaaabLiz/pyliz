@@ -11,13 +11,13 @@ from pylizlib.core.os.snap.domain import (
     Snapshot,
     SnapshotSettings,
 )
-from pylizlib.core.os.snap.operations import legacy_associations
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
-from pylizlib.core.os.snap.operations.edits import SnapshotEditor
+from pylizlib.core.os.snap.operations.edits import legacy_associations
+from pylizlib.core.os.snap.operations.edits.metadata import update_metadata_fields
+from pylizlib.core.os.snap.operations.edits.service import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
-from pylizlib.core.os.snap.operations.installed_removal import InstalledCopyRemover
-from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
-from pylizlib.core.os.snap.operations.metadata_updates import update_metadata_fields
+from pylizlib.core.os.snap.operations.lifecycle.service import SnapshotLifecycle
+from pylizlib.core.os.snap.operations.removal.service import SnapshotRemovalService
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
@@ -257,7 +257,7 @@ class SnapshotManager:
             ValueError: Backup storage is not configured or a registered target is unsafe.
         """
         with catalogue_access(self.path_catalogue):
-            InstalledCopyRemover(self._storage()).remove_installed_copies(message_callback=message_callback)
+            SnapshotRemovalService(self._storage()).installed_copies.remove_installed_copies(message_callback=message_callback)
 
     def get_removable_paths(self) -> list[Path] | None:
         """Return registered, present install directories; None means the history is unknown.
@@ -273,7 +273,7 @@ class SnapshotManager:
             SnapshotBusyError: Another operation owns the catalogue.
         """
         with catalogue_access(self.path_catalogue):
-            return InstalledCopyRemover(self._storage()).get_removable_paths()
+            return SnapshotRemovalService(self._storage()).installed_copies.get_removable_paths()
 
     def install(self, enable_everyone_full_control: bool = False, clear_destination: bool = True, progress_callback=None, message_callback=None):
         """Installs the snapshot's contents to their original locations on the filesystem.

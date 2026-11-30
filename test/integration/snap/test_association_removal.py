@@ -6,8 +6,8 @@ from zipfile import ZipFile
 import pytest
 
 from pylizlib.core.os.snap import SnapshotCatalogue, SnapshotSettings, SourceChangedError
-from pylizlib.core.os.snap.operations import removal
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
+from pylizlib.core.os.snap.operations.removal import service as removal
 
 
 @pytest.fixture

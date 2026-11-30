@@ -5,7 +5,7 @@ import shutil
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.callbacks import MessageCallback, SnapshotPercentCallback, report_directory_progress
 from pylizlib.core.os.snap.integrity import SnapshotIntegrityError
-from pylizlib.core.os.snap.operations.install_planning import InstallReplacement
+from pylizlib.core.os.snap.operations.install.planning import InstallReplacement
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
 

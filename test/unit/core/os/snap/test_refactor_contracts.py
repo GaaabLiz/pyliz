@@ -323,7 +323,7 @@ def test_failed_legacy_metadata_update_keeps_earlier_fields(tmp_path):
 
 def test_edit_planner_keeps_storage_path_when_presentation_index_changes(tmp_path):
     """Changing an index does not create a stored-directory move."""
-    from pylizlib.core.os.snap.operations.edits import SnapshotEditPlanner
+    from pylizlib.core.os.snap.operations.edits.service import SnapshotEditPlanner
 
     _, snapshot, manager = stored_snapshot(tmp_path)
     before = manager.path_snapshot_json.read_bytes()
@@ -339,8 +339,8 @@ def test_edit_planner_keeps_storage_path_when_presentation_index_changes(tmp_pat
 
 def test_editor_restores_exact_metadata_bytes_when_save_partially_fails(tmp_path):
     """A failed JSON rewrite restores exact bytes without moving stable copies."""
-    from pylizlib.core.os.snap.diff import get_edits_between_snapshots
-    from pylizlib.core.os.snap.operations.edits import SnapshotEditor
+    from pylizlib.core.os.snap.operations.edits.diff import get_edits_between_snapshots
+    from pylizlib.core.os.snap.operations.edits.service import SnapshotEditor
 
     _, snapshot, manager = stored_snapshot(tmp_path)
     before = json.dumps(json.loads(manager.path_snapshot_json.read_text()), indent=2).encode()
@@ -374,8 +374,8 @@ def test_editor_restores_exact_metadata_bytes_when_save_partially_fails(tmp_path
 
 def test_editor_keeps_published_edit_when_metadata_durability_is_uncertain(tmp_path):
     """A published index edit retains its stable directory path."""
-    from pylizlib.core.os.snap.diff import get_edits_between_snapshots
-    from pylizlib.core.os.snap.operations.edits import SnapshotEditor
+    from pylizlib.core.os.snap.operations.edits.diff import get_edits_between_snapshots
+    from pylizlib.core.os.snap.operations.edits.service import SnapshotEditor
     from pylizlib.core.os.snap.storage.metadata import MetadataDurabilityError
 
     _, snapshot, manager = stored_snapshot(tmp_path)
@@ -409,7 +409,7 @@ def test_editor_keeps_published_edit_when_metadata_durability_is_uncertain(tmp_p
 
 def test_commit_decided_edit_recovery_preserves_a_directory_name_cycle(tmp_path):
     """Commit recovery does not confuse new entries with old source names."""
-    from pylizlib.core.os.snap.diff import get_edits_between_snapshots
+    from pylizlib.core.os.snap.operations.edits.diff import get_edits_between_snapshots
     from pylizlib.core.os.snap.storage.metadata import MetadataDurabilityError
     from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
 
@@ -451,8 +451,8 @@ def test_commit_decided_edit_recovery_preserves_a_directory_name_cycle(tmp_path)
 
 def test_editor_retains_removed_directory_after_published_metadata_error(tmp_path):
     """A removed copy remains recoverable when published metadata cannot be flushed."""
-    from pylizlib.core.os.snap.diff import get_edits_between_snapshots
-    from pylizlib.core.os.snap.operations.edits import SnapshotEditor
+    from pylizlib.core.os.snap.operations.edits.diff import get_edits_between_snapshots
+    from pylizlib.core.os.snap.operations.edits.service import SnapshotEditor
     from pylizlib.core.os.snap.storage.metadata import MetadataDurabilityError
 
     _, snapshot, manager = stored_snapshot(tmp_path)
@@ -602,7 +602,7 @@ def test_sync_handles_active_metadata_errors_according_to_publication(tmp_path, 
 
 def test_lifecycle_metadata_failure_preserves_old_root_and_manifest_identity(tmp_path):
     """A replacement whose staged JSON fails never moves the original root."""
-    from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
+    from pylizlib.core.os.snap.operations.lifecycle.service import SnapshotLifecycle
 
     source, snapshot, manager = stored_snapshot(tmp_path)
     before = {p.relative_to(manager.path_snapshot): p.read_bytes() for p in manager.path_snapshot.rglob("*") if p.is_file()}
@@ -799,7 +799,7 @@ def test_catalogue_import_keeps_id_only_entries_and_continues_after_bad_json(tmp
     """Batch import keeps compatibility for historical entries containing only an ID."""
     import zipfile
 
-    from pylizlib.core.os.snap.operations.transfers import CatalogueTransferService
+    from pylizlib.core.os.snap.operations.transfers.service import CatalogueTransferService
 
     archive = tmp_path / "catalogue.zip"
     with zipfile.ZipFile(archive, "w") as handle:

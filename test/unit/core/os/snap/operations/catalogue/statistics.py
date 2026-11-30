@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta, timezone
 
 from pylizlib.core.os.snap import SnapDirAssociation, Snapshot, SnapshotFileInfo
-from pylizlib.core.os.snap.operations.statistics import collect_catalogue_statistics
+from pylizlib.core.os.snap.operations.catalogue.statistics import collect_catalogue_statistics
 
 
 def test_manifest_statistics_count_each_stored_path_and_break_largest_file_ties(tmp_path):

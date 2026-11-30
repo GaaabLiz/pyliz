@@ -12,7 +12,7 @@ from pylizlib.core.os.snap.catalogue import SnapshotCatalogue
 from pylizlib.core.os.snap.domain import BackupType, Snapshot, SnapshotSettings
 from pylizlib.core.os.snap.manager import SnapshotManager
 from pylizlib.core.os.snap.models.state import CapturedContentState
-from pylizlib.core.os.snap.operations.edits import SnapshotEditor
+from pylizlib.core.os.snap.operations.edits.service import SnapshotEditor
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer
 from pylizlib.core.os.snap.searcher import SnapshotSearcher, SnapshotSearchParams
 from pylizlib.core.os.snap.searching import search_snapshot_file

@@ -14,7 +14,7 @@ from pylizlib.core.os.snap.integrity import IntegrityManifest
 from pylizlib.core.os.snap.models.state import CapturedContentState
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
-from pylizlib.core.os.snap.operations.sync_sources import inspect_sync_sources, would_empty_copy
+from pylizlib.core.os.snap.operations.sync.sources import inspect_sync_sources, would_empty_copy
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated
 from pylizlib.core.os.snap.storage.journal.metadata import publish_staged_metadata
