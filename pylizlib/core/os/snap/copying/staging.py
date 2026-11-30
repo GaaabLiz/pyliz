@@ -1,9 +1,16 @@
-"""Check copy destinations and publish completed staged trees."""
+"""Stage delegated copies, check destinations and publish completed trees."""
+
+from __future__ import annotations
 
 from collections.abc import MutableMapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from pylizlib.core.os.snap.callbacks import CopyProgressCallback, MessageCallback
 from pylizlib.core.os.snap.integrity import IntegrityManifest, ManifestEntry
+
+if TYPE_CHECKING:
+    from pylizlib.core.os.snap.copy_strategy import DirectoryCopyStrategy
 
 
 def require_absent_copy_destination(destination: Path, *, after_copy: bool = False) -> None:
@@ -22,6 +29,34 @@ def require_absent_copy_destination(destination: Path, *, after_copy: bool = Fal
     if destination.exists() or destination.is_symlink():
         reason = "was created during copying." if after_copy else "already exists."
         raise FileExistsError(f"Copy destination '{destination}' {reason}")
+
+
+def copy_delegate_to_stage(
+    delegate: DirectoryCopyStrategy,
+    source: Path,
+    staged: Path,
+    progress_callback: CopyProgressCallback | None,
+    message_callback: MessageCallback | None,
+    *,
+    manifest: MutableMapping[str, ManifestEntry] | None,
+) -> Path:
+    """Invoke a copy delegate with the arguments needed for this attempt.
+
+    Args:
+        delegate (DirectoryCopyStrategy): Strategy writing the staging tree.
+        source (Path): Source tree selected by the caller.
+        staged (Path): Destination for the private staged copy.
+        progress_callback (CopyProgressCallback | None): Copy progress observer.
+        message_callback (MessageCallback | None): Copy status observer.
+        manifest (MutableMapping[str, ManifestEntry] | None): Capture output, if requested. None uses the legacy
+            four-positional-argument delegate call.
+
+    Returns:
+        Path: Staging path returned by the delegate.
+    """
+    if manifest is None:
+        return delegate.copy_directory(source, staged, progress_callback, message_callback)
+    return delegate.copy_directory(source, staged, progress_callback, message_callback, manifest=manifest)
 
 
 def publish_staged_copy(

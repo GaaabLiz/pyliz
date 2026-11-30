@@ -10,7 +10,7 @@ from pylizlib.core.os.snap.callbacks import CopyProgressCallback, MessageCallbac
 from pylizlib.core.os.snap.callbacks import CopyProgressCallback as ProgressCallback
 from pylizlib.core.os.snap.copy_strategy import DirectoryCopyStrategy, SourceSnapshotProvider
 from pylizlib.core.os.snap.copying.contracts import MetadataCopier
-from pylizlib.core.os.snap.copying.staging import publish_staged_copy, require_absent_copy_destination
+from pylizlib.core.os.snap.copying.staging import copy_delegate_to_stage, publish_staged_copy, require_absent_copy_destination
 from pylizlib.core.os.snap.integrity import IntegrityManifest, assert_manifest_matches
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks, is_link_or_junction
 
@@ -124,11 +124,7 @@ class ProviderCopySession:
                 raise NotADirectoryError(f"Snapshot provider returned invalid source '{stable_source}'.")
             assert_no_symlinks(stable_source)
 
-            # Preserve legacy four-positional-argument delegates when no manifest is needed.
-            if observed_manifest is None:
-                copied = self.delegate.copy_directory(stable_source, destination, progress_callback, message_callback)
-            else:
-                copied = self.delegate.copy_directory(stable_source, destination, progress_callback, message_callback, manifest=observed_manifest)
+            copied = copy_delegate_to_stage(self.delegate, stable_source, destination, progress_callback, message_callback, manifest=observed_manifest)
             if metadata_copier is not None:
                 metadata_copier(stable_source, copied)
             assert_no_symlinks(copied)
