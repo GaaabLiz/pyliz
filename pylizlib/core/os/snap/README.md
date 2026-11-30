@@ -22,8 +22,9 @@ preserving formats, signatures, return values, and error behavior.
 | Search | `SnapshotSearchService` | `operations/search/` |
 | Journal persistence and recovery | `SnapshotTransactionJournal`, `SnapshotRecoveryService` | `storage/journal/` |
 
-Public models stay in `domain.py` and use the implementations in `models/`.
-`copying/` implements the directory-copy strategies. `storage/` owns layout,
+Public model declarations and behavior are in `domain.py`. `models/` contains
+configuration, example factories, and capture state. The public copy strategies
+use shared support in `copying/`. `storage/` owns layout,
 metadata, catalogue coordination, destination policy, and the snapshot ZIP
 format used by backups and transfers. Start with a feature's service and follow
 its collaborators for planning, staging, or publication.
