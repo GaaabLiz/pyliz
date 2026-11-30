@@ -65,6 +65,7 @@ preserving formats, signatures, return values, and error behavior.
 | Manifest validation and comparison | `integrity.py` |
 | Public queries and path resolution | `searcher.py` |
 | Candidate discovery and suffix filtering | `operations/search_candidates.py` |
+| Scan limits and cancellation within a snapshot | `operations/search_scan.py` |
 | Query compilation, filename matching, and text search adapters | `searching.py` |
 | Text engine, encoding, windows, and previews | `core/data/text/` |
 | Model restoration and capture state | `model_state.py` |
