@@ -196,18 +196,7 @@ class CatalogueTransferService:
             if self.query.exists(snapshot_to_import.id):
                 raise ValueError(f"A snapshot with the ID '{snapshot_to_import.id}' already exists in the catalogue.")
 
-            install_registry = InstalledCopyRegistry(self.path_catalogue)
-            install_registry.set(snapshot_to_import.id, [])
-
-            # Copy the extracted folder to the catalogue
-            publish_snapshot_tree(
-                temp_dir_path,
-                snapshot_to_import.id,
-                self.path_catalogue,
-                prepare_staging=partial(self._prepare_staged_import, snapshot_id=snapshot_to_import.id),
-                copy_strategy=self.settings.copy_strategy,
-                operation="Snapshot import",
-            )
+            self._publish_import(temp_dir_path, snapshot_to_import.id, operation="Snapshot import")
         logger.info("Imported snapshot id=%s", snapshot_to_import.id)
 
     def _import_entry(self, potential_snap_dir: Path, report: SnapshotCatalogueImportReport) -> None:
@@ -248,29 +237,42 @@ class CatalogueTransferService:
                 report.skipped.append(snap_id)
                 return
 
-            install_registry = InstalledCopyRegistry(self.path_catalogue)
-            install_registry.set(snap_id, [])
-
-            # Only historical records containing just an ID lack a snapshot model to validate.
-            id_only = data.keys() == {"id"}
-            prepare_staging = None
-            if not id_only or self.settings.allow_unverified_legacy_snapshots:
-                prepare_staging = partial(self._prepare_staged_import, snapshot_id=snap_id)
-
-            publish_snapshot_tree(
-                potential_snap_dir,
-                snap_id,
-                self.path_catalogue,
-                prepare_staging=prepare_staging,
-                copy_strategy=self.settings.copy_strategy,
-                operation="Catalogue import",
-            )
+            self._publish_import(potential_snap_dir, snap_id, operation="Catalogue import", batch_metadata=data)
             report.imported.append(snap_id)
             logger.info(f"Successfully imported snapshot with ID '{snap_id}'.")
 
         except Exception as error:
             report.failed[potential_snap_dir.name] = str(error).strip() or type(error).__name__
             logger.error("Failed to import snapshot from directory '%s': %s", potential_snap_dir.name, error)
+
+    def _publish_import(self, source: Path, snapshot_id: str, *, operation: str, batch_metadata: dict | None = None) -> None:
+        """Reset local installation history, stage the imported tree and publish it.
+
+        Args:
+            source (Path): Extracted snapshot tree selected by the import.
+            snapshot_id (str): Snapshot ID validated by the import's conflict policy.
+            operation (str): Label used in rollback and cleanup diagnostics.
+            batch_metadata (dict | None): Raw batch entry metadata, used to recognize historical ID-only entries.
+
+        Returns:
+            None: The staged tree has been published to the catalogue.
+        """
+        InstalledCopyRegistry(self.path_catalogue).set(snapshot_id, [])
+
+        # ID-only batch entries are accepted without model validation when legacy migration is disabled.
+        id_only = batch_metadata is not None and batch_metadata.keys() == {"id"}
+        prepare_staging = None
+        if not id_only or self.settings.allow_unverified_legacy_snapshots:
+            prepare_staging = partial(self._prepare_staged_import, snapshot_id=snapshot_id)
+
+        publish_snapshot_tree(
+            source,
+            snapshot_id,
+            self.path_catalogue,
+            prepare_staging=prepare_staging,
+            copy_strategy=self.settings.copy_strategy,
+            operation=operation,
+        )
 
     def _prepare_staged_import(self, staged_path: Path, snapshot_id: str) -> None:
         """Validate a private staged import and upgrade its legacy metadata when enabled.
