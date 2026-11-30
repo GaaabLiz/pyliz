@@ -188,6 +188,29 @@ def test_create_search_sync_and_install(snapshot_workspace: Path) -> None:
     assert messages
 
 
+def test_confirmed_install_uses_current_capture_with_an_older_model(snapshot_workspace: Path) -> None:
+    """Use the current stored manifest when the confirmed destinations still match."""
+    source = make_source(snapshot_workspace, "install-current")
+    file = source / "readme.txt"
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", SnapshotSettings())
+    older_snapshot = catalogue.create_snapshot(snap_id="sample", name="Sample", directory_paths=[source])
+    older_manifest = older_snapshot.directories[0].integrity_manifest
+    confirmed = catalogue.get_installation_plan(older_snapshot.id, clear_destination=True)
+
+    file.write_text("updated capture", encoding="utf-8")
+    catalogue.sync_with_result(older_snapshot.id)
+    file.write_text("live version", encoding="utf-8")
+    catalogue.install_with_result(older_snapshot, expected_plan=confirmed)
+
+    current = catalogue.get_by_id(older_snapshot.id)
+    assert current is not None
+    assert file.read_text(encoding="utf-8") == "updated capture"
+    assert current.directories[0].integrity_manifest != older_manifest
+    assert older_snapshot.directories[0].integrity_manifest is older_manifest
+    assert older_snapshot.date_last_used is not None
+    assert older_snapshot.date_last_used == current.date_last_used
+
+
 def test_association_edits_and_duplicate_are_independent(snapshot_workspace: Path) -> None:
     source_a = make_source(snapshot_workspace, "association-a", text="first association")
     source_b = make_source(snapshot_workspace, "association-b", text="second association")

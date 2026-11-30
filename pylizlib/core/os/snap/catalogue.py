@@ -34,6 +34,7 @@ from pylizlib.core.os.snap.operations.catalogue_reads import collect_catalogue_o
 from pylizlib.core.os.snap.operations.configuration import build_snapshot, configure_snapshot
 from pylizlib.core.os.snap.operations.edits import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
+from pylizlib.core.os.snap.operations.install_planning import build_installation_plan
 from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
 from pylizlib.core.os.snap.operations.removal import existing_associations, remove_confirmed_associations
 from pylizlib.core.os.snap.operations.statistics import collect_catalogue_statistics
@@ -987,24 +988,8 @@ class SnapshotCatalogue:
             SnapshotInstallationPlan: Destinations and mode to show to the caller.
         """
         with self._access(write=False):
-            return self._installation_plan(self._require_snapshot(snap_id), clear_destination)
-
-    def _installation_plan(self, snapshot: Snapshot, clear_destination: bool) -> SnapshotInstallationPlan:
-        """Capture the association identities and paths for a current snapshot model.
-
-        Args:
-            snapshot (Snapshot): Snapshot loaded under exclusive catalogue access.
-            clear_destination (bool): Requested replacement or merge policy.
-
-        Returns:
-            SnapshotInstallationPlan: Ordered paths bound to this catalogue and mode.
-        """
-        return SnapshotInstallationPlan(
-            self.path_catalogue,
-            snapshot.id,
-            tuple((association.folder_id, Path(association.original_path).absolute()) for association in snapshot.directories),
-            clear_destination,
-        )
+            snapshot = self._require_snapshot(snap_id)
+            return build_installation_plan(snapshot, self.path_catalogue, clear_destination)
 
     def install_with_result(
         self,
@@ -1040,14 +1025,14 @@ class SnapshotCatalogue:
             snap_id = snap.id if isinstance(snap, Snapshot) else snap
             stored_snapshot = self._require_snapshot(snap_id)
             if expected_plan is not None:
-                current = self._installation_plan(stored_snapshot, clear_destination)
+                current = build_installation_plan(stored_snapshot, self.path_catalogue, clear_destination)
                 if current.snapshot_id != expected_plan.snapshot_id or current.associations != expected_plan.associations:
                     raise ValueError("The associated folders changed. Review the list and try again.")
 
             # The caller may hold a model loaded before the snapshot was updated.
             # Installation must use the persisted manifest that matches on-disk data.
-            snap_manager = self._manager(stored_snapshot)
-            backup = SnapshotInstaller(snap_manager._storage()).install(
+            storage = SnapshotStorage.for_snapshot(stored_snapshot, self.path_catalogue, self.settings)
+            backup = SnapshotInstaller(storage).install(
                 self.settings.install_with_everyone_full_control,
                 clear_destination=clear_destination,
                 progress_callback=progress_callback,
