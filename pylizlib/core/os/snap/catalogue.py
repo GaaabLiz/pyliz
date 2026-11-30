@@ -804,8 +804,7 @@ class SnapshotCatalogue:
             SnapshotSyncPlan: Current sources and paths that would empty a populated stored copy.
         """
         with self._access(write=False):
-            manager = self._manager(self._require_snapshot(snap_id))
-            return SnapshotSynchronizer(manager._storage()).get_plan()
+            return self._synchronizer(snap_id).get_plan()
 
     def sync_with_result(
         self,
@@ -825,15 +824,7 @@ class SnapshotCatalogue:
             SnapshotOperationResult: Published backup path when a backup was created.
         """
         with self._access():
-            snap = self._require_snapshot(snap_id)
-
-            snap_manager = self._manager(snap)
-            synchronizer = SnapshotSynchronizer(snap_manager._storage())
-            plan = synchronizer.check_plan(expected_plan)
-            backup = None
-            if self.settings.bck_before_modify_enabled:
-                backup = snap_manager.create_backup(self.settings.backup_path, "beforeUpdateLocal", BackupType.SNAPSHOT_DIRECTORY)
-            synchronizer.update_associated_dirs_from_system(message_callback=message_callback, expected_plan=plan)
+            backup = self._synchronizer(snap_id).apply_catalogue_sync(message_callback, expected_plan=expected_plan)
             return SnapshotOperationResult(backup)
 
     def get_associated_paths_for_removal(self, snap_id: str) -> list[Path]:
@@ -1153,6 +1144,18 @@ class SnapshotCatalogue:
         """
         storage = SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
         return SnapshotLifecycle(storage)
+
+    def _synchronizer(self, snap_id: str) -> SnapshotSynchronizer:
+        """Bind synchronization to the selected snapshot's stored paths.
+
+        Args:
+            snap_id (str): ID of an existing snapshot in this catalogue.
+
+        Returns:
+            SnapshotSynchronizer: Synchronizer bound to the stored model and current settings.
+        """
+        snapshot = self._require_snapshot(snap_id)
+        return SnapshotSynchronizer(SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings))
 
     def _manager(self, snapshot: Snapshot) -> SnapshotManager:
         """Construct a manager using current shared settings without copying them.
