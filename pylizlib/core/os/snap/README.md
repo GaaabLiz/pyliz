@@ -40,6 +40,7 @@ preserving formats, signatures, return values, and error behavior.
 | Codec and rules for archived associations | `operations/backup_manifest.py`, `backup/associations.py` |
 | Backup name generation and parsing | `operations/backup_names.py` |
 | Snapshot and catalogue transfers | `operations/transfers.py` |
+| Imported metadata validation and legacy migration | `operations/import_validation.py` |
 | Catalogue ZIP export and verification | `operations/catalogue_export.py` |
 | Paths contained in storage | `storage/paths.py` |
 | Strict scanning and symlink policies | `core/os/filesystem/tree.py`; delegates in `storage/tree.py` |
