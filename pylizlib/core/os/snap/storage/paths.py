@@ -4,7 +4,7 @@ from pathlib import Path
 
 from pylizlib.core.os.snap.domain import validate_directory_component
 from pylizlib.core.os.snap.storage.coordination import CATALOGUE_LOCK_FILENAME, CATALOGUE_RANGE_LOCK_FILENAME
-from pylizlib.core.os.snap.storage.recovery.models import TRANSACTION_DIRECTORY
+from pylizlib.core.os.snap.storage.journal.models import TRANSACTION_DIRECTORY
 from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
 

@@ -8,12 +8,12 @@ from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.directories import remove_directory_or_move_to_temp
 from pylizlib.core.os.snap.callbacks import MessageCallback, report_directory_progress
 from pylizlib.core.os.snap.domain import BackupType, validate_directory_component
-from pylizlib.core.os.snap.model_state import CapturedContentState
+from pylizlib.core.os.snap.models.state import CapturedContentState
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, report_progress, with_operation_feedback
 from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
-from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated, observer_callback
+from pylizlib.core.os.snap.storage.destinations import validate_associations_outside_backups
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopyRegistry
 from pylizlib.core.os.snap.storage.publication import publish_snapshot_tree, publish_staged_snapshot_tree, validate_staged_snapshot_tree
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_storage_transactions

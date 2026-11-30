@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 
 from pylizlib.core.os.snap.domain import SnapDirAssociation, Snapshot
-from pylizlib.core.os.snap.storage.recovery.edits import _validate_edit
-from pylizlib.core.os.snap.storage.recovery.replacements import _validate_replacement_entries
+from pylizlib.core.os.snap.storage.journal.edits import _validate_edit
+from pylizlib.core.os.snap.storage.journal.replacements import _validate_replacement_entries
 from pylizlib.core.os.snap.storage.transactions import TransactionRecoveryError
 
 

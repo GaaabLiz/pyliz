@@ -5,8 +5,8 @@ from pathlib import Path
 
 from pylizlib.core.os.filesystem.tree import iter_files_strict
 from pylizlib.core.os.paths.safety import assert_no_link_components
-from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
+from pylizlib.core.os.snap.storage.destinations import validate_associations_outside_backups
 
 SyncSourceIdentity = tuple[str, Path, int, int]
 

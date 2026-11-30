@@ -2,9 +2,9 @@
 
 from pylizlib.core.os.snap.domain import validate_directory_component
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
-from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry
-from pylizlib.core.os.snap.storage.recovery.swaps import ReplacementSwap, rollback_replacements
-from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError
+from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry
+from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
+from pylizlib.core.os.snap.storage.journal.swaps import ReplacementSwap, rollback_replacements
 
 
 def _snapshot_replacement(journal: SnapshotTransactionJournal) -> ReplacementEntry:

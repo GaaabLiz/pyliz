@@ -12,8 +12,8 @@ from pylizlib.core.os.snap.domain import SnapshotSettings
 from pylizlib.core.os.snap.operations.archives import SnapshotIncompleteError, SnapshotLookup
 from pylizlib.core.os.snap.operations.backup.inspection import _ArchiveMetadata
 from pylizlib.core.os.snap.operations.backup_manifest import ArchivedAssociation
-from pylizlib.core.os.snap.operations.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
+from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.storage.paths import get_snapshot_json_path, get_snapshot_path
 from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
 

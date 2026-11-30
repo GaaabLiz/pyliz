@@ -8,7 +8,8 @@ from unittest.mock import patch
 import pytest
 
 from pylizlib.core.os.snap import SnapshotCatalogue, SnapshotSettings
-from pylizlib.core.os.snap.storage.recovery import coordinator, swaps
+from pylizlib.core.os.snap.storage.journal import swaps
+from pylizlib.core.os.snap.storage.journal.recovery import SnapshotRecoveryService
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError, recover_pending_transactions
 
 
@@ -24,7 +25,7 @@ def test_catalogue_reads_check_each_journal_scope_once(snapshot_workspace: Path,
     for snapshot_id in ("first", "second"):
         catalogue.create_snapshot(snap_id=snapshot_id, name=snapshot_id, directory_paths=[])
 
-    with patch.object(coordinator, "recover_pending_transactions", wraps=coordinator.recover_pending_transactions) as recover:
+    with patch.object(SnapshotRecoveryService, "recover_pending_transactions", wraps=SnapshotRecoveryService.recover_pending_transactions) as recover:
         if requested_id is None:
             snapshots = catalogue.get_all()
         else:
@@ -99,7 +100,7 @@ def test_foreign_computer_does_not_recover_a_local_destination(snapshot_workspac
     captured = stage / "data.txt"
     captured.write_text("capture", encoding="utf-8")
     owner = "a" * 64
-    monkeypatch.setattr("pylizlib.core.os.snap.storage.transactions.recovery_owner", lambda: owner)
+    monkeypatch.setattr("pylizlib.core.os.snap.storage.journal.record.recovery_owner", lambda: owner)
     journal = SnapshotTransactionJournal.begin(
         root,
         "restore_associations_manifest",
@@ -115,13 +116,13 @@ def test_foreign_computer_does_not_recover_a_local_destination(snapshot_workspac
             ],
         },
     )
-    monkeypatch.setattr("pylizlib.core.os.snap.storage.recovery.coordinator.recovery_owner", lambda: "b" * 64)
+    monkeypatch.setattr("pylizlib.core.os.snap.storage.journal.recovery.recovery_owner", lambda: "b" * 64)
     with pytest.raises(TransactionRecoveryError, match="computer that started it"):
         recover_pending_transactions(root)
     assert captured.read_text(encoding="utf-8") == "capture"
     assert journal.path.is_file()
 
-    monkeypatch.setattr("pylizlib.core.os.snap.storage.recovery.coordinator.recovery_owner", lambda: owner)
+    monkeypatch.setattr("pylizlib.core.os.snap.storage.journal.recovery.recovery_owner", lambda: owner)
     assert recover_pending_transactions(root) == ["restore_associations_manifest"]
     assert not journal.path.exists()
     assert not stage.exists()

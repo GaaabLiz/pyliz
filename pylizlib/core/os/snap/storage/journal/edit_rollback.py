@@ -7,8 +7,8 @@ from pathlib import Path
 from pylizlib.core.os.filesystem.durability import rename_and_sync
 from pylizlib.core.os.filesystem.entries import entry_exists
 from pylizlib.core.os.filesystem.tree import is_link_or_junction
-from pylizlib.core.os.snap.storage.recovery.metadata import _restore_old_metadata
-from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError
+from pylizlib.core.os.snap.storage.journal.metadata import _restore_old_metadata
+from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
 
 EDIT_ROLLBACK_PHASES = {"not_started", "parking", "restoring", "restored"}
 

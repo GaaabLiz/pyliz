@@ -8,7 +8,7 @@ import pytest
 
 from pylizlib.core.os.snap import SnapDirAssociation, Snapshot, SnapshotSerializer, SnapshotSettings
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
-from pylizlib.core.os.snap.storage.recovery import edit_rollback
+from pylizlib.core.os.snap.storage.journal import edit_rollback
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError, prepare_snapshot_metadata, recover_storage_transactions
 
 

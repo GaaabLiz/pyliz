@@ -198,7 +198,7 @@ class JournalCodec:
             TransactionRecoveryError: If version, scope, operation, state or payload shape is invalid. Existing
                 equality semantics for v1 are retained; newer formats require an integer version and its matching operation.
         """
-        from pylizlib.core.os.snap.storage.transactions import TransactionRecoveryError
+        from pylizlib.core.os.snap.storage.journal.record import TransactionRecoveryError
 
         if not isinstance(payload, dict):
             raise TransactionRecoveryError("Unsupported snapshot transaction journal version.")
@@ -235,7 +235,7 @@ def _sync_with_paths(data: dict, convert: Callable[[str], str]) -> dict:
     Returns:
         dict: Independent payload and replacement dictionaries, preserving publication evidence.
     """
-    from pylizlib.core.os.snap.storage.transactions import TransactionRecoveryError
+    from pylizlib.core.os.snap.storage.journal.record import TransactionRecoveryError
 
     entries = data.get("entries")
     roots = data.get("staging_roots", [])

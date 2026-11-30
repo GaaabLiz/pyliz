@@ -3,10 +3,11 @@
 import stat
 from pathlib import Path
 
+from pylizlib.core.os.filesystem.durability import rename_and_sync
 from pylizlib.core.os.paths.safety import assert_no_link_components
-from pylizlib.core.os.snap.operations.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
-from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError, rename_and_sync
+from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
+from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
 
 
 def removal_displacement(journal: SnapshotTransactionJournal, destination: Path, index: int) -> Path:

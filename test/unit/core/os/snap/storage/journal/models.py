@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from pylizlib.core.os.snap.storage.recovery.models import JournalCodec
+from pylizlib.core.os.snap.storage.journal.models import JournalCodec
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError
 
 

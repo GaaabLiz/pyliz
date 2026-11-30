@@ -217,7 +217,7 @@ class _AssociationModel:
         Returns:
             SnapDirAssociation: A new `SnapDirAssociation` instance with random data.
         """
-        from pylizlib.core.os.snap.factories import gen_random_association
+        from pylizlib.core.os.snap.models.factories import gen_random_association
 
         return gen_random_association(source_folder_for_choices, folder_id_length)
 
@@ -232,7 +232,7 @@ class _AssociationModel:
         Returns:
             list['SnapDirAssociation']: A list of new `SnapDirAssociation` instances.
         """
-        from pylizlib.core.os.snap.factories import gen_random_association_list
+        from pylizlib.core.os.snap.models.factories import gen_random_association_list
 
         return gen_random_association_list(count, source_folder_for_choices)
 

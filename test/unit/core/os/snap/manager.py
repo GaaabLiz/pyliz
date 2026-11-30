@@ -13,7 +13,7 @@ from pylizlib.core.os.snap.domain import (
     SnapshotSettings,
 )
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
-from pylizlib.core.os.snap.storage.recovery import swaps
+from pylizlib.core.os.snap.storage.journal import swaps
 from test.support.snapshot import (
     CATALOGUE_PATH,
     SOURCE_DATA_PATH,

@@ -9,9 +9,9 @@ from pylizlib.core.os.filesystem.entries import remove_entry as _remove_path
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.domain import validate_directory_component
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, InstalledCopyRegistry
-from pylizlib.core.os.snap.storage.recovery.metadata import _publish_new_metadata, _restore_old_metadata, _validate_metadata_paths
-from pylizlib.core.os.snap.storage.recovery.swaps import ReplacementSwap, rollback_replacements
-from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError
+from pylizlib.core.os.snap.storage.journal.metadata import _publish_new_metadata, _restore_old_metadata, _validate_metadata_paths
+from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
+from pylizlib.core.os.snap.storage.journal.swaps import ReplacementSwap, rollback_replacements
 from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
 

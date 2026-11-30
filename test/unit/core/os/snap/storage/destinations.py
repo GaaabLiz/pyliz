@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 import pytest
 
-from pylizlib.core.os.snap.operations import destinations
-from pylizlib.core.os.snap.operations.destinations import validate_destructive_destinations
+from pylizlib.core.os.snap.storage import destinations
+from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
 
 
 @pytest.fixture

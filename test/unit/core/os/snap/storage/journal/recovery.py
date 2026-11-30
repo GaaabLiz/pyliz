@@ -2,7 +2,7 @@
 
 import pytest
 
-from pylizlib.core.os.snap.storage.recovery.swaps import ReplacementSwap
+from pylizlib.core.os.snap.storage.journal.swaps import ReplacementSwap
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError, recover_pending_transactions
 
 

@@ -98,7 +98,7 @@ def test_restore_stages_every_copy_before_modifying_targets(tmp_path, monkeypatc
         associations.append(ArchivedAssociation(name, 1, name, str(target)))
     settings = SnapshotSettings(copy_strategy=FailSecondCopy())
     # This unit isolates staging; destination-policy tests cover critical paths.
-    monkeypatch.setattr("pylizlib.core.os.snap.operations.destinations.is_critical_system_path", lambda path: False)
+    monkeypatch.setattr("pylizlib.core.os.snap.storage.destinations.is_critical_system_path", lambda path: False)
     planner = RestorePlanner(catalogue, settings, lookup=None)
     tasks = planner.build(extracted, associations, None, None, platform.system())
     assert all(task.extracted_dir.parent == extracted for task in tasks)

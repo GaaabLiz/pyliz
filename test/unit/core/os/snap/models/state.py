@@ -1,7 +1,7 @@
 """Rollback restores values without invalidating live model references."""
 
 from pylizlib.core.os.snap.domain import SnapDirAssociation, Snapshot
-from pylizlib.core.os.snap.model_state import CapturedContentState, restore_snapshot_model
+from pylizlib.core.os.snap.models.state import CapturedContentState, restore_snapshot_model
 
 
 def test_restore_reuses_live_associations_and_copies_mutable_state(tmp_path):

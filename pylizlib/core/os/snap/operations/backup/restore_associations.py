@@ -10,10 +10,10 @@ from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.backup.inspection import _ArchiveMetadata
 from pylizlib.core.os.snap.operations.backup.planning import AssociationRestoreTask, RestorePlanner
 from pylizlib.core.os.snap.operations.backup.verification import validate_staged_restore_paths
-from pylizlib.core.os.snap.operations.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.storage.coordination import coordinated
-from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry
-from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
+from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
+from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry
+from pylizlib.core.os.snap.storage.journal.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
 
