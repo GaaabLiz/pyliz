@@ -17,6 +17,7 @@ from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.sync_sources import inspect_sync_sources, would_empty_copy
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated
+from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry
 from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, prepare_snapshot_metadata, recover_storage_transactions
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
@@ -50,17 +51,15 @@ class SnapshotSyncPlan:
 
 @dataclass(frozen=True)
 class SyncReplacement:
-    """One successfully staged source and the paths needed for its recovery.
+    """Plan one source copy and the paths needed to replace the stored directory.
 
     Attributes:
         snapshot_copy_path (Path): Existing stored association directory replaced by synchronization.
         staging_dir (Path): Generated sibling receiving copied contents before publication.
-        backup_dir (Path): Directory whose valid ZIP contents should be listed, independent of filename extension.
-        dir_assoc (SnapDirAssociation): Directory association whose stored contents or installed copy is operated
-            on.
+        backup_dir (Path): Generated sibling retaining the previous copy during publication.
+        dir_assoc (SnapDirAssociation): Association whose stored contents and capture metadata are updated.
         system_path (Path): Live original source read during synchronization.
-        had_original (bool): Whether planning observed a preexisting target; publication still checks concurrent
-            changes.
+        had_original (bool): Whether the stored copy existed when the replacement was planned.
     """
 
     snapshot_copy_path: Path
@@ -175,7 +174,6 @@ class SnapshotSynchronizer:
             assert_no_symlinks(path)
         logger.info("Synchronizing snapshot id=%s associations=%s", self.storage.snapshot.id, len(self.storage.snapshot.directories))
 
-        updated_manifests = {}
         previous_state = CapturedContentState.capture(self.storage.snapshot)
         original_date_last_modified = self.storage.snapshot.date_last_modified
         replacements = self._plan_replacements()
@@ -184,7 +182,7 @@ class SnapshotSynchronizer:
             self.storage.snapshot.capture_started_at = datetime.now(timezone.utc)
             self.storage.snapshot.capture_completed_at = None
             report_phase(SnapshotOperationPhase.COPYING)
-            self._stage_system_copies(replacements, updated_manifests, message_callback)
+            updated_manifests = self._stage_system_copies(replacements, message_callback)
             self._update_model_metadata(replacements, updated_manifests)
             metadata = prepare_snapshot_metadata(self.storage, journal.workspace)
             journal.update_payload(metadata=metadata)
@@ -212,7 +210,7 @@ class SnapshotSynchronizer:
             raise
 
         journal.set_state("committed")
-        journal.finalize([rb.backup_dir for rb in replacements] + [rb.staging_dir for rb in replacements], "Update from system")
+        journal.finalize([replacement.backup_dir for replacement in replacements] + [replacement.staging_dir for replacement in replacements], "Update from system")
         logger.info("Synchronized snapshot id=%s", self.storage.snapshot.id)
 
     def _plan_replacements(self) -> list[SyncReplacement]:
@@ -238,43 +236,42 @@ class SnapshotSynchronizer:
             replacements.append(SyncReplacement(snapshot_copy_path, staging_dir, backup_dir, dir_assoc, Path(dir_assoc.original_path), True))
         return replacements
 
-    def _stage_system_copies(self, replacements: list[SyncReplacement], updated_manifests: dict[str, IntegrityManifest], message_callback) -> None:
-        """Copy every source to staging and retain each newly captured manifest.
+    def _stage_system_copies(self, replacements: list[SyncReplacement], message_callback: MessageCallback | None) -> dict[str, IntegrityManifest]:
+        """Copy every source to staging and return the captured manifests.
 
         Args:
             replacements (list[SyncReplacement]): Complete ordered replacement plan, including target, staging and
                 backup paths.
-            updated_manifests (dict[str, IntegrityManifest]): Newly captured integrity mappings indexed by stable
-                association ID.
             message_callback (MessageCallback | None): Optional status observer receiving one message string; its
                 exceptions propagate according to the calling operation.
 
         Returns:
-            None: No return value.
+            dict[str, IntegrityManifest]: Manifest of each staged copy, indexed by association ID.
 
         Raises:
-            RuntimeError: The requested operation cannot complete; a wrapped failure retains its original cause where
-                documented.
+            RuntimeError: Copying a source failed, with the copy error retained as the cause.
         """
-        for rb in replacements:
-            dir_assoc = rb.dir_assoc
-            system_path = rb.system_path
-            staging_dir = rb.staging_dir
+        manifests: dict[str, IntegrityManifest] = {}
+        for replacement in replacements:
+            system_path = replacement.system_path
+            staging_dir = replacement.staging_dir
 
             logger.info(f"Copying '{system_path}' to staging '{staging_dir}'")
 
             try:
-                updated_manifests[dir_assoc.folder_id] = {}
+                manifest: IntegrityManifest = {}
+                manifests[replacement.dir_assoc.folder_id] = manifest
                 self.storage.settings.copy_strategy.copy_directory(
                     system_path,
                     staging_dir,
                     message_callback=message_callback,
-                    manifest=updated_manifests[dir_assoc.folder_id],
+                    manifest=manifest,
                 )
-            except Exception as e:
+            except Exception as error:
                 if staging_dir.exists():
                     shutil.rmtree(staging_dir)
-                raise RuntimeError(f"Failed to copy system path '{system_path}' to staging '{staging_dir}': {e}") from e
+                raise RuntimeError(f"Failed to copy system path '{system_path}' to staging '{staging_dir}': {error}") from error
+        return manifests
 
     def _update_model_metadata(self, replacements: list[SyncReplacement], updated_manifests: dict[str, IntegrityManifest]) -> None:
         """Update in-memory manifests and sizes before staging the new JSON.
@@ -288,8 +285,8 @@ class SnapshotSynchronizer:
         Returns:
             None: No return value.
         """
-        for rb in replacements:
-            dir_assoc = rb.dir_assoc
+        for replacement in replacements:
+            dir_assoc = replacement.dir_assoc
             dir_assoc.record_captured_content(updated_manifests[dir_assoc.folder_id])
 
         self.storage.snapshot.date_last_modified = datetime.now()
@@ -356,20 +353,21 @@ class SnapshotSynchronizer:
             SnapshotTransactionJournal: Prepared journal containing every sync replacement and staging root before
                 acquisition begins.
         """
+        entries: list[ReplacementEntry] = [
+            {
+                "folder_id": replacement.dir_assoc.folder_id,
+                "stage": replacement.staging_dir.as_posix(),
+                "destination": replacement.snapshot_copy_path.as_posix(),
+                "backup": replacement.backup_dir.as_posix(),
+                "had_original": replacement.had_original,
+            }
+            for replacement in replacements
+        ]
         return SnapshotTransactionJournal.begin(
             self.storage.path_snapshot,
             "sync",
             {
-                "entries": [
-                    {
-                        "folder_id": rb.dir_assoc.folder_id,
-                        "stage": rb.staging_dir.as_posix(),
-                        "destination": rb.snapshot_copy_path.as_posix(),
-                        "backup": rb.backup_dir.as_posix(),
-                        "had_original": rb.had_original,
-                    }
-                    for rb in replacements
-                ],
-                "staging_roots": [rb.staging_dir.as_posix() for rb in replacements],
+                "entries": entries,
+                "staging_roots": [entry["stage"] for entry in entries],
             },
         )
