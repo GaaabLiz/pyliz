@@ -1,0 +1,58 @@
+"""Inspect sync source identities and the impact on stored associations."""
+
+import stat
+from pathlib import Path
+
+from pylizlib.core.os.filesystem.tree import iter_files_strict
+from pylizlib.core.os.paths.safety import assert_no_link_components
+from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups
+from pylizlib.core.os.snap.storage.context import SnapshotStorage
+
+SyncSourceIdentity = tuple[str, Path, int, int]
+
+
+def inspect_sync_sources(storage: SnapshotStorage) -> tuple[tuple[SyncSourceIdentity, ...], tuple[Path, ...]]:
+    """Inspect the live roots and their effect on the stored copies.
+
+    Args:
+        storage (SnapshotStorage): Model and paths for the snapshot whose sources are being checked.
+
+    Returns:
+        tuple[tuple[SyncSourceIdentity, ...], tuple[Path, ...]]: Source IDs, paths, devices and inodes, followed by
+            the paths that would empty a stored copy. Both tuples follow association order.
+
+    Raises:
+        FileNotFoundError: A source is missing or is not a directory.
+    """
+    validate_associations_outside_backups(storage.snapshot, storage.settings.backup_path)
+    sources: list[SyncSourceIdentity] = []
+    emptying_paths: list[Path] = []
+    for association in storage.snapshot.directories:
+        path = Path(association.original_path)
+        assert_no_link_components(path)
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            info = None
+        if info is None or not stat.S_ISDIR(info.st_mode):
+            raise FileNotFoundError(f"Original path '{path}' does not exist or is not a directory. Update aborted.")
+        sources.append((association.folder_id, path, info.st_dev, info.st_ino))
+        stored = storage.child_path(association.directory_name)
+        if would_empty_copy(path, stored):
+            emptying_paths.append(path)
+    return tuple(sources), tuple(emptying_paths)
+
+
+def would_empty_copy(source: Path, stored: Path) -> bool:
+    """Check whether a replacement clears the stored tree or removes all its files.
+
+    Args:
+        source (Path): Live source or staged replacement.
+        stored (Path): Currently stored association directory.
+
+    Returns:
+        bool: True if the replacement would clear the tree or leave it without any of its files.
+    """
+    if next(source.iterdir(), None) is None:
+        return next(stored.iterdir(), None) is not None
+    return next(iter_files_strict(source), None) is None and next(iter_files_strict(stored), None) is not None
