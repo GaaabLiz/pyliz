@@ -4,7 +4,6 @@ from pathlib import Path
 
 from pylizlib.core.os.snap.domain import Snapshot
 from pylizlib.core.os.snap.storage.metadata import MetadataFile, SnapshotJsonCodec
-from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
 
 class SnapshotSerializer:
@@ -15,18 +14,6 @@ class SnapshotSerializer:
     original order. A successful atomic replace does not certify remote-server
     stable-media persistence.
     """
-
-    @staticmethod
-    def _is_link_or_junction(path: Path) -> bool:
-        """Retain the legacy entry point for the shared symlink/junction check.
-
-        Args:
-            path (Path): Native filesystem entry operated on by this method.
-
-        Returns:
-            bool: Whether the entry is a symbolic link or Windows junction, including a dangling link.
-        """
-        return is_link_or_junction(path)
 
     @staticmethod
     def _open_file(path: Path, flags: int, mode: int = 0o666) -> int:

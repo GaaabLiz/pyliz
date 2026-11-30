@@ -94,18 +94,6 @@ def _remove_tree(path: Path) -> None:
         shutil.rmtree(path)
 
 
-def _is_link_or_junction(path: Path) -> bool:
-    """Compatibility helper for the common storage entry check.
-
-    Args:
-        path (Path): Native filesystem entry operated on by this method.
-
-    Returns:
-        bool: Whether the entry is a symbolic link or Windows junction, including a dangling link.
-    """
-    return is_link_or_junction(path)
-
-
 class SourceSnapshotProvider(ABC):
     """Adapter for a filesystem, server, or application snapshot facility."""
 
@@ -189,7 +177,7 @@ class SequentialFileCopyStrategy(DirectoryCopyStrategy):
                 for entry in entries:
                     source_item = Path(entry.path)
                     mode = entry.stat(follow_symlinks=False).st_mode
-                    if stat.S_ISLNK(mode) or _is_link_or_junction(source_item):
+                    if stat.S_ISLNK(mode) or is_link_or_junction(source_item):
                         raise ValueError(f"Directory copy does not accept symbolic links: '{source_item}'.")
                     destination_item = destination / entry.name
 

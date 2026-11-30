@@ -11,9 +11,6 @@ from pylizlib.core.os.snap.operations.backup.names import parse_backup_filename
 from pylizlib.core.os.snap.operations.backup.planning import SnapshotLookup
 from pylizlib.core.os.snap.operations.backup.restore import BackupRestorer
 from pylizlib.core.os.snap.storage.archives import extract_zip
-from pylizlib.core.os.snap.storage.archives.manifest import (
-    ArchivedAssociation,
-)
 from pylizlib.core.os.snap.storage.coordination import coordinated
 
 
@@ -190,18 +187,3 @@ class CatalogueBackupService:
                 precedence and legacy fallback.
         """
         return BackupArchiveInspector(self.settings, self.parse_info).read(backup_zip_path)
-
-    def _parse_legacy_associations_manifest(self, data: object) -> tuple[str, str | None, list[ArchivedAssociation]]:
-        """Read a legacy v1/v2 manifest using the compatibility codec.
-
-        Args:
-            data (object): Decoded JSON value or metadata mapping; fields are validated without implicit schema
-                coercion.
-
-        Returns:
-            tuple[str, str | None, list[ArchivedAssociation]]: Snapshot ID, optional origin OS and ordered legacy
-                associations, in that order.
-        """
-        from pylizlib.core.os.snap.storage.archives.manifest import parse_legacy_associations_manifest
-
-        return parse_legacy_associations_manifest(data)

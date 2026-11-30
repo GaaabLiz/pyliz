@@ -70,14 +70,6 @@ class SnapshotManager:
         self.path_snapshot = storage.path_snapshot
         self.path_snapshot_json = storage.path_snapshot_json
 
-    def _snapshot_root_path(self) -> Path:
-        """Validate that the catalogue entry still names this snapshot root.
-
-        Returns:
-            Path: Revalidated root matching the snapshot ID captured when the manager was created.
-        """
-        return self._storage().root_path()
-
     def create(self, progress_callback=None, message_callback=None, *, replace_existing: bool = False):
         """Creates the snapshot by preparing its contents and metadata in staging.
 
@@ -331,20 +323,6 @@ class SnapshotManager:
         """
         with catalogue_access(self.path_catalogue):
             return SnapshotArchiveService(self._storage()).create_backup(backup_path, prefix, backup_type, is_export, message_callback)
-
-    def _create_backup_for_existing_associations(self, backup_path: Path, prefix: str, message_callback=None) -> Path | None:
-        """Create an AD backup for existing install destinations, or skip when none exist.
-
-        Args:
-            backup_path (Path): Directory receiving the completed archive.
-            prefix (str): Prefix for the backup filename.
-            message_callback (MessageCallback | None): Optional status observer.
-
-        Returns:
-            Path | None: Published archive, or None when no destination exists to protect.
-        """
-        with catalogue_access(self.path_catalogue):
-            return SnapshotArchiveService(self._storage()).create_backup_for_existing_associations(backup_path, prefix, message_callback)
 
     def _storage(self) -> SnapshotStorage:
         """Build operation dependencies from the facade's current public state.

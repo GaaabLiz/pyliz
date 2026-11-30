@@ -4,7 +4,7 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal, NotRequired, TypedDict
+from typing import NotRequired, TypedDict
 
 from pylizlib.core.os.snap.domain import validate_directory_component
 
@@ -16,7 +16,6 @@ CATALOGUE_ROOT_OPERATIONS = {"snapshot_tree", "restore_associations_manifest"}
 LOCAL_DESTINATION_OPERATIONS = {"install", "remove_associations", "restore_associations", "restore_associations_manifest"}
 PORTABLE_JOURNAL_OPERATIONS = CATALOGUE_ROOT_OPERATIONS | LOCAL_DESTINATION_OPERATIONS | {"edit", "sync"}
 VALID_STATES = {"prepared", "rollback_decided", "commit_decided", "committed"}
-JournalState = Literal["prepared", "rollback_decided", "commit_decided", "committed"]
 
 
 class MetadataPaths(TypedDict):
@@ -70,40 +69,6 @@ class ReplacementEntry(TypedDict):
     merge_child: NotRequired[bool]
     original_name: NotRequired[str]
     publication: NotRequired[ReplacementPublication]
-
-
-class EditEntry(TypedDict):
-    """Persist relative names for a staged rename, removal or addition.
-
-    Attributes:
-        source (NotRequired[str]): Original basename, omitted for additions.
-        target (str | None): Final basename, or None for a removal.
-        staged (str): Unique workspace-relative staging basename.
-    """
-
-    source: NotRequired[str]
-    target: str | None
-    staged: str
-
-
-class JournalEnvelope(TypedDict):
-    """Describe persisted journal envelopes without discarding unknown fields.
-
-    Attributes:
-        version (int): Journal format, with relative scopes and local-destination ownership from version 4.
-        scope_root (str): Legacy absolute scope, or v4 catalogue-relative snapshot name or ".".
-        owner (NotRequired[str]): Host identity for v4 operations that modify local directories.
-        operation (str): Operation discriminator used by the recovery coordinator.
-        state (JournalState): Durable decision; allowed names do not impose an FSM.
-        payload (dict): Operation-specific fields, validated by its handler.
-    """
-
-    version: int
-    scope_root: str
-    owner: NotRequired[str]
-    operation: str
-    state: JournalState
-    payload: dict
 
 
 class JournalCodec:

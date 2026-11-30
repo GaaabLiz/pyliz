@@ -616,7 +616,7 @@ class SnapshotCatalogue:
             Path | None: Published backup path, if created.
         """
         with self._access():
-            storage = SnapshotStorage.for_snapshot(snap, self.path_catalogue, self.settings)
+            storage = self._storage(snap)
             backup_path = self.settings.backup_path if self.settings.bck_before_modify_enabled else None
             return SnapshotEditor(storage).apply_catalogue_edit(edits, message_callback, backup_path=backup_path)
 
@@ -658,7 +658,7 @@ class SnapshotCatalogue:
             SnapshotIncompleteError: If any associated source folder is missing. Inspect ``missing_folders``.
         """
         with self._access():
-            storage = self._storage_for_export(snap_id)
+            storage = self._storage(self._require_snapshot(snap_id))
             SnapshotArchiveService(storage).create_backup(destination_path, "export", BackupType.ASSOCIATED_DIRECTORIES, is_export=True, message_callback=message_callback)
 
     def export_captured_assoc_dirs(self, snap_id: str, destination_path: Path, message_callback: MessageCallback | None = None) -> None:
@@ -677,7 +677,7 @@ class SnapshotCatalogue:
             SnapshotBusyError: Another operation owns the catalogue.
         """
         with self._access():
-            storage = self._storage_for_export(snap_id)
+            storage = self._storage(self._require_snapshot(snap_id))
             SnapshotArchiveService(storage).export_captured_associations(destination_path, message_callback)
 
     def export_snapshot(self, snap_id: str, destination_path: Path, message_callback=None):
@@ -696,7 +696,7 @@ class SnapshotCatalogue:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
         with self._access():
-            storage = self._storage_for_export(snap_id)
+            storage = self._storage(self._require_snapshot(snap_id))
             SnapshotArchiveService(storage).create_backup(destination_path, "export_snap", BackupType.SNAPSHOT_DIRECTORY, is_export=True, message_callback=message_callback)
 
     def export_catalogue(self, destination_path: Path, file_name: str = "catalogue_export.zip"):
@@ -830,7 +830,7 @@ class SnapshotCatalogue:
         """
         with self._access(write=False):
             snapshot = self._require_snapshot(snap_id)
-            storage = SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
+            storage = self._storage(snapshot)
             return [path for _, path in SnapshotRemovalService(storage).existing_associations()]
 
     def remove_associated_paths(
@@ -863,7 +863,7 @@ class SnapshotCatalogue:
             if expected_catalogue_path is not None and self.path_catalogue != expected_catalogue_path:
                 raise ValueError("The catalogue changed. Review the folder list and try again.")
             snapshot = self._require_snapshot(snap_id)
-            storage = SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
+            storage = self._storage(snapshot)
             return SnapshotRemovalService(storage).remove_confirmed_associations(expected_paths, verify_backup=verify_backup, message_callback=message_callback)
 
     def remove_installed_copies(self, snap_id: str, message_callback=None):
@@ -915,7 +915,7 @@ class SnapshotCatalogue:
                     raise ValueError(f"No snapshot found with ID {snap_id}.")
                 logger.warning(f"Snapshot with ID '{snap_id}' not found. Cannot remove installed copies.")
                 return SnapshotOperationResult(None)
-            storage = SnapshotStorage.for_snapshot(snap, self.path_catalogue, self.settings)
+            storage = self._storage(snap)
             backup = SnapshotRemovalService(storage).installed_copies.remove_installed_copies(message_callback=message_callback, expected_paths=expected_paths)
             return SnapshotOperationResult(backup)
 
@@ -939,7 +939,7 @@ class SnapshotCatalogue:
             snap = self.get_by_id(snap_id)
             if snap is None:
                 raise ValueError(f"No snapshot found with ID {snap_id}.")
-            storage = SnapshotStorage.for_snapshot(snap, self.path_catalogue, self.settings)
+            storage = self._storage(snap)
             return SnapshotRemovalService(storage).installed_copies.get_removable_paths()
 
     def install(self, snap: Snapshot, clear_destination: bool = True, progress_callback=None, message_callback=None):
@@ -1140,7 +1140,7 @@ class SnapshotCatalogue:
         Returns:
             SnapshotLifecycle: Lifecycle service using the catalogue's current settings and validated paths.
         """
-        storage = SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
+        storage = self._storage(snapshot)
         return SnapshotLifecycle(storage)
 
     def _synchronizer(self, snap_id: str) -> SnapshotSynchronizer:
@@ -1153,18 +1153,17 @@ class SnapshotCatalogue:
             SnapshotSynchronizer: Synchronizer bound to the stored model and current settings.
         """
         snapshot = self._require_snapshot(snap_id)
-        return SnapshotSynchronizer(SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings))
+        return SnapshotSynchronizer(self._storage(snapshot))
 
-    def _storage_for_export(self, snap_id: str) -> SnapshotStorage:
-        """Load the stored snapshot and bind its paths for export.
+    def _storage(self, snapshot: Snapshot) -> SnapshotStorage:
+        """Bind validated storage for a snapshot under the current catalogue.
 
         Args:
-            snap_id (str): ID of the stored snapshot to export.
+            snapshot (Snapshot): Model selected for the operation.
 
         Returns:
-            SnapshotStorage: Stored model and validated layout using the current catalogue settings.
+            SnapshotStorage: Storage bound to the current path and settings.
         """
-        snapshot = self._require_snapshot(snap_id)
         return SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
 
     def _require_snapshot(self, snap_id: str) -> Snapshot:
