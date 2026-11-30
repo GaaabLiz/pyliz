@@ -9,7 +9,8 @@ from pathlib import Path, PureWindowsPath
 
 from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.os.snap.domain import SnapshotSettings
-from pylizlib.core.os.snap.operations.archives import SnapshotIncompleteError, SnapshotLookup, _ArchiveMetadata
+from pylizlib.core.os.snap.operations.archives import SnapshotIncompleteError, SnapshotLookup
+from pylizlib.core.os.snap.operations.backup.inspection import _ArchiveMetadata
 from pylizlib.core.os.snap.operations.backup_manifest import ArchivedAssociation
 from pylizlib.core.os.snap.operations.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
@@ -69,42 +70,58 @@ class RestorePlanner:
         """Resolve the associations and OS that govern an associated-directory restore.
 
         Args:
-            metadata (_ArchiveMetadata): Validated archive interpretation or staged JSON names used by this operation.
+            metadata (_ArchiveMetadata): Identity and association metadata read from the archive.
 
         Returns:
             tuple[list[ArchivedAssociation], str | None]: Ordered associations and originating OS; missing legacy
                 information may require catalogue lookup and recovery.
 
         Raises:
-            ValueError: A value, path, resource limit or metadata field violates the validation rules described above.
+            ValueError: The archive lacks a snapshot ID or needs catalogue metadata that is unavailable.
         """
         info = metadata.info
         if not info.snapshot_id:
             raise ValueError("Could not determine snapshot ID from associated-directories archive metadata.")
 
-        if metadata.associations is not None:
-            origin_os = metadata.os_created
-            associations = list(metadata.associations)
-            if origin_os is None:
-                snapshot = self.lookup.get_by_id(info.snapshot_id)
-                if not snapshot:
-                    raise ValueError("The archive does not record its originating OS and the snapshot metadata is unavailable.")
-                origin_os = snapshot.os_created
-        else:
+        if metadata.associations is None:
+            return self._legacy_associations(info.snapshot_id)
+
+        origin_os = metadata.os_created
+        associations = list(metadata.associations)
+        if origin_os is None:
             snapshot = self.lookup.get_by_id(info.snapshot_id)
             if not snapshot:
-                raise ValueError(f"Snapshot with ID '{info.snapshot_id}' not found. Legacy associated-directories archives require an existing snapshot metadata entry.")
-            snapshot_root = get_snapshot_path(snapshot.folder_name, self.path_catalogue)
-            storage = SnapshotStorage(
-                snapshot,
-                self.settings,
-                self.path_catalogue,
-                snapshot_root,
-                get_snapshot_json_path(snapshot.folder_name, self.path_catalogue, self.settings.json_filename),
-            )
-            recover_storage_transactions(storage)
+                raise ValueError("The archive does not record its originating OS and the snapshot metadata is unavailable.")
             origin_os = snapshot.os_created
-            associations = [ArchivedAssociation(association.folder_id, association.index, association.directory_name, association.original_path) for association in snapshot.directories]
+        return associations, origin_os
+
+    def _legacy_associations(self, snapshot_id: str) -> tuple[list[ArchivedAssociation], str | None]:
+        """Read associations for a backup that predates embedded association metadata.
+
+        Args:
+            snapshot_id (str): Snapshot ID obtained from the legacy backup information.
+
+        Returns:
+            tuple[list[ArchivedAssociation], str | None]: Ordered associations and origin OS from catalogue metadata
+                after pending transactions are recovered.
+
+        Raises:
+            ValueError: The catalogue snapshot needed for the legacy archive is unavailable.
+        """
+        snapshot = self.lookup.get_by_id(snapshot_id)
+        if not snapshot:
+            raise ValueError(f"Snapshot with ID '{snapshot_id}' not found. Legacy associated-directories archives require an existing snapshot metadata entry.")
+        snapshot_root = get_snapshot_path(snapshot.folder_name, self.path_catalogue)
+        storage = SnapshotStorage(
+            snapshot,
+            self.settings,
+            self.path_catalogue,
+            snapshot_root,
+            get_snapshot_json_path(snapshot.folder_name, self.path_catalogue, self.settings.json_filename),
+        )
+        recover_storage_transactions(storage)
+        origin_os = snapshot.os_created
+        associations = [ArchivedAssociation(association.folder_id, association.index, association.directory_name, association.original_path) for association in snapshot.directories]
 
         return associations, origin_os
 

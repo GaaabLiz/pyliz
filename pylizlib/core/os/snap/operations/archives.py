@@ -8,6 +8,7 @@ from typing import Protocol
 
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, Snapshot, SnapshotBackupCleanupPlan, SnapshotBackupInfo, SnapshotSettings
 from pylizlib.core.os.snap.operations.backup.cleanup import apply_backup_cleanup_plan, build_backup_cleanup_plan, delete_backup_archive
+from pylizlib.core.os.snap.operations.backup.inspection import BackupArchiveInspector, _ArchiveMetadata
 from pylizlib.core.os.snap.operations.backup.inventory import count_backup_archives, list_backup_info
 from pylizlib.core.os.snap.operations.backup_manifest import (
     LEGACY_ASSOCIATED_DIRECTORIES_MANIFEST,
@@ -19,27 +20,6 @@ from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 
 ASSOCIATED_DIRECTORIES_MANIFEST = LEGACY_ASSOCIATED_DIRECTORIES_MANIFEST
-
-
-@dataclass(frozen=True)
-class _ArchiveMetadata:
-    """Interpretation of one backup ZIP, from its manifest or legacy markers.
-
-    Attributes:
-        info (SnapshotBackupInfo): Normalized backup info, using embedded identity/type before legacy filename
-            hints.
-        associations (tuple[ArchivedAssociation, ...] | None): Embedded ordered associations, or None when restore
-            must consult legacy catalogue metadata.
-        os_created (str | None): Embedded origin OS or None when legacy metadata must supply it.
-        manifest_name (str | None): Recognized metadata member to exclude from restored content, or None for
-            manifest-less legacy backups.
-
-    """
-
-    info: SnapshotBackupInfo
-    associations: tuple[ArchivedAssociation, ...] | None = None
-    os_created: str | None = None
-    manifest_name: str | None = None
 
 
 class SnapshotIncompleteError(ValueError):
@@ -383,8 +363,6 @@ class CatalogueBackupService:
             _ArchiveMetadata: Recognized archive identity and association/origin metadata, using modern-first
                 precedence and legacy fallback.
         """
-        from pylizlib.core.os.snap.operations.backup.inspection import BackupArchiveInspector
-
         return BackupArchiveInspector(self.settings, self.parse_info).read(backup_zip_path)
 
     def _parse_legacy_associations_manifest(self, data: object) -> tuple[str, str | None, list[ArchivedAssociation]]:

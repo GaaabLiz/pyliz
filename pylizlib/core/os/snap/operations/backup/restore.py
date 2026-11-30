@@ -10,9 +10,9 @@ from pathlib import Path
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.domain import BackupType, SnapshotBackupInfo, SnapshotSettings
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
-from pylizlib.core.os.snap.operations.archives import SnapshotLookup, _ArchiveMetadata
+from pylizlib.core.os.snap.operations.archives import SnapshotLookup
 from pylizlib.core.os.snap.operations.backup.associations import association_identities
-from pylizlib.core.os.snap.operations.backup.inspection import BackupArchiveInspector
+from pylizlib.core.os.snap.operations.backup.inspection import BackupArchiveInspector, _ArchiveMetadata
 from pylizlib.core.os.snap.operations.backup.planning import AssociationRestoreTask, RestorePlanner
 from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
 from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups, validate_backup_separation, validate_destructive_destinations
