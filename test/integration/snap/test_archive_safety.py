@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 
 from pylizlib.core.os.snap import BackupType, SequentialFileCopyStrategy, SnapDirAssociation, Snapshot, SnapshotCatalogue, SnapshotIntegrityError, SnapshotManager, SnapshotSerializer, SnapshotSettings
-from pylizlib.core.os.snap.operations import archives
+from pylizlib.core.os.snap.operations.backup import service as backups
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, InstalledCopyRegistry
 
 
@@ -455,7 +455,7 @@ def test_ad_restore_allocates_space_for_each_mapped_destination(snapshot_workspa
         return usage._replace(free=available.get(Path(path), usage.free))
 
     monkeypatch.setattr(shutil, "disk_usage", available_space)
-    with patch.object(archives, "extract_zip", wraps=archives.extract_zip) as extract:
+    with patch.object(backups, "extract_zip", wraps=backups.extract_zip) as extract:
         catalogue.restore_backup_with_mapping(archive, mapping)
 
     extract.assert_called_once()

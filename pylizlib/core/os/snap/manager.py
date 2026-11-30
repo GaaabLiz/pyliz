@@ -12,7 +12,7 @@ from pylizlib.core.os.snap.domain import (
     SnapshotSettings,
 )
 from pylizlib.core.os.snap.operations import legacy_associations
-from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
+from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.edits import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
 from pylizlib.core.os.snap.operations.installed_removal import InstalledCopyRemover

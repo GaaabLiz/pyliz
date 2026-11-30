@@ -11,6 +11,7 @@ from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.archives.zip.publication import write_verified_zip_exclusive as _write_verified_zip_exclusive
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, Snapshot
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
+from pylizlib.core.os.snap.operations.backup.names import build_backup_filename
 from pylizlib.core.os.snap.operations.backup.sources import (
     association_source,
     iter_associated_archive_members,
@@ -20,15 +21,14 @@ from pylizlib.core.os.snap.operations.backup.sources import (
 )
 from pylizlib.core.os.snap.operations.backup.verification import validate_snapshot_backup
 from pylizlib.core.os.snap.operations.backup.verification import verify_displaced_sources as verify_displaced_sources
-from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME, build_backup_manifest
-from pylizlib.core.os.snap.operations.backup_names import build_backup_filename
 from pylizlib.core.os.snap.storage.archives import validate_zip_archive
+from pylizlib.core.os.snap.storage.archives.manifest import BACKUP_MANIFEST_NAME, build_backup_manifest
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
 
 
-class BackupCreator:
+class SnapshotArchiveService:
     """Build and verify ZIP backups of one stored snapshot or its live copies.
 
     Attributes:
@@ -38,18 +38,18 @@ class BackupCreator:
             filename/manifest timestamp.
     """
 
-    def __init__(self, storage: SnapshotStorage, *, now: Callable[[], datetime] = datetime.now):
+    def __init__(self, storage: SnapshotStorage, *, now: Callable[[], datetime] | None = None):
         """Bind the snapshot state and clock without reading or copying content.
 
         Args:
             storage (SnapshotStorage): Live model, layout, copy strategy and serializer.
-            now (Callable[[], datetime]): Clock called once for each backup timestamp.
+            now (Callable[[], datetime] | None): Clock for backup timestamps, defaulting to the local clock.
 
         Returns:
             None: The creator retains both dependencies by reference.
         """
         self.storage = storage
-        self.now = now
+        self.now = datetime.now if now is None else now
 
     @coordinated("storage.path_catalogue")
     def create_backup(self, backup_path: Path, prefix: str, backup_type: "BackupType", is_export: bool = False, message_callback=None) -> Path:

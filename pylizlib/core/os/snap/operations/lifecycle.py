@@ -10,7 +10,7 @@ from pylizlib.core.os.snap.callbacks import MessageCallback, report_directory_pr
 from pylizlib.core.os.snap.domain import BackupType, validate_directory_component
 from pylizlib.core.os.snap.models.state import CapturedContentState
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, report_progress, with_operation_feedback
-from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
+from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated, observer_callback
 from pylizlib.core.os.snap.storage.destinations import validate_associations_outside_backups

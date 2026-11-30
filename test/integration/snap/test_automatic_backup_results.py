@@ -6,7 +6,7 @@ from zipfile import ZipFile
 import pytest
 
 from pylizlib.core.os.snap import BackupType, SnapshotCatalogue, SnapshotManager, SnapshotSettings, SourceChangedError
-from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
+from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
 
 
 def test_install_reports_skipped_and_partial_backups(snapshot_workspace: Path) -> None:

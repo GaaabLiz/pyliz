@@ -4,8 +4,7 @@ import os
 
 import pytest
 
-from pylizlib.core.os.snap.operations.backup.associations import LEGACY_ASSOCIATIONS, MODERN_ASSOCIATIONS, parse_associations
-from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME
+from pylizlib.core.os.snap.storage.archives.manifest import BACKUP_MANIFEST_NAME, LEGACY_ASSOCIATIONS, MODERN_ASSOCIATIONS, parse_associations
 
 
 @pytest.mark.parametrize("policy", [MODERN_ASSOCIATIONS, LEGACY_ASSOCIATIONS], ids=["modern", "legacy"])

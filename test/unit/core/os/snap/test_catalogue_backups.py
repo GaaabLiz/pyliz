@@ -15,8 +15,8 @@ from pylizlib.core.os.snap.domain import (
 )
 from pylizlib.core.os.snap.manager import SnapshotManager
 from pylizlib.core.os.snap.operations.archives import SnapshotIncompleteError
-from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
+from pylizlib.core.os.snap.storage.archives.manifest import BACKUP_MANIFEST_NAME
 from pylizlib.core.os.snap.storage.journal import swaps
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_pending_transactions, rename_and_sync
 from test.support.snapshot import (
@@ -103,7 +103,7 @@ class TestSnapshotCatalogueBackupAndRestore(unittest.TestCase):
         configured_temp = TEST_LOCAL_ROOT / "restore_staging"
         self.settings.archive_temp_directory = configured_temp
 
-        with patch("pylizlib.core.os.snap.operations.archives.extract_zip", wraps=extract_zip) as extract:
+        with patch("pylizlib.core.os.snap.operations.backup.service.extract_zip", wraps=extract_zip) as extract:
             self.cat.restore_backup(archive)
 
         extraction_root = extract.call_args.args[1]
@@ -121,7 +121,7 @@ class TestSnapshotCatalogueBackupAndRestore(unittest.TestCase):
         archive = manager.create_backup(BACKUP_PATH, "target_volume", BackupType.ASSOCIATED_DIRECTORIES)
         destination = Path(snap.directories[0].original_path)
 
-        with patch("pylizlib.core.os.snap.operations.archives.extract_zip", wraps=extract_zip) as extract:
+        with patch("pylizlib.core.os.snap.operations.backup.service.extract_zip", wraps=extract_zip) as extract:
             self.cat.restore_backup(archive)
 
         extraction_root = extract.call_args.args[1]

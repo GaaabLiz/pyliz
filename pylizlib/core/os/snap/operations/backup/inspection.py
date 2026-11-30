@@ -8,9 +8,8 @@ from pathlib import Path
 
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.domain import BackupType, SnapshotBackupInfo, SnapshotSettings, validate_directory_component
-from pylizlib.core.os.snap.operations.backup.manifest import parse_legacy_associations_manifest
-from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME, ArchivedAssociation, parse_backup_manifest
-from pylizlib.core.os.snap.operations.backup_manifest import LEGACY_ASSOCIATED_DIRECTORIES_MANIFEST as ASSOCIATED_DIRECTORIES_MANIFEST
+from pylizlib.core.os.snap.storage.archives.manifest import BACKUP_MANIFEST_NAME, ArchivedAssociation, parse_backup_manifest, parse_legacy_associations_manifest
+from pylizlib.core.os.snap.storage.archives.manifest import LEGACY_ASSOCIATED_DIRECTORIES_MANIFEST as ASSOCIATED_DIRECTORIES_MANIFEST
 
 
 @dataclass(frozen=True)

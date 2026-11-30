@@ -14,8 +14,8 @@ from pylizlib.core.os.snap.domain import (
     Snapshot,
     SnapshotSettings,
 )
-from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
+from pylizlib.core.os.snap.storage.archives.manifest import BACKUP_MANIFEST_NAME
 from test.support.snapshot import (
     BACKUP_PATH,
     CATALOGUE_PATH,

@@ -6,16 +6,37 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
+from typing import Protocol
 
 from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.os.snap.domain import SnapshotSettings
-from pylizlib.core.os.snap.operations.archives import SnapshotIncompleteError, SnapshotLookup
+from pylizlib.core.os.snap.operations.archives import SnapshotIncompleteError
 from pylizlib.core.os.snap.operations.backup.inspection import _ArchiveMetadata
-from pylizlib.core.os.snap.operations.backup_manifest import ArchivedAssociation
+from pylizlib.core.os.snap.storage.archives.manifest import ArchivedAssociation
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.storage.paths import get_snapshot_json_path, get_snapshot_path
 from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
+
+
+class SnapshotLookup(Protocol):
+    """Metadata lookup required by AD restore, including the implementation's recovery policy."""
+
+    def get_by_id(self, snap_id: str) -> Snapshot | None:
+        """Return a snapshot using the catalogue's existing lookup semantics.
+
+        Args:
+            snap_id (str): Snapshot ID identifying the catalogue entry, rather than its display name.
+
+        Returns:
+            Snapshot | None: Matching published snapshot, or None for missing, unreadable, invalid or mismatched
+                metadata; recovery can raise before tolerant lookup.
+
+        Notes:
+            The supplied catalogue implementation may recover pending transactions before lookup; recovery failures
+            propagate before tolerant per-entry loading.
+        """
+        ...
 
 
 @dataclass(frozen=True)

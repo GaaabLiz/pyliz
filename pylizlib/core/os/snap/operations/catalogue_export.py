@@ -8,8 +8,8 @@ from pathlib import Path
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.domain import Snapshot, SnapshotSettings
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, with_operation_feedback
-from pylizlib.core.os.snap.operations.backup.contents import validate_archived_associations
 from pylizlib.core.os.snap.storage.archives import validate_zip_archive, write_verified_zip
+from pylizlib.core.os.snap.storage.archives.contents import validate_archived_associations
 from pylizlib.core.os.snap.storage.metadata import SnapshotJsonCodec
 from pylizlib.core.os.snap.storage.paths import get_snapshot_path, is_operational_storage_name
 from pylizlib.core.os.snap.storage.tree import iter_tree_entries_strict

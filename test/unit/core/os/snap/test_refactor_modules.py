@@ -403,7 +403,7 @@ def test_backup_naming_and_parsing_keep_existing_grammar(export, kind, suffix):
     from pathlib import Path
 
     from pylizlib.core.os.snap.domain import BackupType
-    from pylizlib.core.os.snap.operations.backup_names import build_backup_filename, parse_backup_filename
+    from pylizlib.core.os.snap.operations.backup.names import build_backup_filename, parse_backup_filename
 
     name = build_backup_filename("identity", "some_prefix", BackupType(kind), "20261111_123456", export)
     assert name == f"{'' if export else 'backup_'}some_prefix_identity_{suffix}_20261111_123456.zip"
@@ -420,7 +420,7 @@ def test_backup_parser_retains_permissive_invalid_timestamp():
     from pathlib import Path
 
     from pylizlib.core.os.snap.domain import BackupType
-    from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
+    from pylizlib.core.os.snap.operations.backup.names import parse_backup_filename
 
     info = parse_backup_filename(Path("backup_prefix_id_sd_20269999_999999.zip"))
     assert info.created_at is None
