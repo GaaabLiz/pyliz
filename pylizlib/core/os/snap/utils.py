@@ -17,7 +17,6 @@ from pylizlib.core.os.snap.domain import (
     Snapshot,
     SnapshotSortKey,
 )
-from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
 
 class SnapshotUtils:
@@ -26,18 +25,6 @@ class SnapshotUtils:
     Use storage modules, diff, sorting and factories for internal implementation.
     Existing callers can retain these static entry points and signatures.
     """
-
-    @staticmethod
-    def _is_link_or_junction(path: Path) -> bool:
-        """Retain the legacy entry point for the shared symlink/junction check.
-
-        Args:
-            path (Path): Native filesystem entry operated on by this method.
-
-        Returns:
-            bool: Whether the entry is a symbolic link or Windows junction, including a dangling link.
-        """
-        return is_link_or_junction(path)
 
     @staticmethod
     def iter_files_strict(root: Path) -> Iterator[Path]:

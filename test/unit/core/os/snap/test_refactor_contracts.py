@@ -485,7 +485,7 @@ def test_storage_context_rejects_mutated_snapshot_identity_and_json_filename(tmp
     _, snapshot, manager = stored_snapshot(tmp_path)
     snapshot.id = "different"
     with pytest.raises(ValueError, match="ID changed"):
-        manager._snapshot_root_path()
+        manager._storage().root_path()
     snapshot.id = "contract"
     manager.settings.json_filename = "different.json"
     with pytest.raises(ValueError, match="JSON path changed"):
