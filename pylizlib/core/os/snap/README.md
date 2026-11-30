@@ -31,6 +31,7 @@ preserving formats, signatures, return values, and error behavior.
 | Backup detection, listing, and count | `operations/backup/inventory.py` |
 | Confirmed backup cleanup and individual deletion | `operations/backup/cleanup.py` |
 | Archive creation and inspection | `operations/backup/creation.py`, `inspection.py` |
+| Backup source selection and archive members | `operations/backup/sources.py` |
 | Restore planning, staging, and publication | `operations/backup/planning.py`, `restore.py` |
 | Codec and rules for archived associations | `operations/backup_manifest.py`, `backup/associations.py` |
 | Backup name generation and parsing | `operations/backup_names.py` |
