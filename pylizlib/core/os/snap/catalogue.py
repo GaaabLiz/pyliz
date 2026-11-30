@@ -35,6 +35,7 @@ from pylizlib.core.os.snap.operations.configuration import build_snapshot, confi
 from pylizlib.core.os.snap.operations.edits import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
 from pylizlib.core.os.snap.operations.install_planning import build_installation_plan
+from pylizlib.core.os.snap.operations.installed_removal import InstalledCopyRemover
 from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
 from pylizlib.core.os.snap.operations.removal import existing_associations, remove_confirmed_associations
 from pylizlib.core.os.snap.operations.statistics import collect_catalogue_statistics
@@ -838,7 +839,8 @@ class SnapshotCatalogue:
             list[Path]: Validated local directory paths in association order.
         """
         with self._access(write=False):
-            storage = self._manager(self._require_snapshot(snap_id))._storage()
+            snapshot = self._require_snapshot(snap_id)
+            storage = SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
             return [path for _, path in existing_associations(storage)]
 
     def remove_associated_paths(
@@ -870,7 +872,8 @@ class SnapshotCatalogue:
         with self._access():
             if expected_catalogue_path is not None and self.path_catalogue != expected_catalogue_path:
                 raise ValueError("The catalogue changed. Review the folder list and try again.")
-            storage = self._manager(self._require_snapshot(snap_id))._storage()
+            snapshot = self._require_snapshot(snap_id)
+            storage = SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
             return remove_confirmed_associations(storage, expected_paths, verify_backup=verify_backup, message_callback=message_callback)
 
     def remove_installed_copies(self, snap_id: str, message_callback=None):
@@ -922,8 +925,8 @@ class SnapshotCatalogue:
                     raise ValueError(f"No snapshot found with ID {snap_id}.")
                 logger.warning(f"Snapshot with ID '{snap_id}' not found. Cannot remove installed copies.")
                 return SnapshotOperationResult(None)
-            snap_manager = self._manager(snap)
-            backup = snap_manager._remove_installed_copies(message_callback=message_callback, expected_paths=expected_paths)
+            storage = SnapshotStorage.for_snapshot(snap, self.path_catalogue, self.settings)
+            backup = InstalledCopyRemover(storage).remove_installed_copies(message_callback=message_callback, expected_paths=expected_paths)
             return SnapshotOperationResult(backup)
 
     def get_removable_paths(self, snap_id: str) -> list[Path] | None:
@@ -946,7 +949,8 @@ class SnapshotCatalogue:
             snap = self.get_by_id(snap_id)
             if snap is None:
                 raise ValueError(f"No snapshot found with ID {snap_id}.")
-            return self._manager(snap).get_removable_paths()
+            storage = SnapshotStorage.for_snapshot(snap, self.path_catalogue, self.settings)
+            return InstalledCopyRemover(storage).get_removable_paths()
 
     def install(self, snap: Snapshot, clear_destination: bool = True, progress_callback=None, message_callback=None):
         """Installs a snapshot's contents to their original target locations.
