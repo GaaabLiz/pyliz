@@ -6,10 +6,12 @@ import shutil
 import stat
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from pylizlib.core.os.snap import BackupType, SequentialFileCopyStrategy, SnapDirAssociation, Snapshot, SnapshotCatalogue, SnapshotIntegrityError, SnapshotManager, SnapshotSerializer, SnapshotSettings
+from pylizlib.core.os.snap.operations import archives
 
 
 def _captured_snapshot(workspace: Path):
@@ -389,6 +391,40 @@ def test_ad_restore_refuses_to_replace_a_tree_containing_backup_storage(snapshot
 
     assert (target / "payload").read_bytes() == b"live"
     assert archive_to_restore.read_bytes() == second_archive.read_bytes() == archive.read_bytes()
+
+
+def test_ad_restore_allocates_space_for_each_mapped_destination(snapshot_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Choose extraction space and count staging bytes using the remapped paths."""
+    first_source, second_source = (snapshot_workspace / name for name in ("first-source", "second-source"))
+    first_parent, second_parent = (snapshot_workspace / name for name in ("first-parent", "second-parent"))
+    contents = (b"first capture", b"second captured payload")
+    for source, content in zip((first_source, second_source), contents, strict=True):
+        source.mkdir()
+        (source / "payload").write_bytes(content)
+    first_parent.mkdir()
+    second_parent.mkdir()
+
+    settings = SnapshotSettings()
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", settings)
+    snapshot = catalogue.create_snapshot(snap_id="sample", name="Sample", directory_paths=[first_source, second_source])
+    archive = SnapshotManager(snapshot, catalogue.path_catalogue, settings).create_backup(snapshot_workspace / "backups", "preinstall", BackupType.ASSOCIATED_DIRECTORIES)
+    destinations = [first_parent / "restored", second_parent / "restored"]
+    mapping = {association.folder_id: target for association, target in zip(snapshot.directories, destinations, strict=True)}
+    disk_usage = shutil.disk_usage
+
+    def available_space(path):
+        usage = disk_usage(path)
+        available = {first_parent: 100_000_000, second_parent: 200_000_000}
+        return usage._replace(free=available.get(Path(path), usage.free))
+
+    monkeypatch.setattr(shutil, "disk_usage", available_space)
+    with patch.object(archives, "extract_zip", wraps=archives.extract_zip) as extract:
+        catalogue.restore_backup_with_mapping(archive, mapping)
+
+    extract.assert_called_once()
+    assert extract.call_args.args[1].parent == second_parent
+    assert extract.call_args.kwargs["additional_space_requirements"] == [(first_parent, len(contents[0])), (second_parent, len(contents[1]))]
+    assert tuple((target / "payload").read_bytes() for target in destinations) == contents
 
 
 def test_sd_restore_refuses_to_replace_the_tree_containing_its_input(snapshot_workspace: Path) -> None:
