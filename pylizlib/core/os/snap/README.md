@@ -18,6 +18,7 @@ preserving formats, signatures, return values, and error behavior.
 | Composing configurations from fields and paths | `operations/configuration.py` |
 | Installing and removing installed copies | `operations/install.py` |
 | Installation confirmation and swap planning | `operations/install_planning.py` |
+| Checking and staging stored copies for installation | `operations/install_staging.py` |
 | Inspecting live sync sources and emptying risks | `operations/sync_sources.py` |
 | Confirming and applying a sync | `operations/sync.py` |
 | Catalogue statistics | `operations/statistics.py` |
