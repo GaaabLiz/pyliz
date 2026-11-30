@@ -445,6 +445,10 @@ def test_runtime_selection_avoids_double_wrapping_and_preserves_explicit_wrapper
     assert wrapper.delegate is first
     settings.copy_metadata_mode = CopyMetadataMode.EXTENDED
     assert settings.copy_strategy is wrapper
+    with pytest.raises(TypeError, match="must implement DirectoryCopyStrategy"):
+        settings.copy_strategy = object()
+    assert settings.copy_strategy is wrapper
+    assert settings.copy_metadata_mode is CopyMetadataMode.EXTENDED
     settings.copy_strategy = second
     assert settings.copy_strategy.delegate is second
     settings.copy_metadata_mode = CopyMetadataMode.BASIC

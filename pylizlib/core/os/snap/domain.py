@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import ClassVar, Optional
 
 from pylizlib.core.os.snap.association_model import _AssociationModel, validate_directory_component
-from pylizlib.core.os.snap.copy_strategy import CopyMetadataMode, DirectoryCopyStrategy, ExtendedMetadataCopyStrategy, SequentialFileCopyStrategy
+from pylizlib.core.os.snap.copy_strategy import CopyMetadataMode, DirectoryCopyStrategy, SequentialFileCopyStrategy
+from pylizlib.core.os.snap.copy_strategy import ExtendedMetadataCopyStrategy as ExtendedMetadataCopyStrategy
+from pylizlib.core.os.snap.copying.selection import require_copy_strategy, require_metadata_mode, strategy_after_mode_change, strategy_for_metadata_mode
 from pylizlib.core.os.snap.integrity import IntegrityManifest
 from pylizlib.core.os.snap.snapshot_model import _SnapshotModel
 from pylizlib.core.os.snap.storage.archive_limits import DEFAULT_MAX_ARCHIVE_ENTRIES, DEFAULT_MAX_ARCHIVE_UNCOMPRESSED_BYTES
@@ -553,12 +555,9 @@ class SnapshotSettings:
         Raises:
             TypeError: If value does not implement the public strategy ABC.
         """
-        if not isinstance(value, DirectoryCopyStrategy):
-            raise TypeError("copy_strategy must implement DirectoryCopyStrategy.")
+        strategy = require_copy_strategy(value)
         mode = self.__dict__.get("copy_metadata_mode", CopyMetadataMode.BASIC)
-        if mode is CopyMetadataMode.EXTENDED and not isinstance(value, ExtendedMetadataCopyStrategy):
-            value = ExtendedMetadataCopyStrategy(value)
-        return value
+        return strategy_for_metadata_mode(strategy, mode)
 
     def _update_strategy_for_mode(self, value: object) -> None:
         """Adjust the strategy before the new metadata mode itself is assigned.
@@ -573,14 +572,12 @@ class SnapshotSettings:
         Raises:
             TypeError: If value is not a CopyMetadataMode.
         """
-        if not isinstance(value, CopyMetadataMode):
-            raise TypeError("copy_metadata_mode must be a CopyMetadataMode.")
+        mode = require_metadata_mode(value)
         previous_mode = self.__dict__.get("copy_metadata_mode")
         strategy = self.__dict__.get("copy_strategy")
-        if value is CopyMetadataMode.EXTENDED and isinstance(strategy, DirectoryCopyStrategy) and not isinstance(strategy, ExtendedMetadataCopyStrategy):
-            object.__setattr__(self, "copy_strategy", ExtendedMetadataCopyStrategy(strategy))
-        elif previous_mode is CopyMetadataMode.EXTENDED and value is CopyMetadataMode.BASIC and isinstance(strategy, ExtendedMetadataCopyStrategy):
-            object.__setattr__(self, "copy_strategy", strategy.delegate)
+        selected = strategy_after_mode_change(strategy, previous_mode, mode)
+        if selected is not strategy:
+            object.__setattr__(self, "copy_strategy", selected)
 
     def __post_init__(self):
         """Validate copy configuration and the legacy-install flag.
@@ -596,12 +593,10 @@ class SnapshotSettings:
             The generated dataclass constructor already passes strategy/mode assignments through __setattr__.
             Construction and later mutations therefore use the same wrapper policy.
         """
-        if not isinstance(self.copy_strategy, DirectoryCopyStrategy):
-            raise TypeError("copy_strategy must implement DirectoryCopyStrategy.")
+        require_copy_strategy(self.copy_strategy)
         if type(self.allow_unverified_legacy_snapshots) is not bool:
             raise TypeError("allow_unverified_legacy_snapshots must be a boolean.")
-        if not isinstance(self.copy_metadata_mode, CopyMetadataMode):
-            raise TypeError("copy_metadata_mode must be a CopyMetadataMode.")
+        require_metadata_mode(self.copy_metadata_mode)
         if self.archive_temp_directory is not None and not isinstance(self.archive_temp_directory, Path):
             raise TypeError("archive_temp_directory must be a pathlib.Path or None.")
         for name in ("max_archive_uncompressed_bytes", "max_archive_entries"):
