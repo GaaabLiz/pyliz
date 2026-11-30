@@ -1,11 +1,15 @@
-"""Adapt live snapshot search settings and results to the general text engine."""
+"""Adapt snapshot queries and results to filename and content matching."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import regex as regex_engine
+
+from pylizlib.core.data.text.models import TimedPattern
 from pylizlib.core.data.text.results import ResultPage
 from pylizlib.core.data.text.search import TextMatch
+from pylizlib.core.log.pylizLogger import logger
 
 if TYPE_CHECKING:
     from pylizlib.core.os.snap.searcher import SnapshotSearchParams, SnapshotSearchResult
@@ -159,3 +163,66 @@ class SnapshotMatchPage:
             None: Retained results and consumed offset are merged into the parent.
         """
         self.page.commit(child.page)
+
+
+def compile_snapshot_regex(params: SnapshotSearchParams, *, raise_invalid: bool = False) -> TimedPattern | None:
+    """Compile a regex query, with optional propagation of syntax errors.
+
+    Args:
+        params (SnapshotSearchParams): Query, encoding and resource limits; the search observes this live
+            configuration.
+        raise_invalid (bool): Report invalid syntax as a ValueError for callers that need a strict outcome.
+
+    Returns:
+        TimedPattern | None: Compiled regex for REGEX mode, otherwise None; invalid regex syntax is
+            logged and also yields None.
+    """
+    from pylizlib.core.os.snap.searcher import QueryType
+
+    if params.query_type != QueryType.REGEX:
+        return None
+    try:
+        return regex_engine.compile(params.query)
+    except regex_engine.error as error:
+        if raise_invalid:
+            raise ValueError(str(error)) from error
+        logger.error(f"Invalid regex pattern provided: {error}")
+        return None
+
+
+def matches_snapshot_filename(
+    text: str,
+    params: SnapshotSearchParams,
+    compiled_regex: TimedPattern | None,
+    *,
+    strict: bool = False,
+) -> bool:
+    """Apply the snapshot query to one filename.
+
+    Args:
+        text (str): Filename or text string to match using the selected literal/regex policy.
+        params (SnapshotSearchParams): Query, encoding and resource limits; the search observes this live
+            configuration.
+        compiled_regex (TimedPattern | None): Compiled regex used when literal matching is disabled;
+            None produces no regex matches.
+        strict (bool): Propagate regex timeouts.
+
+    Returns:
+        bool: Whether literal substring or timed regex matching accepts the filename.
+    """
+    from pylizlib.core.os.snap.searcher import QueryType
+
+    if params.query_type == QueryType.TEXT:
+        return params.query in text
+    if compiled_regex is None:
+        return False
+    try:
+        return bool(compiled_regex.search(text, timeout=params.regex_timeout_seconds))
+    except TimeoutError as error:
+        if strict:
+            raise TimeoutError(f"Regex search timed out while checking '{text}'.") from error
+        logger.warning(
+            "Regex search timed out while checking a filename after %.3f seconds",
+            params.regex_timeout_seconds,
+        )
+        return False
