@@ -11,6 +11,7 @@ from pylizlib.core.os.snap.callbacks import CopyProgressCallback as ProgressCall
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.copy_strategy import DirectoryCopyStrategy
 from pylizlib.core.os.snap.copying.contracts import MetadataCopyCapability
+from pylizlib.core.os.snap.copying.staging import publish_staged_copy, require_absent_copy_destination
 from pylizlib.core.os.snap.storage.tree import assert_destination_outside_source, assert_no_symlinks
 from pylizlib.core.os.windows.security import copy_security
 from pylizlib.core.os.windows.streams import copy_streams
@@ -155,8 +156,7 @@ class _ExtendedMetadataCopyStrategy(DirectoryCopyStrategy):
         """
         source = Path(source)
         destination = Path(destination)
-        if destination.exists() or destination.is_symlink():
-            raise FileExistsError(f"Copy destination '{destination}' already exists.")
+        require_absent_copy_destination(destination)
         assert_destination_outside_source(source, destination)
         assert_no_symlinks(source)
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -186,10 +186,6 @@ class _ExtendedMetadataCopyStrategy(DirectoryCopyStrategy):
                 )
             if not supports_metadata_copy:
                 self._preserve_metadata(source, staged)
-            if destination.exists() or destination.is_symlink():
-                raise FileExistsError(f"Copy destination '{destination}' was created during copying.")
-            staged.rename(destination)
-            if manifest is not None:
-                manifest.clear()
-                manifest.update(staged_manifest or {})
+            require_absent_copy_destination(destination, after_copy=True)
+            publish_staged_copy(staged, destination, manifest=manifest, observed=staged_manifest)
         return destination
