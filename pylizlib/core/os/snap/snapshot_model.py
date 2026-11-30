@@ -73,7 +73,24 @@ class _SnapshotModel:
             raise ValueError("Snapshot ID cannot be empty.")
         validate_directory_component(self.id, "Snapshot ID")
 
-        # Retain legacy datetime handling while requiring aware acquisition intervals.
+        self._validate_dates()
+        self._validate_associations()
+
+        if not isinstance(self.tags, list) or any(not isinstance(tag, str) for tag in self.tags):
+            raise TypeError("Snapshot tags must be a list of strings.")
+        if not isinstance(self.data, dict) or any(not isinstance(key, str) or not isinstance(value, str) for key, value in self.data.items()):
+            raise TypeError("Snapshot data must be a dictionary of strings.")
+
+    def _validate_dates(self) -> None:
+        """Validate legacy dates and the timezone-aware capture interval.
+
+        Returns:
+            None: Every supplied date is valid and the capture interval is ordered.
+
+        Raises:
+            TypeError: A date has a type other than datetime or an accepted None.
+            ValueError: A capture timestamp lacks a timezone or the interval is reversed.
+        """
         if not isinstance(self.date_created, datetime):
             raise TypeError("Snapshot date_created must be a datetime.")
         for name in ("date_modified", "date_last_used", "date_last_modified"):
@@ -90,7 +107,16 @@ class _SnapshotModel:
             if self.capture_completed_at < self.capture_started_at:
                 raise ValueError("Snapshot capture_completed_at cannot precede capture_started_at.")
 
-        # Validate association models before enforcing unique stored names and stable IDs.
+    def _validate_associations(self) -> None:
+        """Validate association models and require unique names and IDs.
+
+        Returns:
+            None: All associations are valid and unique within the snapshot.
+
+        Raises:
+            TypeError: The directories field is not a list of association models.
+            ValueError: Two associations share a stored name or a folder ID.
+        """
         from pylizlib.core.os.snap.domain import SnapDirAssociation
 
         if not isinstance(self.directories, list) or any(not isinstance(item, SnapDirAssociation) for item in self.directories):
@@ -103,12 +129,6 @@ class _SnapshotModel:
             raise ValueError("Snapshot association directory names must be unique.")
         if len(set(folder_ids)) != len(folder_ids):
             raise ValueError("Snapshot association folder IDs must be unique.")
-
-        # Validate extension data without converting or silently dropping user fields.
-        if not isinstance(self.tags, list) or any(not isinstance(tag, str) for tag in self.tags):
-            raise TypeError("Snapshot tags must be a list of strings.")
-        if not isinstance(self.data, dict) or any(not isinstance(key, str) or not isinstance(value, str) for key, value in self.data.items()):
-            raise TypeError("Snapshot data must be a dictionary of strings.")
 
     @property
     def tags_as_string(self) -> str:
