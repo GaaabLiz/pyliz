@@ -48,21 +48,13 @@ class InstalledCopyRemover:
             ValueError: A registered target is unsafe for removal.
         """
         recover_storage_transactions(self.storage)
-        records = InstalledCopyRegistry(self.storage.path_catalogue).get(self.storage.snapshot.id, require_unique=True)
-        if records is None:
+        registry = InstalledCopyRegistry(self.storage.path_catalogue)
+        targets = self._registered_targets(registry)
+        if targets is None:
             return None
-        if any(record.state == "removing" for record in records):
-            raise RuntimeError("A previous removal was interrupted; review the local backup before retrying.")
-        targets = self._existing_registered_targets(records, reject_invalid=True)
         if targets:
-            validate_destructive_destinations(
-                [(record.folder_id, path) for record, path in targets],
-                catalogue_path=self.storage.path_catalogue,
-                origin_os=self.storage.snapshot.os_created,
-                operation="remove installed copies",
-                backup_path=self.storage.settings.backup_path,
-            )
-        return [path for _, path in targets]
+            self._validate_targets(targets)
+        return [record.path for record in targets]
 
     @coordinated("storage.path_catalogue")
     def remove_installed_copies(self, message_callback=None, *, expected_paths: Collection[Path] | None = None) -> Path | None:
@@ -86,26 +78,16 @@ class InstalledCopyRemover:
         """
         recover_storage_transactions(self.storage)
         registry = InstalledCopyRegistry(self.storage.path_catalogue)
-        records = registry.get(self.storage.snapshot.id, require_unique=True)
-        if records is None:
+        targets = self._registered_targets(registry)
+        if targets is None:
             raise RuntimeError("Installed destinations are unknown for this legacy snapshot. Install it once with this version before automatic removal.")
-        if any(record.state == "removing" for record in records):
-            raise RuntimeError("A previous removal was interrupted; review the local backup before retrying.")
-
-        targets = self._existing_registered_targets(records, reject_invalid=True)
-        if expected_paths is not None and {path for _, path in targets} != set(expected_paths):
+        if expected_paths is not None and {record.path for record in targets} != set(expected_paths):
             raise ValueError("The installed folders changed. Review the list and try again.")
         if not targets:
             registry.set(self.storage.snapshot.id, [])
             return None
 
-        validate_destructive_destinations(
-            [(record.folder_id, path) for record, path in targets],
-            catalogue_path=self.storage.path_catalogue,
-            origin_os=self.storage.snapshot.os_created,
-            operation="remove installed copies",
-            backup_path=self.storage.settings.backup_path,
-        )
+        self._validate_targets(targets)
         backup_path = self.storage.settings.backup_path
         if backup_path is None:
             raise ValueError("Cannot remove installed copies without a configured backup_path.")
@@ -114,10 +96,11 @@ class InstalledCopyRemover:
         backup = SnapshotArchiveService(self.storage).create_backup_for_associations(backup_path, "beforeRemove", backup_associations, message_callback)
 
         # Prune destinations that were already absent only after the full backup succeeds.
-        remaining = [record for record, _ in targets]
+        remaining = list(targets)
         registry.set(self.storage.snapshot.id, remaining)
         failures = []
-        for record, path in targets:
+        for record in targets:
+            path = record.path
             pending = [InstalledCopy(current.folder_id, current.path, "removing") if (current.folder_id, current.path) == (record.folder_id, record.path) else current for current in remaining]
             try:
                 registry.set(self.storage.snapshot.id, pending)
@@ -178,19 +161,25 @@ class InstalledCopyRemover:
             raise ExceptionGroup("Failed to remove one or more installed copies.", failures)
         return backup
 
-    def _existing_registered_targets(self, records: list[InstalledCopy], *, reject_invalid: bool) -> list[tuple[InstalledCopy, Path]]:
-        """Select currently present real directories from a persisted install record.
+    def _registered_targets(self, registry: InstalledCopyRegistry) -> list[InstalledCopy] | None:
+        """Read uniquely owned, present directories from the installation registry.
 
         Args:
-            records (list[InstalledCopy]): Persisted destinations to inspect.
-            reject_invalid (bool): Raise when a present destination is not a real directory instead of skipping it.
+            registry (InstalledCopyRegistry): Local registry for the selected catalogue.
 
         Returns:
-            list[tuple[InstalledCopy, Path]]: Records paired with their present, non-link directory paths.
+            list[InstalledCopy] | None: Present directories in registry order, or None for an untracked snapshot.
 
         Raises:
-            NotADirectoryError: A present registered destination is not a real directory and reject_invalid is true.
+            RuntimeError: A recorded destination is still pending removal.
+            NotADirectoryError: A present registered destination is not a real directory.
         """
+        records = registry.get(self.storage.snapshot.id, require_unique=True)
+        if records is None:
+            return None
+        if any(record.state == "removing" for record in records):
+            raise RuntimeError("A previous removal was interrupted; review the local backup before retrying.")
+
         targets = []
         for record in records:
             if record.state != "installed":
@@ -201,25 +190,41 @@ class InstalledCopyRemover:
             except FileNotFoundError:
                 continue
             if is_link_or_junction(path) or not stat.S_ISDIR(mode):
-                if reject_invalid:
-                    raise NotADirectoryError(f"Registered install destination '{path}' is not a real directory.")
-                continue
-            targets.append((record, path))
+                raise NotADirectoryError(f"Registered install destination '{path}' is not a real directory.")
+            targets.append(record)
         return targets
 
+    def _validate_targets(self, targets: list[InstalledCopy]) -> None:
+        """Check that the registered directories can be selected for removal.
+
+        Args:
+            targets (list[InstalledCopy]): Present registered directories.
+
+        Returns:
+            None: Every target passes the removal path checks.
+        """
+        validate_destructive_destinations(
+            [(record.folder_id, record.path) for record in targets],
+            catalogue_path=self.storage.path_catalogue,
+            origin_os=self.storage.snapshot.os_created,
+            operation="remove installed copies",
+            backup_path=self.storage.settings.backup_path,
+        )
+
     @staticmethod
-    def _backup_associations(targets: list[tuple[InstalledCopy, Path]]) -> list[SnapDirAssociation]:
+    def _backup_associations(targets: list[InstalledCopy]) -> list[SnapDirAssociation]:
         """Build an archive-only association list for the recorded local destinations.
 
         Args:
-            targets (list[tuple[InstalledCopy, Path]]): Registered records paired with destinations selected for backup.
+            targets (list[InstalledCopy]): Registered destinations selected for backup.
 
         Returns:
             list[SnapDirAssociation]: Archive associations using unique IDs and the selected absolute paths.
         """
         associations = []
         used_ids = set()
-        for index, (record, path) in enumerate(targets):
+        for index, record in enumerate(targets):
+            path = record.path
             folder_id = record.folder_id
             if folder_id in used_ids:
                 folder_id = f"{folder_id}_{hashlib.sha256(path.as_posix().encode('utf-8')).hexdigest()[:12]}"
