@@ -1,15 +1,12 @@
 """Synchronize stored snapshot associations from their live system directories."""
 
 import shutil
-import stat
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.log.pylizLogger import logger
-from pylizlib.core.os.filesystem.tree import iter_files_strict
-from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation
@@ -17,27 +14,12 @@ from pylizlib.core.os.snap.integrity import IntegrityManifest
 from pylizlib.core.os.snap.model_state import CapturedContentState
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
-from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups
+from pylizlib.core.os.snap.operations.sync_sources import inspect_sync_sources, would_empty_copy
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated
 from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, prepare_snapshot_metadata, recover_storage_transactions
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
-
-
-def _would_empty_copy(source: Path, stored: Path) -> bool:
-    """Check whether a replacement removes all files or clears the entire stored tree.
-
-    Args:
-        source (Path): Live source or staged replacement.
-        stored (Path): Currently stored association directory.
-
-    Returns:
-        bool: True if the replacement would clear the tree or leave it without any of its files.
-    """
-    if next(source.iterdir(), None) is None:
-        return next(stored.iterdir(), None) is not None
-    return next(iter_files_strict(source), None) is None and next(iter_files_strict(stored), None) is not None
 
 
 @dataclass(frozen=True)
@@ -139,23 +121,8 @@ class SnapshotSynchronizer:
         Raises:
             FileNotFoundError: A source is missing or is not a directory.
         """
-        validate_associations_outside_backups(self.storage.snapshot, self.storage.settings.backup_path)
-        sources = []
-        emptying_paths = []
-        for association in self.storage.snapshot.directories:
-            path = Path(association.original_path)
-            assert_no_link_components(path)
-            try:
-                info = path.lstat()
-            except FileNotFoundError:
-                info = None
-            if info is None or not stat.S_ISDIR(info.st_mode):
-                raise FileNotFoundError(f"Original path '{path}' does not exist or is not a directory. Update aborted.")
-            sources.append((association.folder_id, path, info.st_dev, info.st_ino))
-            stored = self.storage.child_path(association.directory_name)
-            if _would_empty_copy(path, stored):
-                emptying_paths.append(path)
-        return SnapshotSyncPlan(self.storage.path_catalogue, self.storage.snapshot.id, tuple(sources), tuple(emptying_paths))
+        sources, emptying_paths = inspect_sync_sources(self.storage)
+        return SnapshotSyncPlan(self.storage.path_catalogue, self.storage.snapshot.id, sources, emptying_paths)
 
     def check_plan(self, expected_plan: SnapshotSyncPlan | None) -> SnapshotSyncPlan:
         """Recheck the source plan and require confirmation for emptying stored copies.
@@ -225,7 +192,7 @@ class SnapshotSynchronizer:
             # A source can disappear or expose an empty mount point during copying.
             report_phase(SnapshotOperationPhase.VERIFYING)
             self.check_plan(plan)
-            staged_emptying = tuple(rb.system_path for rb in replacements if _would_empty_copy(rb.staging_dir, rb.snapshot_copy_path))
+            staged_emptying = tuple(replacement.system_path for replacement in replacements if would_empty_copy(replacement.staging_dir, replacement.snapshot_copy_path))
             if staged_emptying != plan.emptying_paths:
                 raise SourceChangedError("The staged update would empty different snapshot folders. Review the confirmation and try again.")
             publish_replacements(journal)

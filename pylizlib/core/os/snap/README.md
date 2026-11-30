@@ -17,7 +17,8 @@ preserving formats, signatures, return values, and error behavior.
 | Creation, duplication, and deletion | `operations/lifecycle.py` |
 | Composing configurations from fields and paths | `operations/configuration.py` |
 | Installing and removing installed copies | `operations/install.py` |
-| Updating internal copies from the source | `operations/sync.py` |
+| Inspecting live sync sources and emptying risks | `operations/sync_sources.py` |
+| Confirming and applying a sync | `operations/sync.py` |
 | Catalogue statistics | `operations/statistics.py` |
 | Edit planning and execution | `operations/edits.py` |
 | Ordered field-by-field metadata updates | `operations/metadata_updates.py` |
@@ -153,8 +154,10 @@ show the user the source paths and any `emptying_paths`. Supply the accepted
 plan as `expected_plan` to `sync_with_result()`. A missing or inaccessible
 source stops the whole update. Sources that would clear a stored tree or leave
 it without files require explicit confirmation, including when empty
-subdirectories remain. The library rechecks the source
-identities and validates the staged result before replacing any stored copy.
+subdirectories remain. The catalogue checks the plan before creating the
+optional pre-update backup. The synchronizer rechecks it before copying and
+before replacing any stored copy. It uses the same emptying check for the live
+sources and the staged replacements.
 
 For interactive backup cleanup, call the catalogue's get_backup_cleanup_plan()
 and display its paths. Pass the confirmed selection as expected_plan to
