@@ -1,7 +1,7 @@
 """Public snapshot models, enums, edit payloads and settings.
 
-Association and snapshot behavior is implemented in ``association_model`` and
-``snapshot_model``. The public model declarations remain here to preserve their
+Association and snapshot behavior is implemented in ``models.association`` and
+``models.snapshot``. The public model declarations remain here to preserve their
 historical import paths and class identities.
 """
 
@@ -12,12 +12,12 @@ from enum import Enum
 from pathlib import Path
 from typing import ClassVar, Optional
 
-from pylizlib.core.os.snap.association_model import _AssociationModel, validate_directory_component
 from pylizlib.core.os.snap.copy_strategy import CopyMetadataMode, DirectoryCopyStrategy, SequentialFileCopyStrategy
 from pylizlib.core.os.snap.copy_strategy import ExtendedMetadataCopyStrategy as ExtendedMetadataCopyStrategy
 from pylizlib.core.os.snap.copying.selection import require_copy_strategy, require_metadata_mode, strategy_after_mode_change, strategy_for_metadata_mode
 from pylizlib.core.os.snap.integrity import IntegrityManifest
-from pylizlib.core.os.snap.snapshot_model import _SnapshotModel
+from pylizlib.core.os.snap.models.association import _AssociationModel, validate_directory_component
+from pylizlib.core.os.snap.models.snapshot import _SnapshotModel
 from pylizlib.core.os.snap.storage.archive_limits import DEFAULT_MAX_ARCHIVE_ENTRIES, DEFAULT_MAX_ARCHIVE_UNCOMPRESSED_BYTES
 from pylizlib.core.os.snap.storage.original_paths import normalize_original_path
 
@@ -113,7 +113,7 @@ class SnapDirAssociation(_AssociationModel):
         Returns:
             SnapDirAssociation: A new `SnapDirAssociation` instance with random data.
         """
-        from pylizlib.core.os.snap.factories import gen_random_association
+        from pylizlib.core.os.snap.models.factories import gen_random_association
 
         return gen_random_association(source_folder_for_choices, folder_id_length)
 
@@ -128,7 +128,7 @@ class SnapDirAssociation(_AssociationModel):
         Returns:
             list['SnapDirAssociation']: A list of new `SnapDirAssociation` instances.
         """
-        from pylizlib.core.os.snap.factories import gen_random_association_list
+        from pylizlib.core.os.snap.models.factories import gen_random_association_list
 
         return gen_random_association_list(count, source_folder_for_choices)
 

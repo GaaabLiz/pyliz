@@ -7,9 +7,9 @@ from pathlib import Path
 from pylizlib.core.os.filesystem.durability import rename_and_sync
 from pylizlib.core.os.filesystem.entries import entry_exists as _lexists
 from pylizlib.core.os.snap.domain import validate_directory_component
-from pylizlib.core.os.snap.storage.recovery.edit_rollback import EDIT_ROLLBACK_PHASES, EditRollback
-from pylizlib.core.os.snap.storage.recovery.metadata import _publish_new_metadata, _validate_metadata_paths
-from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError
+from pylizlib.core.os.snap.storage.journal.edit_rollback import EDIT_ROLLBACK_PHASES, EditRollback
+from pylizlib.core.os.snap.storage.journal.metadata import _publish_new_metadata, _validate_metadata_paths
+from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
 
 
 def _recover_edit(journal: SnapshotTransactionJournal, state: str, data: dict, storage) -> None:

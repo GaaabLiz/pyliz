@@ -8,7 +8,6 @@ from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.backup.verification import verify_displaced_sources
-from pylizlib.core.os.snap.operations.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.operations.install_planning import (
     InstallReplacement,
     build_install_journal_payload,
@@ -20,10 +19,11 @@ from pylizlib.core.os.snap.operations.install_staging import stage_install_copie
 from pylizlib.core.os.snap.operations.installed_removal import InstalledCopyRemover
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
+from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, InstalledCopyRegistry
-from pylizlib.core.os.snap.storage.recovery.metadata import publish_staged_metadata
-from pylizlib.core.os.snap.storage.recovery.models import MetadataPaths, ReplacementEntry
-from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
+from pylizlib.core.os.snap.storage.journal.metadata import publish_staged_metadata
+from pylizlib.core.os.snap.storage.journal.models import MetadataPaths, ReplacementEntry
+from pylizlib.core.os.snap.storage.journal.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.transactions import (
     SnapshotTransactionJournal,
     prepare_snapshot_metadata,

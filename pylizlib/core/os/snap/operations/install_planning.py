@@ -8,7 +8,7 @@ from pathlib import Path
 from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import Snapshot, SnapshotInstallationPlan
-from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry
+from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry
 
 
 @dataclass(frozen=True)

@@ -11,15 +11,15 @@ from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation
 from pylizlib.core.os.snap.integrity import IntegrityManifest
-from pylizlib.core.os.snap.model_state import CapturedContentState
+from pylizlib.core.os.snap.models.state import CapturedContentState
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.sync_sources import inspect_sync_sources, would_empty_copy
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated
-from pylizlib.core.os.snap.storage.recovery.metadata import publish_staged_metadata
-from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry
-from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
+from pylizlib.core.os.snap.storage.journal.metadata import publish_staged_metadata
+from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry
+from pylizlib.core.os.snap.storage.journal.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, prepare_snapshot_metadata, recover_storage_transactions
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
 

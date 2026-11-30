@@ -74,7 +74,7 @@ def test_parent_components_without_links_remain_usable(snapshot_workspace: Path,
 @pytest.mark.parametrize("legacy_normalized", [False, True])
 def test_recovery_retains_lexical_parent_paths_without_links(snapshot_workspace: Path, legacy_normalized: bool) -> None:
     """A paused installation rolls back using the same safe lexical paths as its journal."""
-    from pylizlib.core.os.snap.storage.recovery import swaps
+    from pylizlib.core.os.snap.storage.journal import swaps
 
     (snapshot_workspace / "prefix/anchor").mkdir(parents=True)
     source = snapshot_workspace / "prefix/data"

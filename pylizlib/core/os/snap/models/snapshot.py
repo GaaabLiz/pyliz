@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
-from pylizlib.core.os.snap.association_model import validate_directory_component
+from pylizlib.core.os.snap.models.association import validate_directory_component
 
 if TYPE_CHECKING:
     from pylizlib.core.os.snap.domain import SnapDirAssociation, Snapshot

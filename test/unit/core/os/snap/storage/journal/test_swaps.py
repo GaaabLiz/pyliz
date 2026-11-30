@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from pylizlib.core.os.snap.storage.recovery import swaps
-from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry
+from pylizlib.core.os.snap.storage.journal import swaps
+from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError, recover_pending_transactions
 
 

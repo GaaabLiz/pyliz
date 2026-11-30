@@ -17,7 +17,7 @@ from pylizlib.core.os.snap.manager import SnapshotManager
 from pylizlib.core.os.snap.operations.archives import SnapshotIncompleteError
 from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
-from pylizlib.core.os.snap.storage.recovery import swaps
+from pylizlib.core.os.snap.storage.journal import swaps
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_pending_transactions, rename_and_sync
 from test.support.snapshot import (
     BACKUP_PATH,

@@ -8,7 +8,7 @@ import pytest
 
 from pylizlib.core.os.snap import BackupType, Snapshot, SnapshotCatalogue, SnapshotManager, SnapshotSerializer, SnapshotSettings
 from pylizlib.core.os.snap.operations import lifecycle
-from pylizlib.core.os.snap.storage.recovery import swaps
+from pylizlib.core.os.snap.storage.journal import swaps
 from pylizlib.core.os.snap.storage.transactions import TransactionRecoveryError
 
 

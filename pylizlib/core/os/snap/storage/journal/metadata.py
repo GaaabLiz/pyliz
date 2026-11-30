@@ -6,10 +6,10 @@ from dataclasses import fields
 from pathlib import Path
 
 from pylizlib.core.os.snap.domain import SnapDirAssociation, validate_directory_component
-from pylizlib.core.os.snap.model_state import restore_snapshot_model
+from pylizlib.core.os.snap.models.state import restore_snapshot_model
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
-from pylizlib.core.os.snap.storage.recovery.models import MetadataPaths
-from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError
+from pylizlib.core.os.snap.storage.journal.models import MetadataPaths
+from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
 
 
 def prepare_snapshot_metadata(storage: SnapshotStorage, workspace: Path, *, field_name: str | None = None, field_value=None) -> MetadataPaths:

@@ -16,7 +16,7 @@ from pylizlib.core.os import snap as api
 from pylizlib.core.os.snap.domain import SnapDirAssociation, Snapshot, SnapshotSettings
 from pylizlib.core.os.snap.manager import SnapshotManager
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
-from pylizlib.core.os.snap.storage.recovery import swaps
+from pylizlib.core.os.snap.storage.journal import swaps
 
 
 @pytest.fixture
@@ -839,7 +839,7 @@ def test_association_copy_service_cleans_partial_destination_on_strategy_failure
 
 def test_association_factory_keeps_public_generator_and_global_index(tmp_path):
     """Factory extraction preserves the class-level index and path selection."""
-    from pylizlib.core.os.snap.factories import gen_random_association_list
+    from pylizlib.core.os.snap.models.factories import gen_random_association_list
 
     choices = tmp_path / "choices"
     (choices / "only").mkdir(parents=True)

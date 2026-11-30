@@ -8,13 +8,13 @@ from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.diff import get_edits_between_snapshots
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, SnapEditAction, SnapEditType, Snapshot
-from pylizlib.core.os.snap.model_state import restore_snapshot_model
+from pylizlib.core.os.snap.models.state import restore_snapshot_model
 from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
-from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated
+from pylizlib.core.os.snap.storage.destinations import validate_associations_outside_backups
+from pylizlib.core.os.snap.storage.journal.metadata import prepare_snapshot_metadata, publish_staged_metadata
 from pylizlib.core.os.snap.storage.path_identity import same_filesystem_entry
-from pylizlib.core.os.snap.storage.recovery.metadata import prepare_snapshot_metadata, publish_staged_metadata
 from pylizlib.core.os.snap.storage.transactions import (
     SnapshotTransactionJournal,
     TransactionRecoveryError,

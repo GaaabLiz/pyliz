@@ -9,9 +9,9 @@ from pylizlib.core.os.snap.domain import SnapshotSettings
 from pylizlib.core.os.snap.operations.backup.associations import association_identities
 from pylizlib.core.os.snap.operations.backup.inspection import _ArchiveMetadata
 from pylizlib.core.os.snap.operations.backup.verification import validate_staged_restore_paths
-from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups, validate_backup_separation
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.coordination import coordinated
+from pylizlib.core.os.snap.storage.destinations import validate_associations_outside_backups, validate_backup_separation
 from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage, get_snapshot_path
 from pylizlib.core.os.snap.storage.publication import publish_snapshot_tree, validate_staged_snapshot_tree
 

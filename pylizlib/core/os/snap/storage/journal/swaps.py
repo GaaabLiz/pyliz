@@ -2,11 +2,12 @@
 
 from pathlib import Path
 
+from pylizlib.core.os.filesystem.durability import rename_and_sync
 from pylizlib.core.os.filesystem.entries import entry_exists, remove_entry
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
-from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry, ReplacementPublication
-from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError, rename_and_sync
+from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry, ReplacementPublication
+from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
 
 
 def _identity(path: Path) -> list[int] | None:
