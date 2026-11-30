@@ -1,4 +1,4 @@
-"""Verify stored snapshot ZIPs and compare backups with displaced local entries."""
+"""Verify backup contents and their correspondence with local or staged files."""
 
 import hashlib
 import json
@@ -88,3 +88,22 @@ def verify_displaced_sources(archive_path: Path | None, displaced: dict[str, Pat
                     raise SourceChangedError(f"{subject} changed after backup: '{name}'.")
     if paths:
         raise SourceChangedError(f"{subject} changed after backup: '{next(iter(paths))}'.")
+
+
+def validate_staged_restore_paths(source: Path, staged: Path) -> None:
+    """Check that copying to the target volume retained every archived name.
+
+    Args:
+        source (Path): Extracted archive tree.
+        staged (Path): Private copy on the target volume.
+
+    Returns:
+        None: Both trees contain the same relative paths.
+
+    Raises:
+        ValueError: The staged copy has a different set of relative paths.
+    """
+    expected = {path.relative_to(source).as_posix() for path in iter_tree_entries_strict(source)}
+    actual = {path.relative_to(staged).as_posix() for path in iter_tree_entries_strict(staged)}
+    if actual != expected:
+        raise ValueError(f"Restore staging changed archived paths on the target volume: {sorted(expected - actual)[:5]}.")
