@@ -1,40 +1,25 @@
 """Snapshot backup creation and catalogue restore operations."""
 
 import stat
-import zipfile
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
-from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, Snapshot, SnapshotBackupCleanupPlan, SnapshotBackupInfo, SnapshotSettings
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, report_progress
+from pylizlib.core.os.snap.operations.backup.inventory import count_backup_archives, is_backup_archive, list_backup_info
 from pylizlib.core.os.snap.operations.backup_manifest import (
     LEGACY_ASSOCIATED_DIRECTORIES_MANIFEST,
     ArchivedAssociation,
 )
 from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
-from pylizlib.core.os.snap.storage.archives import extract_zip, validate_zip_archive
+from pylizlib.core.os.snap.storage.archives import extract_zip
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 
 ASSOCIATED_DIRECTORIES_MANIFEST = LEGACY_ASSOCIATED_DIRECTORIES_MANIFEST
-
-
-def _iter_backup_archives(backup_dir: Path) -> Iterator[Path]:
-    """Recognize the immediate files eligible for the backup listing.
-
-    Args:
-        backup_dir (Path): Directory containing the archives.
-
-    Yields:
-        Path: File recognized as a ZIP archive, regardless of its extension.
-    """
-    for path in backup_dir.iterdir():
-        if path.is_file() and zipfile.is_zipfile(path):
-            yield path
 
 
 def _backup_identity(path: Path) -> tuple[int, ...] | None:
@@ -286,27 +271,7 @@ class CatalogueBackupService:
         Raises:
             ValueError: A value, path, resource limit or metadata field violates the validation rules described above.
         """
-        if not backup_dir.exists() or not backup_dir.is_dir():
-            raise ValueError(f"Provided backup directory '{backup_dir}' is not a valid folder.")
-
-        backups: list[SnapshotBackupInfo] = []
-        for zip_path in _iter_backup_archives(backup_dir):
-            try:
-                validate_zip_archive(
-                    zip_path,
-                    max_entries=self.settings.max_archive_entries,
-                    max_uncompressed_bytes=self.settings.max_archive_uncompressed_bytes,
-                )
-                backups.append(self._read_archive_metadata(zip_path).info)
-            except Exception as error:
-                logger.warning(f"Could not read embedded backup metadata from '{zip_path}': {error}")
-                backups.append(SnapshotBackupInfo(zip_path, zip_path.name, None, None, "", None, False))
-
-        return sorted(
-            backups,
-            key=lambda b: (b.created_at is not None, b.created_at or datetime.min, b.file_name),
-            reverse=True,
-        )
+        return list_backup_info(backup_dir, self.settings, lambda path: self._read_archive_metadata(path).info)
 
     def count_backups(self) -> int:
         """Count the configured backup directory's ZIP files without parsing their entries.
@@ -314,13 +279,7 @@ class CatalogueBackupService:
         Returns:
             int: Number of recognized archives, or zero when the backup directory is unset or missing.
         """
-        backup_dir = self.settings.backup_path
-        if backup_dir is None:
-            return 0
-        try:
-            return sum(1 for _ in _iter_backup_archives(backup_dir))
-        except FileNotFoundError:
-            return 0
+        return count_backup_archives(self.settings.backup_path)
 
     @coordinated("path_catalogue")
     def restore_backup(self, backup_zip_path: Path):
@@ -457,7 +416,7 @@ class CatalogueBackupService:
             ValueError: If the path is absent or is not recognized as a valid ZIP archive.
             OSError: If unlinking the existing archive fails.
         """
-        if not backup_zip_path.is_file() or not zipfile.is_zipfile(backup_zip_path):
+        if not is_backup_archive(backup_zip_path):
             raise ValueError(f"Provided path '{backup_zip_path}' is not a valid backup file.")
         backup_zip_path.unlink()
 
