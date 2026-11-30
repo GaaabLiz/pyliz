@@ -1,10 +1,12 @@
-"""Installed-destination history remains scoped to the current snapshot ID."""
+"""Installed-destination history remains scoped to each snapshot and removal outcome."""
 
+import shutil
 from pathlib import Path
 
 import pytest
 
 from pylizlib.core.os.snap import SnapshotCatalogue, SnapshotSettings
+from pylizlib.core.os.snap.storage.install_registry import InstalledCopyRegistry
 
 
 def test_reusing_deleted_snapshot_id_does_not_reuse_installed_paths(snapshot_workspace: Path) -> None:
@@ -62,6 +64,48 @@ def test_remove_rejects_destinations_installed_after_confirmation(snapshot_works
     assert catalogue.remove_installed_copies_with_result(snapshot.id, expected_paths=refreshed).backup_path is not None
     assert not first.exists()
     assert not second.exists()
+
+
+@pytest.mark.parametrize("interrupted", [False, True], ids=["reported_error", "interrupted"])
+def test_remove_tracks_registry_state_when_deletion_raises_after_removing_a_directory(snapshot_workspace: Path, monkeypatch: pytest.MonkeyPatch, interrupted: bool) -> None:
+    """Reconcile a reported failure and retain a pending record on interruption."""
+    first, second = (snapshot_workspace / name for name in ("first", "second"))
+    for path in (first, second):
+        path.mkdir()
+        (path / "payload").write_text(path.name, encoding="utf-8")
+
+    settings = SnapshotSettings(backup_path=snapshot_workspace / "backups")
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", settings)
+    snapshot = catalogue.create_snapshot(snap_id="sample", name="Sample", directory_paths=[first, second])
+    catalogue.install(snapshot)
+    registry = InstalledCopyRegistry(catalogue.path_catalogue)
+    remove_tree = shutil.rmtree
+    failure = SystemExit("removal interrupted") if interrupted else OSError("removal reported an error after deletion")
+
+    def delete_then_raise(path, *args, **kwargs):
+        remove_tree(path, *args, **kwargs)
+        if Path(path) == first:
+            raise failure
+
+    monkeypatch.setattr(shutil, "rmtree", delete_then_raise)
+
+    with pytest.raises(SystemExit if interrupted else ExceptionGroup) as raised:
+        catalogue.remove_installed_copies_with_result(snapshot.id)
+
+    assert not first.exists()
+    assert catalogue.get_backup_count() == 1
+    records = registry.get(snapshot.id)
+    if interrupted:
+        assert raised.value is failure
+        assert second.is_dir()
+        assert [(record.path, record.state) for record in records] == [(first, "removing"), (second, "installed")]
+        with pytest.raises(RuntimeError, match="previous removal was interrupted"):
+            catalogue.get_removable_paths(snapshot.id)
+    else:
+        assert raised.value.exceptions == (failure,)
+        assert failure.__notes__ == [f"The directory is absent and was unregistered: {first}"]
+        assert not second.exists()
+        assert records == []
 
 
 def test_duplicate_preserves_capture_without_inheriting_registered_paths(snapshot_workspace: Path) -> None:
