@@ -392,5 +392,42 @@ def test_metadata_finishes_inside_provider_context_with_legacy_delegate(tmp_path
     assert not state["source"].exists()
 
 
+@pytest.mark.parametrize("kind", ["verified", "provider", "extended"])
+def test_staged_copy_preserves_a_destination_created_during_copy(tmp_path, monkeypatch, kind):
+    """Leave a late destination and the caller's manifest intact on collision."""
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "payload").write_bytes(b"source data")
+    destination = tmp_path / "destination"
+
+    class LateDestinationCopy(SequentialFileCopyStrategy):
+        def copy_directory(self, source, staged, *args, **kwargs):
+            copied = super().copy_directory(source, staged, *args, **kwargs)
+            destination.mkdir()
+            (destination / "payload").write_bytes(b"late destination")
+            return copied
+
+    class StableProvider(SourceSnapshotProvider):
+        @contextmanager
+        def create_snapshot(self, source):
+            yield source
+
+    monkeypatch.setattr(ExtendedMetadataCopyStrategy, "_preserve_metadata", staticmethod(lambda source, staged: None))
+    delegate = LateDestinationCopy()
+    strategy = {
+        "verified": VerifiedFileCopyStrategy(delegate=delegate),
+        "provider": ProviderSnapshotCopyStrategy(StableProvider(), delegate=delegate),
+        "extended": ExtendedMetadataCopyStrategy(delegate),
+    }[kind]
+    manifest = {"previous": {"type": "directory", "size": 0, "sha256": None}}
+
+    with pytest.raises(FileExistsError, match="was created during copying"):
+        strategy.copy_directory(source, destination, manifest=manifest)
+
+    assert (destination / "payload").read_bytes() == b"late destination"
+    assert manifest == {"previous": {"type": "directory", "size": 0, "sha256": None}}
+    assert {child.name for child in tmp_path.iterdir()} == {"source", "destination"}
+
+
 if __name__ == "__main__":
     unittest.main()
