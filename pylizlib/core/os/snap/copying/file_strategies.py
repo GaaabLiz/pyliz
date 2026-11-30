@@ -14,7 +14,7 @@ from pylizlib.core.os.snap.callbacks import CopyProgressCallback as ProgressCall
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.copy_strategy import DirectoryCopyStrategy, SourceChangedError, _is_link_or_junction, _remove_tree
 from pylizlib.core.os.snap.copying.session import _FileCopySession
-from pylizlib.core.os.snap.copying.staging import publish_staged_copy, require_absent_copy_destination
+from pylizlib.core.os.snap.copying.staging import copy_delegate_to_stage, publish_staged_copy, require_absent_copy_destination
 from pylizlib.core.os.snap.integrity import IntegrityManifest, assert_manifest_matches, validate_integrity_manifest
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
 
@@ -251,10 +251,7 @@ class _VerifiedFileCopyStrategy(DirectoryCopyStrategy):
             with tempfile.TemporaryDirectory(prefix=".verified_copy_", dir=destination.parent) as temporary_directory:
                 staged = Path(temporary_directory) / "copy"
                 attempt_manifest: IntegrityManifest | None = {} if manifest is not None or expected_manifest is not None else None
-                if attempt_manifest is None:
-                    self.delegate.copy_directory(source, staged, progress_callback, message_callback)
-                else:
-                    self.delegate.copy_directory(source, staged, progress_callback, message_callback, manifest=attempt_manifest)
+                copy_delegate_to_stage(self.delegate, source, staged, progress_callback, message_callback, manifest=attempt_manifest)
                 after = self._manifest(source)
                 if before == after:
                     if expected_manifest is not None:

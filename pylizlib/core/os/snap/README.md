@@ -58,7 +58,7 @@ preserving formats, signatures, return values, and error behavior.
 | Copying an association into its storage | `storage/association.py` |
 | Public strategy contracts and classes | `copy_strategy.py` |
 | Copy strategy selection for live settings | `copying/selection.py` |
-| Destination checks and staged copy publication | `copying/staging.py` |
+| Staged copy delegation, destination checks, and publication | `copying/staging.py` |
 | Sequential and verified implementations | `copying/file_strategies.py` |
 | Extended metadata copy implementation | `copying/metadata_strategy.py` |
 | Provider, sessions, and metadata capabilities | `copying/provider.py`, `copying/session.py`, `copying/contracts.py` |
