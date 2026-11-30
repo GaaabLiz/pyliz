@@ -17,6 +17,7 @@ from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.sync_sources import inspect_sync_sources, would_empty_copy
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated
+from pylizlib.core.os.snap.storage.recovery.metadata import publish_staged_metadata
 from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry
 from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, prepare_snapshot_metadata, recover_storage_transactions
@@ -146,8 +147,7 @@ class SnapshotSynchronizer:
 
     @coordinated("storage.path_catalogue")
     def update_associated_dirs_from_system(self, message_callback=None, *, expected_plan: SnapshotSyncPlan | None = None):
-        """Updates the snapshot's internal copy of each associated directory
-        with the current version from the original system path.
+        """Refresh each stored association from its live source.
 
         Args:
             message_callback (MessageCallback | None): Optional status observer receiving one message string; its
@@ -159,6 +159,7 @@ class SnapshotSynchronizer:
 
         Raises:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
+            SourceChangedError: The live sources or staged copies differ from the accepted plan.
 
         Notes:
             Rollback before publication restores captured manifests, sizes, capture interval and date_last_modified
@@ -201,8 +202,7 @@ class SnapshotSynchronizer:
             raise
 
         try:
-            new_metadata = self.storage.metadata.read_bytes(journal.workspace / metadata["new"])
-            self.storage.metadata.write_bytes(self.storage.path_snapshot_json, new_metadata)
+            publish_staged_metadata(self.storage, journal.workspace / metadata["new"])
         except Exception as error:
             if getattr(error, "published", False) is True:
                 raise
@@ -292,30 +292,6 @@ class SnapshotSynchronizer:
         self.storage.snapshot.date_last_modified = datetime.now()
         self.storage.snapshot.capture_completed_at = datetime.now(timezone.utc)
 
-    def _restore_model_metadata(
-        self,
-        original_metadata: dict,
-        original_date_last_modified: datetime | None,
-        original_capture_times: tuple[datetime | None, datetime | None],
-    ) -> None:
-        """Restore only in-memory size, manifest and timestamp fields.
-
-        Args:
-            original_metadata (dict): Previous (integrity manifest reference, MiB size) pairs indexed by association
-                ID.
-            original_date_last_modified (datetime | None): Previous local/naive-compatible synchronization
-                modification date, or None.
-            original_capture_times (tuple[datetime | None, datetime | None]): Prior acquisition start/completion
-                values, restored without timezone conversion.
-
-        Returns:
-            None: No return value.
-        """
-        for assoc in self.storage.snapshot.directories:
-            assoc.integrity_manifest, assoc.mb_size = original_metadata[assoc.folder_id]
-        self.storage.snapshot.date_last_modified = original_date_last_modified
-        self.storage.snapshot.capture_started_at, self.storage.snapshot.capture_completed_at = original_capture_times
-
     def _rollback_failed_sync(self, journal: SnapshotTransactionJournal, previous_state: CapturedContentState, previous_modified: datetime | None, error: Exception) -> None:
         """Rollback data and only the acquisition fields changed by synchronization.
 
@@ -332,12 +308,14 @@ class SnapshotSynchronizer:
             None: No return value.
 
         Raises:
-            RuntimeError: The requested operation cannot complete; a wrapped failure retains its original cause where
-                documented.
+            RuntimeError: Rollback failed, with the original synchronization error retained as the cause.
         """
         try:
             journal.decide_rollback(self.storage)
-            self._restore_model_metadata(previous_state.association_metadata, previous_modified, previous_state.capture_times)
+            snapshot = self.storage.snapshot
+            previous_state.restore_associations(snapshot)
+            snapshot.date_last_modified = previous_modified
+            previous_state.restore_capture_interval(snapshot)
         except Exception as rollback_error:
             logger.error(f"Sync rollback is incomplete; journal retained at '{journal.path}': {rollback_error}")
             raise RuntimeError(f"Sync rollback is incomplete; journal retained at '{journal.path}'.") from error
