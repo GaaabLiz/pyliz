@@ -23,7 +23,6 @@ from enum import Enum
 from pathlib import Path
 from typing import Optional, Protocol
 
-from pylizlib.core.data.text.models import TimedPattern
 from pylizlib.core.data.text.results import ResultPage as _ResultPage
 from pylizlib.core.data.text.search import TextFileSearcher
 from pylizlib.core.log.pylizLogger import logger
@@ -31,8 +30,8 @@ from pylizlib.core.os.snap.callbacks import SnapshotProgressCallback
 from pylizlib.core.os.snap.catalogue import SnapshotCatalogue
 from pylizlib.core.os.snap.domain import Snapshot
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
-from pylizlib.core.os.snap.operations.search_candidates import collect_snapshot_files
-from pylizlib.core.os.snap.searching import compile_snapshot_regex, matches_snapshot_filename, search_snapshot_file
+from pylizlib.core.os.snap.operations.search_scan import scan_snapshot_path
+from pylizlib.core.os.snap.searching import compile_snapshot_regex
 from pylizlib.core.os.snap.storage.coordination import observer_callback
 
 
@@ -251,8 +250,8 @@ class SnapshotSearcher:
 
         with self._catalogue_read():
             snapshot_path = self.catalogue.get_snap_directory_path(snapshot)
-            cancelled, _ = self._search_in_snapshot_path(snapshot, snapshot_path, params, compiled_regex, observer_callback(on_progress), page)
-            if cancelled:
+            status = scan_snapshot_path(self._text_searcher, snapshot, snapshot_path, params, compiled_regex, observer_callback(on_progress), page)
+            if status.cancelled:
                 report_phase(SnapshotOperationPhase.CANCELLED)
         logger.debug("Finished snapshot search snapshot=%s results=%s", snapshot.id, len(page.results))
         return page.results
@@ -298,10 +297,10 @@ class SnapshotSearcher:
 
             # Allow one extra match to distinguish a full page from a truncated one.
             page = _ResultPage(params.result_offset, params.max_results + 1)
-            cancelled, file_limit_exceeded = self._search_in_snapshot_path(snapshot, snapshot_path, params, pattern, observer_callback(on_progress), page, detailed=True)
-        if cancelled:
+            status = scan_snapshot_path(self._text_searcher, snapshot, snapshot_path, params, pattern, observer_callback(on_progress), page, detailed=True)
+        if status.cancelled:
             report_phase(SnapshotOperationPhase.CANCELLED)
-        return SnapshotSearchReport(page.results[: params.max_results], cancelled, page.full, file_limit_exceeded)
+        return SnapshotSearchReport(page.results[: params.max_results], status.cancelled, page.full, status.file_limit_exceeded)
 
     @staticmethod
     def validate_query(params: SnapshotSearchParams) -> None:
@@ -354,7 +353,7 @@ class SnapshotSearcher:
                 if page.full:
                     break
                 snapshot_path = self.catalogue.get_snap_directory_path(snapshot)
-                self._search_in_snapshot_path(snapshot, snapshot_path, params, compiled_regex, callback, page)
+                scan_snapshot_path(self._text_searcher, snapshot, snapshot_path, params, compiled_regex, callback, page)
         return page.results
 
     @contextmanager
@@ -371,7 +370,7 @@ class SnapshotSearcher:
             yield
 
     @staticmethod
-    def _new_page(params: SnapshotSearchParams) -> _ResultPage:
+    def _new_page(params: SnapshotSearchParams) -> _ResultPage[SnapshotSearchResult]:
         """Create a result page using the caller's pagination limits.
 
         Args:
@@ -379,101 +378,6 @@ class SnapshotSearcher:
                 configuration.
 
         Returns:
-            _ResultPage: Empty bounded page initialized with the requested global offset and limit.
+            _ResultPage[SnapshotSearchResult]: Empty page initialized with the requested global offset and limit.
         """
         return _ResultPage(params.result_offset, params.max_results)
-
-    def _search_in_snapshot_path(
-        self,
-        snapshot: Snapshot,
-        snapshot_path: Path | None,
-        params: SnapshotSearchParams,
-        compiled_regex: Optional[TimedPattern],
-        on_progress: Optional[SnapshotProgressCallback],
-        page: _ResultPage,
-        *,
-        detailed: bool = False,
-    ) -> tuple[bool, bool]:
-        """Search a resolved snapshot directory into an existing bounded page.
-
-        Args:
-            snapshot (Snapshot): Snapshot model used or mutated by this operation; association identities are retained
-                where documented.
-            snapshot_path (Path | None): Stored snapshot directory to validate or search.
-            params (SnapshotSearchParams): Query, encoding and resource limits; the search observes this live
-                configuration.
-            compiled_regex (Optional[TimedPattern]): Compiled regex used when literal matching is disabled;
-                None produces no regex matches.
-            on_progress (Optional[SnapshotProgressCallback]): Optional observer called with (filename, total_files,
-                processed_files), also during chunks; only literal False cancels the current snapshot.
-            page (_ResultPage): Bounded result sink retaining remaining offset, limit and successful matches.
-            detailed (bool): Check for an extra candidate and propagate scan errors.
-
-        Returns:
-            tuple[bool, bool]: Observer cancellation and candidate limit exceeded, respectively.
-        """
-        if page.full:
-            return False, False
-        if not snapshot_path or not snapshot_path.is_dir():
-            message = f"Snapshot path '{snapshot_path}' for snapshot id '{snapshot.id}' does not exist or is not a directory."
-            if detailed:
-                raise FileNotFoundError(message)
-            logger.warning(message)
-            return False, False
-
-        report_phase(SnapshotOperationPhase.SEARCHING, detail=snapshot.name)
-        files_to_search, cancelled = collect_snapshot_files(
-            snapshot,
-            snapshot_path,
-            params.extensions,
-            params.max_files + int(detailed),
-            strict=detailed,
-            on_progress=on_progress if detailed else None,
-        )
-        if cancelled:
-            return True, False
-        file_limit_exceeded = len(files_to_search) > params.max_files
-        if file_limit_exceeded:
-            files_to_search.pop()
-        total_files = len(files_to_search)
-        for index, file_path in enumerate(files_to_search, 1):
-            if page.full:
-                break
-            report_phase(SnapshotOperationPhase.SEARCHING, progress=100 * (index - 1) // total_files, detail=file_path.name)
-            if on_progress and on_progress(file_path.name, total_files, index) is False:
-                return True, file_limit_exceeded
-
-            if params.search_target == SearchTarget.FILE_NAME:
-                if matches_snapshot_filename(file_path.name, params, compiled_regex, strict=detailed):
-                    page.add(
-                        SnapshotSearchResult(
-                            file_path=file_path,
-                            searched_text=params.query,
-                            snapshot_name=snapshot.name,
-                        )
-                    )
-            elif params.search_target == SearchTarget.FILE_CONTENT:
-                file_page = page.fork()
-                cancelled = search_snapshot_file(
-                    self._text_searcher,
-                    file_path,
-                    params,
-                    compiled_regex,
-                    snapshot.name,
-                    file_page,
-                    on_progress,
-                    total_files,
-                    index,
-                    strict=detailed,
-                )
-                page.commit(file_page)
-                if cancelled:
-                    return True, file_limit_exceeded
-
-        if file_limit_exceeded or (not detailed and total_files == params.max_files):
-            logger.warning(
-                "Search reached max_files=%d for snapshot %s; additional files may not have been searched.",
-                params.max_files,
-                snapshot.id,
-            )
-        return False, file_limit_exceeded
