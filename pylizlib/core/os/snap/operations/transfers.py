@@ -2,7 +2,6 @@
 
 import json
 import tempfile
-import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import partial
@@ -12,19 +11,17 @@ from typing import Protocol
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.domain import BackupType, Snapshot, SnapshotCatalogueImportReport, SnapshotSettings
 from pylizlib.core.os.snap.integrity import build_integrity_manifest
-from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, with_operation_feedback
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.backup.associations import association_identities
-from pylizlib.core.os.snap.operations.backup.contents import validate_archived_associations
 from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME, parse_backup_manifest
+from pylizlib.core.os.snap.operations.catalogue_export import export_catalogue_zip
 from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
-from pylizlib.core.os.snap.storage.archives import extract_zip, validate_zip_archive, write_verified_zip
+from pylizlib.core.os.snap.storage.archives import extract_zip
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopyRegistry
-from pylizlib.core.os.snap.storage.metadata import SnapshotJsonCodec
-from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage, get_snapshot_path, is_operational_storage_name
+from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage
 from pylizlib.core.os.snap.storage.publication import publish_snapshot_tree, validate_staged_snapshot_tree
-from pylizlib.core.os.snap.storage.tree import iter_tree_entries_strict
 
 
 class CatalogueQuery(Protocol):
@@ -60,7 +57,7 @@ class CatalogueTransferService:
     Attributes:
         path_catalogue (Path): Catalogue root retained by this collaborator.
         settings (SnapshotSettings): Mutable snapshot settings retained by reference; no defensive copy is made.
-        query (CatalogueQuery): Query text or regex source; regex syntax is compiled at search time.
+        query (CatalogueQuery): Recovery-aware lookups for exporting and checking import conflicts.
     """
 
     def __init__(self, path_catalogue: Path, settings: SnapshotSettings, query: CatalogueQuery):
@@ -125,65 +122,7 @@ class CatalogueTransferService:
             SnapshotIntegrityError: An archived snapshot differs from its recorded manifest.
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
-        destination_path.mkdir(parents=True, exist_ok=True)
-        zip_path = destination_path.joinpath(file_name)
-
-        snapshots = self.query._get_all_for_export()
-        if not snapshots:
-            logger.warning("Catalogue is empty. Nothing to export.")
-            return
-
-        def files_to_archive():
-            """Yield catalogue-relative tree entries after strict metadata enumeration.
-
-            Yields:
-                tuple[Path, Path]: Source entry and relative archive name, including empty directories.
-            """
-            for snap in snapshots:
-                snap_dir = get_snapshot_path(snap.id, self.path_catalogue)
-                for tree_entry in iter_tree_entries_strict(snap_dir):
-                    yield tree_entry, tree_entry.relative_to(snap_dir.parent)
-
-        validate = partial(self._validate_catalogue_export, snapshot_ids={snapshot.id for snapshot in snapshots})
-        report_phase(SnapshotOperationPhase.BACKING_UP)
-        return write_verified_zip(zip_path, files_to_archive(), with_operation_feedback(None, report_detail), validate=validate)
-
-    def _validate_catalogue_export(self, archive_path: Path, *, snapshot_ids: set[str]) -> None:
-        """Verify each staged snapshot using its archived metadata and contents.
-
-        Args:
-            archive_path (Path): Closed temporary archive before replacing an existing export.
-            snapshot_ids (set[str]): Expected top-level snapshot IDs.
-
-        Returns:
-            None: When all exported snapshots meet import preflight and available manifests.
-
-        Raises:
-            ValueError: Missing or unexpected snapshots, invalid layout or invalid archived metadata.
-            SnapshotIntegrityError: A stored manifest does not match archived contents.
-        """
-        report_phase(SnapshotOperationPhase.VERIFYING)
-        validate_zip_archive(
-            archive_path,
-            max_entries=self.settings.max_archive_entries,
-            max_uncompressed_bytes=self.settings.max_archive_uncompressed_bytes,
-        )
-        with zipfile.ZipFile(archive_path) as archive:
-            grouped: dict[str, dict[str, zipfile.ZipInfo]] = {}
-            for member in archive.infolist():
-                root, _, relative = member.filename.partition("/")
-                if root not in snapshot_ids or not relative or is_operational_storage_name(relative.split("/", 1)[0]):
-                    raise ValueError(f"Unexpected catalogue export member '{member.filename}'.")
-                grouped.setdefault(root, {})[relative] = member
-            for snapshot_id in sorted(snapshot_ids):
-                members = grouped.get(snapshot_id, {})
-                metadata = members.get(self.settings.json_filename)
-                if metadata is None:
-                    raise ValueError(f"Catalogue export is missing metadata for snapshot '{snapshot_id}'.")
-                snapshot = SnapshotJsonCodec.decode(archive.read(metadata).decode("utf-8"))
-                if snapshot.id != snapshot_id:
-                    raise ValueError(f"Archived snapshot ID does not match its directory '{snapshot_id}'.")
-                validate_archived_associations(archive, snapshot, members)
+        return export_catalogue_zip(self.path_catalogue, self.settings, self.query._get_all_for_export, destination_path, file_name)
 
     @coordinated("path_catalogue")
     def import_catalogue(self, zip_path: Path):

@@ -39,7 +39,8 @@ preserving formats, signatures, return values, and error behavior.
 | Restoring a stored snapshot tree | `operations/backup/restore_tree.py` |
 | Codec and rules for archived associations | `operations/backup_manifest.py`, `backup/associations.py` |
 | Backup name generation and parsing | `operations/backup_names.py` |
-| Catalogue import/export | `operations/transfers.py` |
+| Snapshot and catalogue transfers | `operations/transfers.py` |
+| Catalogue ZIP export and verification | `operations/catalogue_export.py` |
 | Paths contained in storage | `storage/paths.py` |
 | Strict scanning and symlink policies | `core/os/filesystem/tree.py`; delegates in `storage/tree.py` |
 | Directory publication and cleanup | `storage/publication.py` |
