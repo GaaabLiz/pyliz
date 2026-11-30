@@ -34,6 +34,7 @@ preserving formats, signatures, return values, and error behavior.
 | Backup source selection and archive members | `operations/backup/sources.py` |
 | Backup content verification | `operations/backup/verification.py`, `contents.py` |
 | Restore planning, staging, and publication | `operations/backup/planning.py`, `restore.py` |
+| Restoring a stored snapshot tree | `operations/backup/restore_tree.py` |
 | Codec and rules for archived associations | `operations/backup_manifest.py`, `backup/associations.py` |
 | Backup name generation and parsing | `operations/backup_names.py` |
 | Catalogue import/export | `operations/transfers.py` |
