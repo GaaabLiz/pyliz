@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import regex as regex_engine
 
 from pylizlib.core.data.text.models import TimedPattern
 from pylizlib.core.data.text.results import ResultPage
-from pylizlib.core.data.text.search import TextMatch
+from pylizlib.core.data.text.search import TextFileSearcher, TextMatch
 from pylizlib.core.log.pylizLogger import logger
+from pylizlib.core.os.snap.callbacks import SnapshotProgressCallback
 
 if TYPE_CHECKING:
     from pylizlib.core.os.snap.searcher import SnapshotSearchParams, SnapshotSearchResult
@@ -226,3 +228,37 @@ def matches_snapshot_filename(
             params.regex_timeout_seconds,
         )
         return False
+
+
+def search_snapshot_file(
+    text_searcher: TextFileSearcher,
+    file_path: Path,
+    params: SnapshotSearchParams,
+    compiled_regex: TimedPattern | None,
+    snapshot_name: str,
+    page: ResultPage[SnapshotSearchResult],
+    on_progress: SnapshotProgressCallback | None,
+    total_files: int,
+    processed_files: int,
+    *,
+    strict: bool = False,
+) -> bool:
+    """Adapt one snapshot file to the shared chunked text search.
+
+    Args:
+        text_searcher (TextFileSearcher): Text search engine configured for this snapshot search.
+        file_path (Path): Candidate file to open and scan.
+        params (SnapshotSearchParams): Live query, encoding and resource limits.
+        compiled_regex (TimedPattern | None): Compiled pattern for regular-expression matching.
+        snapshot_name (str): Snapshot display label copied into each public search result.
+        page (ResultPage[SnapshotSearchResult]): Bounded page for the file's matches.
+        on_progress (SnapshotProgressCallback | None): Optional observer for each decoded chunk.
+        total_files (int): Candidate-file count for the current snapshot.
+        processed_files (int): One-based index of this candidate file.
+        strict (bool): Propagate file read and match errors.
+
+    Returns:
+        bool: True when the chunk observer returns literal False.
+    """
+    on_chunk = None if on_progress is None else (lambda: on_progress(file_path.name, total_files, processed_files) if on_progress else None)
+    return text_searcher.search_file(file_path, SnapshotTextOptions(params), compiled_regex, SnapshotMatchPage(page, snapshot_name), on_chunk, strict=strict)

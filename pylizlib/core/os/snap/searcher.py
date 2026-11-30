@@ -32,7 +32,7 @@ from pylizlib.core.os.snap.catalogue import SnapshotCatalogue
 from pylizlib.core.os.snap.domain import Snapshot
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.search_candidates import collect_snapshot_files
-from pylizlib.core.os.snap.searching import compile_snapshot_regex, matches_snapshot_filename
+from pylizlib.core.os.snap.searching import compile_snapshot_regex, matches_snapshot_filename, search_snapshot_file
 from pylizlib.core.os.snap.storage.coordination import observer_callback
 
 
@@ -454,7 +454,8 @@ class SnapshotSearcher:
                     )
             elif params.search_target == SearchTarget.FILE_CONTENT:
                 file_page = page.fork()
-                cancelled = self._search_in_file(
+                cancelled = search_snapshot_file(
+                    self._text_searcher,
                     file_path,
                     params,
                     compiled_regex,
@@ -476,45 +477,3 @@ class SnapshotSearcher:
                 snapshot.id,
             )
         return False, file_limit_exceeded
-
-    def _search_in_file(
-        self,
-        file_path: Path,
-        params: SnapshotSearchParams,
-        compiled_regex: Optional[TimedPattern],
-        snapshot_name: str,
-        page: _ResultPage,
-        on_progress: Optional[SnapshotProgressCallback],
-        total_files: int,
-        processed_files: int,
-        *,
-        strict: bool = False,
-    ) -> bool:
-        """Scan a file in chunks; return True when the callback cancels the snapshot.
-
-        Args:
-            file_path (Path): Native candidate file path to filter, inspect or search.
-            params (SnapshotSearchParams): Query, encoding and resource limits; the search observes this live
-                configuration.
-            compiled_regex (Optional[TimedPattern]): Compiled regex used when literal matching is disabled;
-                None produces no regex matches.
-            snapshot_name (str): Snapshot display label copied into each public search result.
-            page (_ResultPage): Bounded result sink retaining remaining offset, limit and successful matches.
-            on_progress (Optional[SnapshotProgressCallback]): Optional observer called with (filename, total_files,
-                processed_files), also during chunks; only literal False cancels the current snapshot.
-            total_files (int): Candidate-file count for the current snapshot, passed unchanged to search observers.
-            processed_files (int): One-based index of the current candidate file, passed unchanged during its chunks.
-            strict (bool): Propagate file read and match errors.
-
-        Returns:
-            bool: True only when a chunk observer returns literal False; False for normal completion, skipped
-                I/O/decoding or regex timeout.
-
-        Notes:
-            File I/O/decoding failures are logged and skipped. Observer exceptions propagate unchanged. A late UTF-8
-            failure retries the whole file as Windows-1252 without retaining the first attempt's page.
-        """
-        from pylizlib.core.os.snap.searching import SnapshotMatchPage, SnapshotTextOptions
-
-        on_chunk = None if on_progress is None else (lambda: on_progress(file_path.name, total_files, processed_files) if on_progress else None)
-        return self._text_searcher.search_file(file_path, SnapshotTextOptions(params), compiled_regex, SnapshotMatchPage(page, snapshot_name), on_chunk, strict=strict)
