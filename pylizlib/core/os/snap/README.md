@@ -33,7 +33,9 @@ preserving formats, signatures, return values, and error behavior.
 | Archive creation and inspection | `operations/backup/creation.py`, `inspection.py` |
 | Backup source selection and archive members | `operations/backup/sources.py` |
 | Backup content verification | `operations/backup/verification.py`, `contents.py` |
-| Restore planning, staging, and publication | `operations/backup/planning.py`, `restore.py` |
+| Restore preflight and extraction | `operations/backup/restore.py` |
+| Association restore planning | `operations/backup/planning.py` |
+| Staging and publishing restored local associations | `operations/backup/restore_associations.py` |
 | Restoring a stored snapshot tree | `operations/backup/restore_tree.py` |
 | Codec and rules for archived associations | `operations/backup_manifest.py`, `backup/associations.py` |
 | Backup name generation and parsing | `operations/backup_names.py` |
