@@ -16,7 +16,7 @@ from pylizlib.core.os.snap.operations.backup.planning import RestorePlanner
 from pylizlib.core.os.snap.operations.backup.restore import AssociationRestorer
 from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME, ArchivedAssociation, build_backup_manifest
 from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
-from pylizlib.core.os.snap.operations.transfers import CatalogueTransferService
+from pylizlib.core.os.snap.operations.import_validation import read_imported_snapshot
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 
 
@@ -134,11 +134,11 @@ def test_import_metadata_phase_keeps_valid_manifest_cleanup_and_type_errors(tmp_
     manifest = build_backup_manifest(snapshot, BackupType.ASSOCIATED_DIRECTORIES, "", False, "20260101_000000")
     manifest_path = tmp_path / BACKUP_MANIFEST_NAME
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    service = CatalogueTransferService(tmp_path, SnapshotSettings(), query=None)
+    settings = SnapshotSettings()
     with pytest.raises(ValueError, match="does not match its snapshot JSON"):
-        service._read_imported_snapshot(tmp_path)
+        read_imported_snapshot(tmp_path, settings)
     assert manifest_path.is_file()
     manifest["backup_type"] = "snapshot_directory"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    assert service._read_imported_snapshot(tmp_path).id == "id"
+    assert read_imported_snapshot(tmp_path, settings).id == "id"
     assert not manifest_path.exists()

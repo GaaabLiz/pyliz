@@ -9,19 +9,16 @@ from pathlib import Path
 from typing import Protocol
 
 from pylizlib.core.log.pylizLogger import logger
-from pylizlib.core.os.snap.domain import BackupType, Snapshot, SnapshotCatalogueImportReport, SnapshotSettings
-from pylizlib.core.os.snap.integrity import build_integrity_manifest
+from pylizlib.core.os.snap.domain import Snapshot, SnapshotCatalogueImportReport, SnapshotSettings
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
-from pylizlib.core.os.snap.operations.backup.associations import association_identities
-from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME, parse_backup_manifest
 from pylizlib.core.os.snap.operations.catalogue_export import export_catalogue_zip
-from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups
+from pylizlib.core.os.snap.operations.import_validation import prepare_staged_import, read_imported_snapshot
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.archives import extract_zip
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopyRegistry
 from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage
-from pylizlib.core.os.snap.storage.publication import publish_snapshot_tree, validate_staged_snapshot_tree
+from pylizlib.core.os.snap.storage.publication import publish_snapshot_tree
 
 
 class CatalogueQuery(Protocol):
@@ -42,7 +39,7 @@ class CatalogueQuery(Protocol):
             snap_id (str): Snapshot ID identifying the catalogue entry, rather than its display name.
 
         Returns:
-            bool: Use metadata-based catalogue lookup to identify existing IDs.
+            bool: Whether the snapshot has usable published metadata.
 
         Notes:
             The catalogue may recover pending work and then validate metadata; this capability is not equivalent to
@@ -190,7 +187,7 @@ class CatalogueTransferService:
 
         # Validate the content and get snapshot.
         with self._extract_archive(zip_path) as temp_dir_path:
-            snapshot_to_import = self._read_imported_snapshot(temp_dir_path)
+            snapshot_to_import = read_imported_snapshot(temp_dir_path, self.settings)
 
             # Check for ID conflict
             if self.query.exists(snapshot_to_import.id):
@@ -263,7 +260,7 @@ class CatalogueTransferService:
         id_only = batch_metadata is not None and batch_metadata.keys() == {"id"}
         prepare_staging = None
         if not id_only or self.settings.allow_unverified_legacy_snapshots:
-            prepare_staging = partial(self._prepare_staged_import, snapshot_id=snapshot_id)
+            prepare_staging = partial(prepare_staged_import, snapshot_id=snapshot_id, settings=self.settings)
 
         publish_snapshot_tree(
             source,
@@ -273,74 +270,3 @@ class CatalogueTransferService:
             copy_strategy=self.settings.copy_strategy,
             operation=operation,
         )
-
-    def _prepare_staged_import(self, staged_path: Path, snapshot_id: str) -> None:
-        """Validate a private staged import and upgrade its legacy metadata when enabled.
-
-        Args:
-            staged_path (Path): Complete private copy, before it is published.
-            snapshot_id (str): Snapshot ID expected in the staged metadata.
-
-        Returns:
-            None: Existing manifests were checked and any legacy migration completed.
-
-        Notes:
-            Newly recorded hashes describe the imported bytes. Legacy storage names
-            and association IDs remain stable. Original source paths are never scanned.
-        """
-        json_filename = self.settings.json_filename
-        snapshot = validate_staged_snapshot_tree(staged_path, snapshot_id, json_filename)
-        validate_associations_outside_backups(snapshot, self.settings.backup_path)
-        if not self.settings.allow_unverified_legacy_snapshots:
-            return
-
-        json_path = staged_path / json_filename
-        raw = json.loads(SnapshotSerializer.read_text(json_path))
-        migrated = "capture_started_at" not in raw or "capture_completed_at" not in raw
-        migrated |= any("storage_name" not in association for association in raw.get("directories", []))
-        for association in snapshot.directories:
-            if association.integrity_manifest is None:
-                association.record_captured_content(build_integrity_manifest(staged_path / association.directory_name))
-                migrated = True
-        if migrated:
-            SnapshotSerializer.to_json(snapshot, json_path)
-
-    def _read_imported_snapshot(self, temp_dir_path: Path) -> Snapshot:
-        """Read extracted metadata and validate its optional SD export manifest.
-
-        Args:
-            temp_dir_path (Path): Extraction root owned by import_snapshot.
-
-        Returns:
-            Snapshot: Parsed domain model after identity/association checks. A valid export manifest is removed so it
-                does not enter stored snapshot content.
-
-        Raises:
-            ValueError: If operational transaction storage is present, JSON is missing/invalid or the optional export
-                manifest disagrees with its type, ID or association set.
-            OSError: If reading or removing a manifest fails outside the mapped errors.
-        """
-        assert_no_operational_storage(temp_dir_path)
-        json_path = temp_dir_path / self.settings.json_filename
-        if not json_path.is_file():
-            raise ValueError(f"The zip file does not contain a snapshot json file ('{self.settings.json_filename}').")
-
-        try:
-            snapshot_to_import = SnapshotSerializer.from_json(json_path)
-        except Exception as e:
-            raise ValueError(f"Failed to read snapshot data from json: {e}")
-
-        backup_manifest_path = temp_dir_path / BACKUP_MANIFEST_NAME
-        if backup_manifest_path.is_file():
-            try:
-                backup_manifest = parse_backup_manifest(json.loads(backup_manifest_path.read_text(encoding="utf-8")))
-            except Exception as error:
-                raise ValueError(f"Snapshot export contains an invalid backup manifest: {error}") from error
-            if backup_manifest.backup_type != BackupType.SNAPSHOT_DIRECTORY or backup_manifest.snapshot_id != snapshot_to_import.id:
-                raise ValueError("Snapshot export manifest does not match its snapshot JSON.")
-            manifest_associations = association_identities(backup_manifest.associations)
-            snapshot_associations = association_identities(snapshot_to_import.directories)
-            if manifest_associations != snapshot_associations:
-                raise ValueError("Snapshot export associations do not match its snapshot JSON.")
-            backup_manifest_path.unlink()
-        return snapshot_to_import
