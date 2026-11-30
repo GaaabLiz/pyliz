@@ -454,6 +454,34 @@ def test_search_report_distinguishes_full_page_extra_matches_and_cancellation(sn
         searcher.search_with_report(snap, SnapshotSearchParams("[", query_type=QueryType.REGEX))
 
 
+def test_search_report_discovery_uses_live_extensions_and_stops_at_lookahead(snapshot_workspace: Path) -> None:
+    """Honor in-place filter changes and stop after finding the extra candidate."""
+    first, second = (snapshot_workspace / name for name in ("first", "second"))
+    first.mkdir()
+    second.mkdir()
+    for path in (first / "one.txt", first / "two.txt", second / "unvisited.txt"):
+        path.write_bytes(b"searchable")
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue")
+    snapshot = catalogue.create_snapshot(snap_id="discovery", name="Discovery", directory_paths=[first, second])
+    params = SnapshotSearchParams("", search_target=SearchTarget.FILE_NAME, extensions=[".other"], max_files=1)
+    discovery = []
+
+    def update_filter(name: str, total: int, processed: int) -> None:
+        if (total, processed) == (0, 0):
+            discovery.append(name)
+            params.extensions[:] = [".txt"]
+
+    report = SnapshotSearcher(catalogue).search_with_report(snapshot, params, on_progress=update_filter)
+
+    assert discovery == [snapshot.directories[0].directory_name]
+    assert report.file_limit_exceeded
+    assert not report.cancelled
+    assert not report.result_limit_exceeded
+    (match,) = report.results
+    assert match.file_path.parent.name == snapshot.directories[0].directory_name
+    assert match.file_path.name in {"one.txt", "two.txt"}
+
+
 def test_search_report_propagates_discovery_errors_and_cancels_before_scanning(snapshot_workspace: Path, monkeypatch):
     source = make_source(snapshot_workspace, "discovery", text="match")
     catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue")
