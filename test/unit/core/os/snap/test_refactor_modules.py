@@ -4,9 +4,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from pylizlib.core.os.snap.diff import get_edits_between_snapshots
 from pylizlib.core.os.snap.domain import SnapDirAssociation, SnapEditType, Snapshot, SnapshotSortKey
-from pylizlib.core.os.snap.sorting import sort_snapshots
+from pylizlib.core.os.snap.operations.catalogue.sorting import sort_snapshots
+from pylizlib.core.os.snap.operations.edits.diff import get_edits_between_snapshots
 from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
 
@@ -78,7 +78,7 @@ def test_diff_keeps_distinct_ids_separate_when_paths_are_aliases(tmp_path):
 def test_legacy_add_action_requires_id_when_multiple_associations_share_an_aliased_target(tmp_path):
     """Legacy path matching reports ambiguity, while a stable ID selects one association."""
     from pylizlib.core.os.snap.domain import SnapEditAction
-    from pylizlib.core.os.snap.operations.edits import SnapshotEditPlanner
+    from pylizlib.core.os.snap.operations.edits.service import SnapshotEditPlanner
 
     source = tmp_path / "source"
     source.mkdir()

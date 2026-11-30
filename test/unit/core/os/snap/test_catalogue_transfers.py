@@ -72,7 +72,7 @@ class TestSnapshotCatalogueImportExport(unittest.TestCase):
         self.cat.settings.archive_temp_directory = configured_temp
 
         with patch(
-            "pylizlib.core.os.snap.operations.transfers.publish_snapshot_tree",
+            "pylizlib.core.os.snap.operations.transfers.service.publish_snapshot_tree",
             wraps=publish_snapshot_tree,
         ) as publish:
             self.cat.import_snapshot(archive)

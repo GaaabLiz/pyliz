@@ -15,7 +15,7 @@ from pylizlib.core.os.snap.operations.backup.inspection import BackupArchiveInsp
 from pylizlib.core.os.snap.operations.backup.names import parse_backup_filename
 from pylizlib.core.os.snap.operations.backup.planning import RestorePlanner
 from pylizlib.core.os.snap.operations.backup.restore import AssociationRestorer
-from pylizlib.core.os.snap.operations.import_validation import read_imported_snapshot
+from pylizlib.core.os.snap.operations.transfers.import_validation import read_imported_snapshot
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.archives.manifest import BACKUP_MANIFEST_NAME, ArchivedAssociation, build_backup_manifest
 

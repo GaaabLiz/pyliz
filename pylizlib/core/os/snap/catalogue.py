@@ -10,7 +10,6 @@ from typing import Optional
 
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.callbacks import MessageCallback, SnapshotPercentCallback
-from pylizlib.core.os.snap.diff import get_edits_between_snapshots
 from pylizlib.core.os.snap.domain import (
     BackupType,
     SnapEditAction,
@@ -26,20 +25,20 @@ from pylizlib.core.os.snap.domain import (
     SnapshotUpdateResult,
     validate_directory_component,
 )
+from pylizlib.core.os.snap.models.configuration import build_snapshot, configure_snapshot
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.backup.names import parse_backup_filename
 from pylizlib.core.os.snap.operations.backup.service import CatalogueBackupService, SnapshotArchiveService
-from pylizlib.core.os.snap.operations.catalogue_reads import collect_catalogue_overview, load_catalogue_snapshots, load_snapshot_by_id
-from pylizlib.core.os.snap.operations.configuration import build_snapshot, configure_snapshot
-from pylizlib.core.os.snap.operations.edits import SnapshotEditor
+from pylizlib.core.os.snap.operations.catalogue.service import CatalogueReadService
+from pylizlib.core.os.snap.operations.catalogue.statistics import collect_catalogue_statistics
+from pylizlib.core.os.snap.operations.edits.diff import get_edits_between_snapshots
+from pylizlib.core.os.snap.operations.edits.service import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
-from pylizlib.core.os.snap.operations.install_planning import build_installation_plan
-from pylizlib.core.os.snap.operations.installed_removal import InstalledCopyRemover
-from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
-from pylizlib.core.os.snap.operations.removal import existing_associations, remove_confirmed_associations
-from pylizlib.core.os.snap.operations.statistics import collect_catalogue_statistics
+from pylizlib.core.os.snap.operations.install.planning import build_installation_plan
+from pylizlib.core.os.snap.operations.lifecycle.service import SnapshotLifecycle
+from pylizlib.core.os.snap.operations.removal.service import SnapshotRemovalService
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer, SnapshotSyncPlan
-from pylizlib.core.os.snap.operations.transfers import CatalogueTransferService
+from pylizlib.core.os.snap.operations.transfers.service import CatalogueTransferService
 from pylizlib.core.os.snap.storage.catalogue import find_snapshot_directory
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
@@ -373,7 +372,7 @@ class SnapshotCatalogue:
             list[Snapshot]: Recovered snapshots matching the requested read policy.
         """
         with self._access(write=False):
-            return load_catalogue_snapshots(self.path_catalogue, self.settings, strict=strict, require_complete=require_complete)
+            return self._reader().load_catalogue_snapshots(strict=strict, require_complete=require_complete)
 
     def get_overview(self) -> SnapshotCatalogueView:
         """Read dashboard data with a single exclusive view of the catalogue.
@@ -383,9 +382,8 @@ class SnapshotCatalogue:
         """
         with self._access(write=False):
             snapshots = self.get_all()
-            return collect_catalogue_overview(
+            return self._reader().collect_catalogue_overview(
                 snapshots,
-                self.settings,
                 get_statistics=lambda: self.get_statistics(include_backups=False, snapshots=snapshots),
                 list_backups=self.list_backups,
             )
@@ -454,7 +452,7 @@ class SnapshotCatalogue:
             the current operation's journals instead of treating them as abandoned work.
         """
         with self._access(write=False):
-            return load_snapshot_by_id(self.path_catalogue, snap_id, self.settings)
+            return self._reader().load_snapshot_by_id(snap_id)
 
     def update_snapshot(
         self,
@@ -832,7 +830,7 @@ class SnapshotCatalogue:
         with self._access(write=False):
             snapshot = self._require_snapshot(snap_id)
             storage = SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
-            return [path for _, path in existing_associations(storage)]
+            return [path for _, path in SnapshotRemovalService(storage).existing_associations()]
 
     def remove_associated_paths(
         self,
@@ -865,7 +863,7 @@ class SnapshotCatalogue:
                 raise ValueError("The catalogue changed. Review the folder list and try again.")
             snapshot = self._require_snapshot(snap_id)
             storage = SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
-            return remove_confirmed_associations(storage, expected_paths, verify_backup=verify_backup, message_callback=message_callback)
+            return SnapshotRemovalService(storage).remove_confirmed_associations(expected_paths, verify_backup=verify_backup, message_callback=message_callback)
 
     def remove_installed_copies(self, snap_id: str, message_callback=None):
         """Removes the installed copies of a snapshot's associated directories from the system.
@@ -917,7 +915,7 @@ class SnapshotCatalogue:
                 logger.warning(f"Snapshot with ID '{snap_id}' not found. Cannot remove installed copies.")
                 return SnapshotOperationResult(None)
             storage = SnapshotStorage.for_snapshot(snap, self.path_catalogue, self.settings)
-            backup = InstalledCopyRemover(storage).remove_installed_copies(message_callback=message_callback, expected_paths=expected_paths)
+            backup = SnapshotRemovalService(storage).installed_copies.remove_installed_copies(message_callback=message_callback, expected_paths=expected_paths)
             return SnapshotOperationResult(backup)
 
     def get_removable_paths(self, snap_id: str) -> list[Path] | None:
@@ -941,7 +939,7 @@ class SnapshotCatalogue:
             if snap is None:
                 raise ValueError(f"No snapshot found with ID {snap_id}.")
             storage = SnapshotStorage.for_snapshot(snap, self.path_catalogue, self.settings)
-            return InstalledCopyRemover(storage).get_removable_paths()
+            return SnapshotRemovalService(storage).installed_copies.get_removable_paths()
 
     def install(self, snap: Snapshot, clear_destination: bool = True, progress_callback=None, message_callback=None):
         """Installs a snapshot's contents to their original target locations.
@@ -1011,32 +1009,16 @@ class SnapshotCatalogue:
             SourceChangedError: A displaced entry changed after the backup was written; the installation is rolled back.
         """
         with self._access():
-            if expected_plan is not None:
-                if self.path_catalogue != expected_plan.catalogue_path:
-                    raise ValueError("The catalogue changed. Review the folder list and try again.")
-                if clear_destination != expected_plan.clear_destination:
-                    raise ValueError("The installation mode changed. Review the confirmation and try again.")
-
-            snap_id = snap.id if isinstance(snap, Snapshot) else snap
-            stored_snapshot = self._require_snapshot(snap_id)
-            if expected_plan is not None:
-                current = build_installation_plan(stored_snapshot, self.path_catalogue, clear_destination)
-                if current.snapshot_id != expected_plan.snapshot_id or current.associations != expected_plan.associations:
-                    raise ValueError("The associated folders changed. Review the list and try again.")
-
-            # The caller may hold a model loaded before the snapshot was updated.
-            # Installation must use the persisted manifest that matches on-disk data.
-            storage = SnapshotStorage.for_snapshot(stored_snapshot, self.path_catalogue, self.settings)
-            backup = SnapshotInstaller(storage).install(
-                self.settings.install_with_everyone_full_control,
+            return SnapshotInstaller.install_from_catalogue(
+                snap,
+                path_catalogue=self.path_catalogue,
+                settings=self.settings,
+                load_snapshot=self._require_snapshot,
                 clear_destination=clear_destination,
                 progress_callback=progress_callback,
                 message_callback=message_callback,
-                backup_path=self.settings.backup_path if self.settings.bck_before_install_enabled else None,
+                expected_plan=expected_plan,
             )
-            if isinstance(snap, Snapshot):
-                snap.date_last_used = stored_snapshot.date_last_used
-            return SnapshotOperationResult(backup)
 
     def exists(self, snap_id: str) -> bool:
         """Checks if a snapshot with the given ID exists in the catalogue.
@@ -1094,6 +1076,14 @@ class SnapshotCatalogue:
             if self.path_catalogue != path:
                 raise ValueError("The catalogue changed while waiting. Review the selection and try again.")
             yield
+
+    def _reader(self) -> CatalogueReadService:
+        """Bind a query service to the current catalogue selection.
+
+        Returns:
+            CatalogueReadService: Reader using the current path and settings.
+        """
+        return CatalogueReadService(self.path_catalogue, self.settings)
 
     def _backups(self) -> CatalogueBackupService:
         """Build backup dependencies from the current path, settings and lookup.

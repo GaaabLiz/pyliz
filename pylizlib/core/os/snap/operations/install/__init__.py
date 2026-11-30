@@ -1,22 +1,25 @@
 """Staged snapshot installation and top-level merge."""
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from datetime import datetime
 from pathlib import Path
 
 from pylizlib.core.log.pylizLogger import logger
+from pylizlib.core.os.snap.callbacks import MessageCallback, SnapshotPercentCallback
+from pylizlib.core.os.snap.domain import Snapshot, SnapshotInstallationPlan, SnapshotOperationResult, SnapshotSettings
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.backup.verification import verify_displaced_sources
-from pylizlib.core.os.snap.operations.install_planning import (
+from pylizlib.core.os.snap.operations.install.planning import (
     InstallReplacement,
     build_install_journal_payload,
+    build_installation_plan,
     plan_install_merge_entries,
     plan_install_replacements,
     validate_existing_install_targets,
 )
-from pylizlib.core.os.snap.operations.install_staging import stage_install_copies, validate_install_sources
-from pylizlib.core.os.snap.operations.installed_removal import InstalledCopyRemover
+from pylizlib.core.os.snap.operations.install.staging import stage_install_copies, validate_install_sources
+from pylizlib.core.os.snap.operations.removal.service import SnapshotRemovalService
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
@@ -103,6 +106,61 @@ class SnapshotInstaller:
             None: No return value.
         """
         self.storage = storage
+
+    @classmethod
+    def install_from_catalogue(
+        cls,
+        snap: Snapshot | str,
+        *,
+        path_catalogue: Path,
+        settings: SnapshotSettings,
+        load_snapshot: Callable[[str], Snapshot],
+        clear_destination: bool,
+        progress_callback: SnapshotPercentCallback | None,
+        message_callback: MessageCallback | None,
+        expected_plan: SnapshotInstallationPlan | None,
+    ) -> SnapshotOperationResult:
+        """Verify and install the persisted snapshot under the caller's catalogue gate.
+
+        Args:
+            snap (Snapshot | str): Snapshot ID or a previously loaded model.
+            path_catalogue (Path): Catalogue root held by the caller.
+            settings (SnapshotSettings): Live settings for installation and backups.
+            load_snapshot (Callable): Lookup for the current persisted snapshot.
+            clear_destination (bool): Replace complete directories when true, or merge their entries.
+            progress_callback (SnapshotPercentCallback | None): Installation progress observer.
+            message_callback (MessageCallback | None): Installation status observer.
+            expected_plan (SnapshotInstallationPlan | None): Previously confirmed plan.
+
+        Returns:
+            SnapshotOperationResult: Published backup path when installation created a backup.
+        """
+        if expected_plan is not None:
+            if path_catalogue != expected_plan.catalogue_path:
+                raise ValueError("The catalogue changed. Review the folder list and try again.")
+            if clear_destination != expected_plan.clear_destination:
+                raise ValueError("The installation mode changed. Review the confirmation and try again.")
+
+        snap_id = snap.id if isinstance(snap, Snapshot) else snap
+        stored_snapshot = load_snapshot(snap_id)
+        if expected_plan is not None:
+            current = build_installation_plan(stored_snapshot, path_catalogue, clear_destination)
+            if current.snapshot_id != expected_plan.snapshot_id or current.associations != expected_plan.associations:
+                raise ValueError("The associated folders changed. Review the list and try again.")
+
+        # The caller may hold a model loaded before the snapshot was updated.
+        # Installation must use the persisted manifest that matches on-disk data.
+        storage = SnapshotStorage.for_snapshot(stored_snapshot, path_catalogue, settings)
+        backup = cls(storage).install(
+            settings.install_with_everyone_full_control,
+            clear_destination=clear_destination,
+            progress_callback=progress_callback,
+            message_callback=message_callback,
+            backup_path=settings.backup_path if settings.bck_before_install_enabled else None,
+        )
+        if isinstance(snap, Snapshot):
+            snap.date_last_used = stored_snapshot.date_last_used
+        return SnapshotOperationResult(backup)
 
     @coordinated("storage.path_catalogue")
     def install(
@@ -216,7 +274,7 @@ class SnapshotInstaller:
         Returns:
             list[Path] | None: Present registered directories, or None when installation history is unknown.
         """
-        return InstalledCopyRemover(self.storage).get_removable_paths()
+        return SnapshotRemovalService(self.storage).installed_copies.get_removable_paths()
 
     def remove_installed_copies(self, message_callback=None, *, expected_paths: Collection[Path] | None = None) -> Path | None:
         """Delegate removal of installed copies to the registry-aware service.
@@ -228,7 +286,7 @@ class SnapshotInstaller:
         Returns:
             Path | None: Published archive, or None when there were no copies to remove.
         """
-        return InstalledCopyRemover(self.storage).remove_installed_copies(message_callback=message_callback, expected_paths=expected_paths)
+        return SnapshotRemovalService(self.storage).installed_copies.remove_installed_copies(message_callback=message_callback, expected_paths=expected_paths)
 
     def _publish_directories(self, replacements: list[InstallReplacement], clear_destination: bool, journal: SnapshotTransactionJournal) -> None:
         """Publish prepared copies using replacement or the legacy top-level merge.

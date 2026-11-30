@@ -1,0 +1,1 @@
+"""Catalogue queries and statistics."""

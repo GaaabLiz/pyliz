@@ -3,9 +3,9 @@
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
-import pylizlib.core.os.snap.diff as _diff
 import pylizlib.core.os.snap.models.factories as _factories
-import pylizlib.core.os.snap.sorting as _sorting
+import pylizlib.core.os.snap.operations.catalogue.sorting as _sorting
+import pylizlib.core.os.snap.operations.edits.diff as _diff
 import pylizlib.core.os.snap.storage.archives as _storage_archives
 import pylizlib.core.os.snap.storage.metadata as _storage_metadata
 import pylizlib.core.os.snap.storage.paths as _storage_paths
