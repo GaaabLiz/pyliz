@@ -92,19 +92,9 @@ def remove_confirmed_associations(
 
     entries = [{"folder_id": association.folder_id, "destination": str(path)} for association, path in targets]
     journal = SnapshotTransactionJournal.begin(storage.path_snapshot, "remove_associations", {"entries": entries})
-    displaced = {}
     try:
         report_phase(SnapshotOperationPhase.PUBLISHING)
-        for index, (association, path) in enumerate(targets):
-            holding_path = removal_displacement(journal, path, index)
-            assert_no_link_components(path)
-            if not stat.S_ISDIR(path.lstat().st_mode):
-                raise NotADirectoryError(path)
-            if holding_path.exists(follow_symlinks=False):
-                raise FileExistsError(holding_path)
-            rename_and_sync(path, holding_path)
-            displaced[association.directory_name] = holding_path
-            report_progress(100 * (index + 1) // len(targets))
+        displaced = _move_associations_to_holding_paths(journal, targets)
 
         if verify_backup:
             report_phase(SnapshotOperationPhase.VERIFYING)
@@ -117,3 +107,32 @@ def remove_confirmed_associations(
     journal.set_state("commit_decided")
     journal.recover(storage)
     return archive
+
+
+def _move_associations_to_holding_paths(journal: SnapshotTransactionJournal, targets: list[tuple[SnapDirAssociation, Path]]) -> dict[str, Path]:
+    """Move each selected directory beside its original path before commit.
+
+    Args:
+        journal (SnapshotTransactionJournal): Journal that owns the temporary paths.
+        targets (list[tuple[SnapDirAssociation, Path]]): Validated associations in journal entry order.
+
+    Returns:
+        dict[str, Path]: Backup member names paired with the directories moved aside.
+
+    Raises:
+        NotADirectoryError: A selected path no longer names a directory.
+        FileExistsError: A generated holding path is already occupied.
+        OSError: A validated directory could not be moved.
+    """
+    displaced = {}
+    for index, (association, path) in enumerate(targets):
+        holding_path = removal_displacement(journal, path, index)
+        assert_no_link_components(path)
+        if not stat.S_ISDIR(path.lstat().st_mode):
+            raise NotADirectoryError(path)
+        if holding_path.exists(follow_symlinks=False):
+            raise FileExistsError(holding_path)
+        rename_and_sync(path, holding_path)
+        displaced[association.directory_name] = holding_path
+        report_progress(100 * (index + 1) // len(targets))
+    return displaced
