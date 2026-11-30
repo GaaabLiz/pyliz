@@ -26,9 +26,8 @@ from pylizlib.core.os.snap.domain import (
     SnapshotUpdateResult,
     validate_directory_component,
 )
-from pylizlib.core.os.snap.manager import SnapshotManager
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
-from pylizlib.core.os.snap.operations.archives import CatalogueBackupService
+from pylizlib.core.os.snap.operations.archives import CatalogueBackupService, SnapshotArchiveService
 from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
 from pylizlib.core.os.snap.operations.catalogue_reads import collect_catalogue_overview, load_catalogue_snapshots, load_snapshot_by_id
 from pylizlib.core.os.snap.operations.configuration import build_snapshot, configure_snapshot
@@ -660,12 +659,8 @@ class SnapshotCatalogue:
             SnapshotIncompleteError: If any associated source folder is missing. Inspect ``missing_folders``.
         """
         with self._access():
-            snap = self._require_snapshot(snap_id)
-
-            snap_manager = self._manager(snap)
-
-            # Use the existing create_backup method with a specific prefix for export
-            snap_manager.create_backup(destination_path, "export", BackupType.ASSOCIATED_DIRECTORIES, is_export=True, message_callback=message_callback)
+            storage = self._storage_for_export(snap_id)
+            SnapshotArchiveService(storage).create_backup(destination_path, "export", BackupType.ASSOCIATED_DIRECTORIES, is_export=True, message_callback=message_callback)
 
     def export_captured_assoc_dirs(self, snap_id: str, destination_path: Path, message_callback: MessageCallback | None = None) -> None:
         """Export the captured copies as an associated-directory ZIP.
@@ -685,7 +680,7 @@ class SnapshotCatalogue:
         from pylizlib.core.os.snap.operations.backup.creation import BackupCreator
 
         with self._access():
-            storage = self._manager(self._require_snapshot(snap_id))._storage()
+            storage = self._storage_for_export(snap_id)
             BackupCreator(storage).export_captured_associations(destination_path, message_callback)
 
     def export_snapshot(self, snap_id: str, destination_path: Path, message_callback=None):
@@ -704,10 +699,8 @@ class SnapshotCatalogue:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
         with self._access():
-            snap = self._require_snapshot(snap_id)
-
-            snap_manager = self._manager(snap)
-            snap_manager.create_backup(destination_path, "export_snap", BackupType.SNAPSHOT_DIRECTORY, is_export=True, message_callback=message_callback)
+            storage = self._storage_for_export(snap_id)
+            SnapshotArchiveService(storage).create_backup(destination_path, "export_snap", BackupType.SNAPSHOT_DIRECTORY, is_export=True, message_callback=message_callback)
 
     def export_catalogue(self, destination_path: Path, file_name: str = "catalogue_export.zip"):
         """Export the catalogue after verifying the completed ZIP against captured manifests.
@@ -1146,17 +1139,17 @@ class SnapshotCatalogue:
         snapshot = self._require_snapshot(snap_id)
         return SnapshotSynchronizer(SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings))
 
-    def _manager(self, snapshot: Snapshot) -> SnapshotManager:
-        """Construct a manager using current shared settings without copying them.
+    def _storage_for_export(self, snap_id: str) -> SnapshotStorage:
+        """Load the stored snapshot and bind its paths for export.
 
         Args:
-            snapshot (Snapshot): Snapshot model used or mutated by this operation; association identities are retained
-                where documented.
+            snap_id (str): ID of the stored snapshot to export.
 
         Returns:
-            SnapshotManager: SnapshotManager retaining this same settings object rather than copying it.
+            SnapshotStorage: Stored model and validated layout using the current catalogue settings.
         """
-        return SnapshotManager(snapshot, self.path_catalogue, self.settings)
+        snapshot = self._require_snapshot(snap_id)
+        return SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
 
     def _require_snapshot(self, snap_id: str) -> Snapshot:
         """Resolve an ID for operations whose existing contract rejects absence.
