@@ -10,6 +10,7 @@ from pylizlib.core.os.snap.callbacks import CopyProgressCallback, MessageCallbac
 from pylizlib.core.os.snap.callbacks import CopyProgressCallback as ProgressCallback
 from pylizlib.core.os.snap.copy_strategy import DirectoryCopyStrategy, SourceSnapshotProvider
 from pylizlib.core.os.snap.copying.contracts import MetadataCopier
+from pylizlib.core.os.snap.copying.staging import publish_staged_copy, require_absent_copy_destination
 from pylizlib.core.os.snap.integrity import IntegrityManifest, assert_manifest_matches
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks, is_link_or_junction
 
@@ -72,8 +73,7 @@ class ProviderCopySession:
             FileExistsError: A destination or generated staging name already exists or changes before publication.
         """
         destination = Path(destination)
-        if destination.exists() or destination.is_symlink():
-            raise FileExistsError(f"Copy destination '{destination}' already exists.")
+        require_absent_copy_destination(destination)
         assert_no_symlinks(Path(source))
         destination.parent.mkdir(parents=True, exist_ok=True)
 
@@ -84,12 +84,8 @@ class ProviderCopySession:
             self._copy_stable_tree(source, staged, progress_callback, message_callback, observed, metadata_copier)
             if expected_manifest is not None:
                 assert_manifest_matches(dict(expected_manifest), observed or {})
-            if destination.exists() or destination.is_symlink():
-                raise FileExistsError(f"Copy destination '{destination}' was created during copying.")
-            staged.rename(destination)
-            if manifest is not None:
-                manifest.clear()
-                manifest.update(observed or {})
+            require_absent_copy_destination(destination, after_copy=True)
+            publish_staged_copy(staged, destination, manifest=manifest, observed=observed)
         return destination
 
     def _copy_stable_tree(

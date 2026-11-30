@@ -14,6 +14,7 @@ from pylizlib.core.os.snap.callbacks import CopyProgressCallback as ProgressCall
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.copy_strategy import DirectoryCopyStrategy, SourceChangedError, _is_link_or_junction, _remove_tree
 from pylizlib.core.os.snap.copying.session import _FileCopySession
+from pylizlib.core.os.snap.copying.staging import publish_staged_copy, require_absent_copy_destination
 from pylizlib.core.os.snap.integrity import IntegrityManifest, assert_manifest_matches, validate_integrity_manifest
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
 
@@ -94,8 +95,7 @@ class _SequentialFileCopyStrategy(DirectoryCopyStrategy):
         destination = Path(destination)
         if not source.is_dir():
             raise NotADirectoryError(f"Copy source '{source}' is not a directory.")
-        if destination.exists() or destination.is_symlink():
-            raise FileExistsError(f"Copy destination '{destination}' already exists.")
+        require_absent_copy_destination(destination)
 
         # Fail before creating staging if any link, including a dangling one,
         # could be followed by the copy operation.
@@ -243,8 +243,7 @@ class _VerifiedFileCopyStrategy(DirectoryCopyStrategy):
         """
         source = Path(source)
         destination = Path(destination)
-        if destination.exists() or destination.is_symlink():
-            raise FileExistsError(f"Copy destination '{destination}' already exists.")
+        require_absent_copy_destination(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)
 
         for attempt in range(1, self.max_attempts + 1):
@@ -260,13 +259,9 @@ class _VerifiedFileCopyStrategy(DirectoryCopyStrategy):
                 if before == after:
                     if expected_manifest is not None:
                         assert_manifest_matches(dict(expected_manifest), attempt_manifest or {})
-                    if destination.exists() or destination.is_symlink():
-                        raise FileExistsError(f"Copy destination '{destination}' was created during copying.")
+                    require_absent_copy_destination(destination, after_copy=True)
                     assert_no_symlinks(staged)
-                    staged.rename(destination)
-                    if manifest is not None:
-                        manifest.clear()
-                        manifest.update(attempt_manifest or {})
+                    publish_staged_copy(staged, destination, manifest=manifest, observed=attempt_manifest)
                     return destination
             if attempt < self.max_attempts and message_callback:
                 message_callback(f"Sorgente modificata durante la copia; nuovo tentativo {attempt + 1}/{self.max_attempts}.")
