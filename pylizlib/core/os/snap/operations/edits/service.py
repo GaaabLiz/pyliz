@@ -7,9 +7,9 @@ from pathlib import Path
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, SnapEditAction, SnapEditType, Snapshot
+from pylizlib.core.os.snap.models.configuration import get_edits_between_snapshots
 from pylizlib.core.os.snap.models.state import restore_snapshot_model
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
-from pylizlib.core.os.snap.operations.edits.diff import get_edits_between_snapshots
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated
 from pylizlib.core.os.snap.storage.destinations import validate_associations_outside_backups

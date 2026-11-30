@@ -25,17 +25,15 @@ from pylizlib.core.os.snap.domain import (
     SnapshotUpdateResult,
     validate_directory_component,
 )
-from pylizlib.core.os.snap.models.configuration import build_snapshot, configure_snapshot
+from pylizlib.core.os.snap.models.configuration import build_snapshot, configure_snapshot, get_edits_between_snapshots
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.backup.names import parse_backup_filename
 from pylizlib.core.os.snap.operations.backup.service import CatalogueBackupService, SnapshotArchiveService
-from pylizlib.core.os.snap.operations.catalogue.service import CatalogueReadService
-from pylizlib.core.os.snap.operations.catalogue.statistics import collect_catalogue_statistics
-from pylizlib.core.os.snap.operations.edits.diff import get_edits_between_snapshots
+from pylizlib.core.os.snap.operations.catalogue.service import CatalogueReadService, collect_catalogue_statistics
 from pylizlib.core.os.snap.operations.edits.service import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
 from pylizlib.core.os.snap.operations.install.planning import build_installation_plan
-from pylizlib.core.os.snap.operations.lifecycle.service import SnapshotLifecycle
+from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
 from pylizlib.core.os.snap.operations.removal.service import SnapshotRemovalService
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer, SnapshotSyncPlan
 from pylizlib.core.os.snap.operations.transfers.service import CatalogueTransferService

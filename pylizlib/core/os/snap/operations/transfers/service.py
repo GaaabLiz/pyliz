@@ -11,8 +11,7 @@ from typing import Protocol
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.domain import Snapshot, SnapshotCatalogueImportReport, SnapshotSettings
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
-from pylizlib.core.os.snap.operations.transfers.export import export_catalogue_zip
-from pylizlib.core.os.snap.operations.transfers.import_validation import prepare_staged_import, read_imported_snapshot
+from pylizlib.core.os.snap.operations.transfers.archive import export_catalogue_zip, prepare_staged_import, read_imported_snapshot
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.archives import extract_zip
 from pylizlib.core.os.snap.storage.coordination import coordinated

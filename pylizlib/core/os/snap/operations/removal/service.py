@@ -9,8 +9,8 @@ from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.domain import SnapDirAssociation
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase, report_progress
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
-from pylizlib.core.os.snap.operations.backup.verification import verify_displaced_sources
 from pylizlib.core.os.snap.operations.removal.installed import InstalledCopyRemover
+from pylizlib.core.os.snap.storage.archives.contents import verify_displaced_sources
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.storage.journal.removal import removal_displacement

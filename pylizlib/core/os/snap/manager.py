@@ -13,10 +13,10 @@ from pylizlib.core.os.snap.domain import (
 )
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.edits import legacy_associations
-from pylizlib.core.os.snap.operations.edits.metadata import update_metadata_fields
+from pylizlib.core.os.snap.operations.edits.legacy_associations import update_metadata_fields
 from pylizlib.core.os.snap.operations.edits.service import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
-from pylizlib.core.os.snap.operations.lifecycle.service import SnapshotLifecycle
+from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
 from pylizlib.core.os.snap.operations.removal.service import SnapshotRemovalService
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
