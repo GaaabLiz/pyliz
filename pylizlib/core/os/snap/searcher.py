@@ -23,8 +23,6 @@ from enum import Enum
 from pathlib import Path
 from typing import Optional, Protocol
 
-import regex as regex_engine
-
 from pylizlib.core.data.text.models import TimedPattern
 from pylizlib.core.data.text.results import ResultPage as _ResultPage
 from pylizlib.core.data.text.search import TextFileSearcher
@@ -34,6 +32,7 @@ from pylizlib.core.os.snap.catalogue import SnapshotCatalogue
 from pylizlib.core.os.snap.domain import Snapshot
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.search_candidates import collect_snapshot_files
+from pylizlib.core.os.snap.searching import compile_snapshot_regex, matches_snapshot_filename
 from pylizlib.core.os.snap.storage.coordination import observer_callback
 
 
@@ -246,7 +245,7 @@ class SnapshotSearcher:
             Observer exceptions propagate unchanged; file read/decode errors are logged and skipped.
         """
         page = self._new_page(params)
-        compiled_regex = self._compile_regex(params)
+        compiled_regex = compile_snapshot_regex(params)
         if params.query_type == QueryType.REGEX and compiled_regex is None:
             return page.results
 
@@ -288,7 +287,7 @@ class SnapshotSearcher:
             held throughout the scan, so the associations and contents come from
             the same version.
         """
-        pattern = self._compile_regex(params, raise_invalid=True)
+        pattern = compile_snapshot_regex(params, raise_invalid=True)
         with self._catalogue_read():
             if isinstance(self.catalogue, SnapshotCatalogue):
                 stored = self.catalogue.get_by_id(snapshot.id)
@@ -317,7 +316,7 @@ class SnapshotSearcher:
         Raises:
             ValueError: The regular expression is invalid.
         """
-        SnapshotSearcher._compile_regex(params, raise_invalid=True)
+        compile_snapshot_regex(params, raise_invalid=True)
 
     def search_list(
         self,
@@ -345,7 +344,7 @@ class SnapshotSearcher:
             committing results.
         """
         page = self._new_page(params)
-        compiled_regex = self._compile_regex(params)
+        compiled_regex = compile_snapshot_regex(params)
         if params.query_type == QueryType.REGEX and compiled_regex is None:
             return page.results
 
@@ -383,29 +382,6 @@ class SnapshotSearcher:
             _ResultPage: Empty bounded page initialized with the requested global offset and limit.
         """
         return _ResultPage(params.result_offset, params.max_results)
-
-    @staticmethod
-    def _compile_regex(params: SnapshotSearchParams, *, raise_invalid: bool = False) -> Optional[TimedPattern]:
-        """Compile a regex query, with optional propagation of syntax errors.
-
-        Args:
-            params (SnapshotSearchParams): Query, encoding and resource limits; the search observes this live
-                configuration.
-            raise_invalid (bool): Report invalid syntax as a ValueError for callers that need a strict outcome.
-
-        Returns:
-            Optional[TimedPattern]: Compiled regex for REGEX mode, otherwise None; invalid regex syntax is
-                logged and also yields None.
-        """
-        if params.query_type != QueryType.REGEX:
-            return None
-        try:
-            return regex_engine.compile(params.query)
-        except regex_engine.error as error:
-            if raise_invalid:
-                raise ValueError(str(error)) from error
-            logger.error(f"Invalid regex pattern provided: {error}")
-            return None
 
     def _search_in_snapshot_path(
         self,
@@ -468,7 +444,7 @@ class SnapshotSearcher:
                 return True, file_limit_exceeded
 
             if params.search_target == SearchTarget.FILE_NAME:
-                if self._matches(file_path.name, params, compiled_regex, strict=detailed):
+                if matches_snapshot_filename(file_path.name, params, compiled_regex, strict=detailed):
                     page.add(
                         SnapshotSearchResult(
                             file_path=file_path,
@@ -542,39 +518,3 @@ class SnapshotSearcher:
 
         on_chunk = None if on_progress is None else (lambda: on_progress(file_path.name, total_files, processed_files) if on_progress else None)
         return self._text_searcher.search_file(file_path, SnapshotTextOptions(params), compiled_regex, SnapshotMatchPage(page, snapshot_name), on_chunk, strict=strict)
-
-    @staticmethod
-    def _matches(
-        text: str,
-        params: SnapshotSearchParams,
-        compiled_regex: Optional[TimedPattern],
-        *,
-        strict: bool = False,
-    ) -> bool:
-        """Match a filename using the same text and timed-regex rules as content.
-
-        Args:
-            text (str): Filename or text string to match using the selected literal/regex policy.
-            params (SnapshotSearchParams): Query, encoding and resource limits; the search observes this live
-                configuration.
-            compiled_regex (Optional[TimedPattern]): Compiled regex used when literal matching is disabled;
-                None produces no regex matches.
-            strict (bool): Propagate regex timeouts.
-
-        Returns:
-            bool: Whether literal substring or timed regex matching accepts the filename.
-        """
-        if params.query_type == QueryType.TEXT:
-            return params.query in text
-        if compiled_regex is None:
-            return False
-        try:
-            return bool(compiled_regex.search(text, timeout=params.regex_timeout_seconds))
-        except TimeoutError as error:
-            if strict:
-                raise TimeoutError(f"Regex search timed out while checking '{text}'.") from error
-            logger.warning(
-                "Regex search timed out while checking a filename after %.3f seconds",
-                params.regex_timeout_seconds,
-            )
-            return False

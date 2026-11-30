@@ -65,7 +65,7 @@ preserving formats, signatures, return values, and error behavior.
 | Manifest validation and comparison | `integrity.py` |
 | Public queries and path resolution | `searcher.py` |
 | Candidate discovery and suffix filtering | `operations/search_candidates.py` |
-| Live configuration adapters and results | `searching.py` |
+| Query compilation, filename matching, and text search adapters | `searching.py` |
 | Text engine, encoding, windows, and previews | `core/data/text/` |
 | Model restoration and capture state | `model_state.py` |
 | Callback contracts | `callbacks.py` |
