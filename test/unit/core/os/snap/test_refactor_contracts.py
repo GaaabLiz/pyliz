@@ -553,6 +553,53 @@ def test_sync_failure_restores_copies_and_memory_without_rewriting_metadata_byte
     assert list(manager.path_snapshot.glob("*_bck_*")) == []
 
 
+@pytest.mark.parametrize("published", [False, True], ids=["write_failed", "flush_failed"])
+def test_sync_handles_active_metadata_errors_according_to_publication(tmp_path, published):
+    """Restore the prior capture on write failure and finish a published commit through recovery."""
+    from pylizlib.core.os.snap.storage.metadata import MetadataDurabilityError
+
+    source, snapshot, manager = stored_snapshot(tmp_path)
+    association = snapshot.directories[0]
+    stored = manager.path_snapshot / association.directory_name / "value.txt"
+    old_metadata = manager.path_snapshot_json.read_bytes()
+    old_manifest = association.integrity_manifest
+    old_size = association.mb_size
+    old_times = (snapshot.capture_started_at, snapshot.capture_completed_at, snapshot.date_last_modified)
+    (source / "value.txt").write_text("new capture with a different size")
+    write_bytes = SnapshotSerializer.write_bytes
+    error = MetadataDurabilityError(manager.path_snapshot_json, OSError("directory sync failed")) if published else OSError("active metadata write failed")
+
+    def fail_new_metadata(path, contents):
+        """Fail only the write of the new active JSON, leaving rollback writes available."""
+        if path == manager.path_snapshot_json and contents != old_metadata:
+            if published:
+                write_bytes(path, contents)
+            raise error
+        write_bytes(path, contents)
+
+    with patch.object(SnapshotSerializer, "write_bytes", side_effect=fail_new_metadata), pytest.raises(type(error)) as raised:
+        manager.update_associated_dirs_from_system()
+    assert raised.value is error
+
+    if published:
+        assert stored.read_text() == "new capture with a different size"
+        assert association.integrity_manifest is not old_manifest
+        assert list(manager.path_snapshot.rglob("journal.json"))
+        new_metadata = manager.path_snapshot_json.read_bytes()
+        catalogue = api.SnapshotCatalogue(manager.path_catalogue, manager.settings)
+        reloaded = catalogue.get_by_id(snapshot.id)
+        assert reloaded is not None
+        assert reloaded.directories[0].integrity_manifest == association.integrity_manifest
+        assert manager.path_snapshot_json.read_bytes() == new_metadata != old_metadata
+    else:
+        assert stored.read_text() == "stored"
+        assert association.integrity_manifest is old_manifest
+        assert association.mb_size == old_size
+        assert (snapshot.capture_started_at, snapshot.capture_completed_at, snapshot.date_last_modified) == old_times
+        assert manager.path_snapshot_json.read_bytes() == old_metadata
+    assert not list(manager.path_snapshot.rglob("journal.json"))
+
+
 def test_lifecycle_metadata_failure_preserves_old_root_and_manifest_identity(tmp_path):
     """A replacement whose staged JSON fails never moves the original root."""
     from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
