@@ -32,7 +32,7 @@ def test_catalogue_statistics_follow_published_changes(snapshot_workspace: Path)
     )
     catalogue.add(second)
 
-    with patch("pylizlib.core.os.snap.operations.catalogue.statistics.iter_tree_entry_stats_strict", side_effect=AssertionError("captured tree scanned")):
+    with patch("pylizlib.core.os.snap.operations.catalogue.service.iter_tree_entry_stats_strict", side_effect=AssertionError("captured tree scanned")):
         stats = catalogue.get_statistics()
 
     assert stats.catalogue_path == catalogue.path_catalogue

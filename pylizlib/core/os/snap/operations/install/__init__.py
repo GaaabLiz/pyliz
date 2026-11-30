@@ -9,17 +9,18 @@ from pylizlib.core.os.snap.callbacks import MessageCallback, SnapshotPercentCall
 from pylizlib.core.os.snap.domain import Snapshot, SnapshotInstallationPlan, SnapshotOperationResult, SnapshotSettings
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
-from pylizlib.core.os.snap.operations.backup.verification import verify_displaced_sources
 from pylizlib.core.os.snap.operations.install.planning import (
     InstallReplacement,
     build_install_journal_payload,
     build_installation_plan,
     plan_install_merge_entries,
     plan_install_replacements,
+    stage_install_copies,
     validate_existing_install_targets,
+    validate_install_sources,
 )
-from pylizlib.core.os.snap.operations.install.staging import stage_install_copies, validate_install_sources
 from pylizlib.core.os.snap.operations.removal.service import SnapshotRemovalService
+from pylizlib.core.os.snap.storage.archives.contents import verify_displaced_sources
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations

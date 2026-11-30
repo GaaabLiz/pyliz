@@ -12,14 +12,13 @@ from pylizlib.core.os.snap.storage.coordination import catalogue_access, is_acti
 from pylizlib.core.os.snap.storage.journal.edits import _recover_edit
 from pylizlib.core.os.snap.storage.journal.metadata import _refresh_snapshot_model
 from pylizlib.core.os.snap.storage.journal.models import JOURNAL_FILENAME, LOCAL_DESTINATION_OPERATIONS, PORTABLE_JOURNAL_VERSION, TRANSACTION_DIRECTORY, JournalCodec
-from pylizlib.core.os.snap.storage.journal.owner import recovery_owner
-from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
+from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError, recovery_owner
 from pylizlib.core.os.snap.storage.journal.removal import recover_association_removal
 from pylizlib.core.os.snap.storage.journal.replacements import (
     recover_manifest_restore,
     recover_replacements,
 )
-from pylizlib.core.os.snap.storage.journal.tree import _recover_snapshot_tree
+from pylizlib.core.os.snap.storage.journal.swaps import _recover_snapshot_tree
 from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
 

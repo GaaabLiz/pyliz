@@ -11,7 +11,7 @@ from pylizlib.core.os.snap.integrity import assert_manifest_matches, build_integ
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, observer_callback
-from pylizlib.core.os.snap.storage.journal.tree import publish_snapshot_replacement
+from pylizlib.core.os.snap.storage.journal.swaps import publish_snapshot_replacement
 from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage, get_snapshot_path, validate_snapshot_root
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_pending_transactions
 from pylizlib.core.os.snap.storage.tree import assert_destination_outside_source, assert_no_symlinks

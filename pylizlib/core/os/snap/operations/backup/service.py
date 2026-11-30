@@ -4,10 +4,9 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from pylizlib.core.os.snap.domain import SnapshotBackupCleanupPlan, SnapshotBackupInfo, SnapshotSettings
-from pylizlib.core.os.snap.operations.backup.cleanup import apply_backup_cleanup_plan, build_backup_cleanup_plan, delete_backup_archive
 from pylizlib.core.os.snap.operations.backup.creation import SnapshotArchiveService as SnapshotArchiveService
 from pylizlib.core.os.snap.operations.backup.inspection import BackupArchiveInspector, _ArchiveMetadata
-from pylizlib.core.os.snap.operations.backup.inventory import count_backup_archives, list_backup_info
+from pylizlib.core.os.snap.operations.backup.inventory import apply_backup_cleanup_plan, build_backup_cleanup_plan, count_backup_archives, delete_backup_archive, list_backup_info
 from pylizlib.core.os.snap.operations.backup.names import parse_backup_filename
 from pylizlib.core.os.snap.operations.backup.planning import SnapshotLookup
 from pylizlib.core.os.snap.operations.backup.restore import BackupRestorer

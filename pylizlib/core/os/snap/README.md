@@ -11,7 +11,7 @@ preserving formats, signatures, return values, and error behavior.
 | Catalogue API | `SnapshotCatalogue` | `catalogue.py` |
 | Single-snapshot API | `SnapshotManager` | `manager.py` |
 | Catalogue reads and dashboard data | `CatalogueReadService` | `operations/catalogue/` |
-| Capture, duplication, and deletion | `SnapshotLifecycle` | `operations/lifecycle/` |
+| Capture, duplication, and deletion | `SnapshotLifecycle` | `operations/lifecycle.py` |
 | Editing and legacy association updates | `SnapshotEditor` | `operations/edits/` |
 | Installation planning and publication | `SnapshotInstaller` | `operations/install/` |
 | Local and registered directory removal | `SnapshotRemovalService` | `operations/removal/` |

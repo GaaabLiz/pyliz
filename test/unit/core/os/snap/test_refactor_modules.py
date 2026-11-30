@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from pylizlib.core.os.snap.domain import SnapDirAssociation, SnapEditType, Snapshot, SnapshotSortKey
+from pylizlib.core.os.snap.models.configuration import get_edits_between_snapshots
 from pylizlib.core.os.snap.operations.catalogue.sorting import sort_snapshots
-from pylizlib.core.os.snap.operations.edits.diff import get_edits_between_snapshots
 from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
 

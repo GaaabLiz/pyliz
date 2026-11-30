@@ -8,7 +8,7 @@ import pytest
 
 from pylizlib.core.os.snap import SnapDirAssociation, Snapshot, SnapshotSerializer, SnapshotSettings
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
-from pylizlib.core.os.snap.storage.journal import edit_rollback
+from pylizlib.core.os.snap.storage.journal import edits
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError, prepare_snapshot_metadata, recover_storage_transactions
 
 
@@ -113,7 +113,7 @@ RENAME_INTERRUPTS = [(plan, index) for plan, count in [("cycle", 4), ("reuse-rem
 def test_rollback_resumes_after_each_individual_rename(tmp_path, plan, interruption):
     """Every namespace change may be the last completed action before restart."""
     scenario = _scenario(tmp_path, plan, state="rollback_decided")
-    rename = edit_rollback.rename_and_sync
+    rename = edits.rename_and_sync
     calls = 0
 
     def stop_after_rename(source, destination):
@@ -124,7 +124,7 @@ def test_rollback_resumes_after_each_individual_rename(tmp_path, plan, interrupt
         if calls == interruption:
             raise SystemExit("interrupted rename")
 
-    with patch.object(edit_rollback, "rename_and_sync", side_effect=stop_after_rename):
+    with patch.object(edits, "rename_and_sync", side_effect=stop_after_rename):
         with pytest.raises(SystemExit, match="interrupted rename"):
             recover_storage_transactions(scenario.storage)
     recover_storage_transactions(scenario.storage)

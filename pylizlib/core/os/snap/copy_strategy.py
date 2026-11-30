@@ -16,9 +16,8 @@ from pylizlib.core.os.filesystem.fingerprints import fingerprint_tree
 from pylizlib.core.os.filesystem.metadata import TreeMetadataCopier, copy_extended_attributes, copy_posix_owner_group
 from pylizlib.core.os.snap.callbacks import CopyProgressCallback, MessageCallback
 from pylizlib.core.os.snap.callbacks import CopyProgressCallback as ProgressCallback
-from pylizlib.core.os.snap.copying.contracts import MetadataCopier, MetadataCopyCapability
 from pylizlib.core.os.snap.copying.session import _FileCopySession
-from pylizlib.core.os.snap.copying.staging import copy_delegate_to_stage, publish_staged_copy, require_absent_copy_destination
+from pylizlib.core.os.snap.copying.staging import MetadataCopier, MetadataCopyCapability, copy_delegate_to_stage, publish_staged_copy, require_absent_copy_destination
 from pylizlib.core.os.snap.integrity import IntegrityManifest, assert_manifest_matches, validate_integrity_manifest
 from pylizlib.core.os.snap.storage.tree import assert_destination_outside_source, assert_no_symlinks, is_link_or_junction
 from pylizlib.core.os.windows.security import copy_security

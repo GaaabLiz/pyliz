@@ -1,10 +1,11 @@
-"""Publish and roll back a swap without assuming ownership of an occupied name."""
+"""Publish and recover journaled swaps for entries and full snapshot trees."""
 
 from pathlib import Path
 
 from pylizlib.core.os.filesystem.durability import rename_and_sync
 from pylizlib.core.os.filesystem.entries import entry_exists, remove_entry
 from pylizlib.core.os.paths.safety import assert_no_link_components
+from pylizlib.core.os.snap.domain import validate_directory_component
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry, ReplacementPublication
 from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
@@ -302,3 +303,70 @@ def rollback_replacements(journal: SnapshotTransactionJournal, entries: list[Rep
 
     for swap in swaps:
         remove_entry(swap.stage)
+
+
+def _snapshot_replacement(journal: SnapshotTransactionJournal) -> ReplacementEntry:
+    """Derive the only permitted paths for the journaled snapshot-tree swap.
+
+    Args:
+        journal (SnapshotTransactionJournal): Journal scoped to the catalogue root.
+
+    Returns:
+        ReplacementEntry: Replacement using only the validated snapshot ID and workspace.
+    """
+    data = journal.payload["payload"]
+    snapshot_id = validate_directory_component(data.get("snapshot_id"), "transaction snapshot ID")
+    if type(data.get("had_original")) is not bool:
+        raise TransactionRecoveryError("Snapshot-tree journal 'had_original' must be a boolean.")
+    entry: ReplacementEntry = {
+        "folder_id": snapshot_id,
+        "destination": str(journal.scope_root / snapshot_id),
+        "stage": str(journal.workspace / "snapshot"),
+        "backup": str(journal.workspace / "original"),
+        "had_original": data["had_original"],
+    }
+    if "publication" in data:
+        entry["publication"] = data["publication"]
+    return entry
+
+
+def publish_snapshot_replacement(journal: SnapshotTransactionJournal) -> None:
+    """Persist the complete tree's identity and decide publication before moving it.
+
+    Args:
+        journal (SnapshotTransactionJournal): Prepared journal owning the staged and original paths.
+
+    Returns:
+        None: After the snapshot tree has been published and committed.
+    """
+    entry = _snapshot_replacement(journal)
+    entry["publication"] = ReplacementSwap(entry).record()
+    journal.update_payload(publication=entry["publication"])
+    report_phase(SnapshotOperationPhase.PUBLISHING)
+    journal.set_state("commit_decided")
+    ReplacementSwap(entry).publish()
+    journal.set_state("committed")
+
+
+def _recover_snapshot_tree(journal: SnapshotTransactionJournal, state: str) -> None:
+    """Finish or undo a whole-snapshot publication using its private staging tree.
+
+    Args:
+        journal (SnapshotTransactionJournal): Live journal owning the workspace, durable state and cleanup.
+        state (str): Known journal decision.
+
+    Returns:
+        None: After resolving the swap when it is safe to do so.
+
+    Raises:
+        TransactionRecoveryError: The journal is invalid, ambiguous or cannot be recovered safely; unresolved work
+            is retained.
+    """
+    entry = _snapshot_replacement(journal)
+    if state in {"prepared", "rollback_decided"}:
+        rollback_replacements(journal, [entry])
+    else:
+        ReplacementSwap(entry, tracked=journal.tracks_publication, portable=journal.portable_swap).complete(committed=state == "committed")
+        if state == "commit_decided":
+            journal.set_state("committed")
+    journal.cleanup()
