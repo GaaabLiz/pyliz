@@ -3,7 +3,6 @@
 Filesystem workflows live in operations; this module retains public methods,
 legacy metadata-update ordering and the small association add/remove API."""
 
-from collections.abc import Collection
 from pathlib import Path
 
 from pylizlib.core.os.snap.domain import (
@@ -16,6 +15,7 @@ from pylizlib.core.os.snap.operations import legacy_associations
 from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.edits import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
+from pylizlib.core.os.snap.operations.installed_removal import InstalledCopyRemover
 from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
 from pylizlib.core.os.snap.operations.metadata_updates import update_metadata_fields
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer
@@ -256,20 +256,8 @@ class SnapshotManager:
             SnapshotIncompleteError: A selected directory cannot be completely backed up; nothing is removed.
             ValueError: Backup storage is not configured or a registered target is unsafe.
         """
-        self._remove_installed_copies(message_callback=message_callback)
-
-    def _remove_installed_copies(self, message_callback=None, *, expected_paths: Collection[Path] | None = None) -> Path | None:
-        """Remove installed copies and pass the archive path to the catalogue facade.
-
-        Args:
-            message_callback (MessageCallback | None): Optional status observer.
-            expected_paths (Collection[Path] | None): Confirmed removable paths, if supplied by the caller.
-
-        Returns:
-            Path | None: Published archive path when copies were backed up.
-        """
         with catalogue_access(self.path_catalogue):
-            return SnapshotInstaller(self._storage()).remove_installed_copies(message_callback=message_callback, expected_paths=expected_paths)
+            InstalledCopyRemover(self._storage()).remove_installed_copies(message_callback=message_callback)
 
     def get_removable_paths(self) -> list[Path] | None:
         """Return registered, present install directories; None means the history is unknown.
@@ -285,7 +273,7 @@ class SnapshotManager:
             SnapshotBusyError: Another operation owns the catalogue.
         """
         with catalogue_access(self.path_catalogue):
-            return SnapshotInstaller(self._storage()).get_removable_paths()
+            return InstalledCopyRemover(self._storage()).get_removable_paths()
 
     def install(self, enable_everyone_full_control: bool = False, clear_destination: bool = True, progress_callback=None, message_callback=None):
         """Installs the snapshot's contents to their original locations on the filesystem.
