@@ -6,10 +6,10 @@ scans and archive algorithms live in dedicated internal modules."""
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from pylizlib.core.log.pylizLogger import logger
-from pylizlib.core.os.snap.callbacks import MessageCallback, SnapshotPercentCallback
+from pylizlib.core.os.snap.callbacks import MessageCallback, SnapshotPercentCallback, SnapshotProgressCallback
 from pylizlib.core.os.snap.domain import (
     BackupType,
     SnapEditAction,
@@ -42,6 +42,9 @@ from pylizlib.core.os.snap.operations.transfers.service import CatalogueTransfer
 from pylizlib.core.os.snap.storage.catalogue import find_snapshot_directory
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
+
+if TYPE_CHECKING:
+    from pylizlib.core.os.snap.searcher import SnapshotSearchParams, SnapshotSearchReport
 
 
 class SnapshotCatalogue:
@@ -1019,6 +1022,33 @@ class SnapshotCatalogue:
                 message_callback=message_callback,
                 expected_plan=expected_plan,
             )
+
+    def search_snapshot(
+        self,
+        snap_id: str,
+        params: "SnapshotSearchParams",
+        *,
+        on_progress: SnapshotProgressCallback | None = None,
+    ) -> "SnapshotSearchReport":
+        """Search the current stored snapshot and report cancellation or limits.
+
+        Args:
+            snap_id (str): ID of the persisted snapshot.
+            params (SnapshotSearchParams): Query, target and search limits.
+            on_progress (SnapshotProgressCallback | None): Observer that can cancel the scan by returning False.
+
+        Returns:
+            SnapshotSearchReport: Results and any cancellation or limit reached.
+
+        Raises:
+            ValueError: The regex is invalid or the stored tree is unsafe.
+            FileNotFoundError: The snapshot cannot be loaded.
+            SnapshotBusyError: Another operation owns the catalogue and waiting was not requested.
+        """
+        from pylizlib.core.os.snap.operations.search.service import SnapshotSearchService
+
+        service = SnapshotSearchService(self.get_snap_directory_path, lambda: self._access(write=False), load_snapshot=self.get_by_id)
+        return service.search_with_report(snap_id, params, on_progress)
 
     def exists(self, snap_id: str) -> bool:
         """Checks if a snapshot with the given ID exists in the catalogue.

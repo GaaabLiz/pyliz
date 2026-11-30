@@ -21,18 +21,16 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Optional, Protocol
+from typing import TYPE_CHECKING, Optional, Protocol
 
-from pylizlib.core.data.text.results import ResultPage as _ResultPage
 from pylizlib.core.data.text.search import TextFileSearcher
-from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.callbacks import SnapshotProgressCallback
 from pylizlib.core.os.snap.catalogue import SnapshotCatalogue
 from pylizlib.core.os.snap.domain import Snapshot
-from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
-from pylizlib.core.os.snap.operations.search_scan import scan_snapshot_path
-from pylizlib.core.os.snap.searching import compile_snapshot_regex
-from pylizlib.core.os.snap.storage.coordination import observer_callback
+from pylizlib.core.os.snap.operations.search.matching import DETECTION_SAMPLE_BYTES, compile_snapshot_regex
+
+if TYPE_CHECKING:
+    from pylizlib.core.os.snap.operations.search.service import SnapshotSearchService
 
 
 class QueryType(Enum):
@@ -203,7 +201,7 @@ class SnapshotSearcher:
             recovery policy.
     """
 
-    _DETECTION_SAMPLE_BYTES = 8 * 1024
+    _DETECTION_SAMPLE_BYTES = DETECTION_SAMPLE_BYTES
 
     def __init__(self, catalogue: SnapshotCatalogue):
         """Initialize the searcher with the catalogue path lookup it needs.
@@ -243,18 +241,7 @@ class SnapshotSearcher:
             those lines, not every occurrence. Only literal False from the observer cancels the current snapshot.
             Observer exceptions propagate unchanged; file read/decode errors are logged and skipped.
         """
-        page = self._new_page(params)
-        compiled_regex = compile_snapshot_regex(params)
-        if params.query_type == QueryType.REGEX and compiled_regex is None:
-            return page.results
-
-        with self._catalogue_read():
-            snapshot_path = self.catalogue.get_snap_directory_path(snapshot)
-            status = scan_snapshot_path(self._text_searcher, snapshot, snapshot_path, params, compiled_regex, observer_callback(on_progress), page)
-            if status.cancelled:
-                report_phase(SnapshotOperationPhase.CANCELLED)
-        logger.debug("Finished snapshot search snapshot=%s results=%s", snapshot.id, len(page.results))
-        return page.results
+        return self._service().search(snapshot, params, on_progress)
 
     def search_with_report(
         self,
@@ -286,21 +273,7 @@ class SnapshotSearcher:
             held throughout the scan, so the associations and contents come from
             the same version.
         """
-        pattern = compile_snapshot_regex(params, raise_invalid=True)
-        with self._catalogue_read():
-            if isinstance(self.catalogue, SnapshotCatalogue):
-                stored = self.catalogue.get_by_id(snapshot.id)
-                if stored is None:
-                    raise FileNotFoundError(f"Could not load stored snapshot '{snapshot.id}'.")
-                snapshot = stored
-            snapshot_path = self.catalogue.get_snap_directory_path(snapshot)
-
-            # Allow one extra match to distinguish a full page from a truncated one.
-            page = _ResultPage(params.result_offset, params.max_results + 1)
-            status = scan_snapshot_path(self._text_searcher, snapshot, snapshot_path, params, pattern, observer_callback(on_progress), page, detailed=True)
-        if status.cancelled:
-            report_phase(SnapshotOperationPhase.CANCELLED)
-        return SnapshotSearchReport(page.results[: params.max_results], status.cancelled, page.full, status.file_limit_exceeded)
+        return self._service().search_with_report(snapshot, params, on_progress)
 
     @staticmethod
     def validate_query(params: SnapshotSearchParams) -> None:
@@ -342,19 +315,7 @@ class SnapshotSearcher:
             snapshot, so later snapshots may still be searched. Encoding retry discards the failed file attempt before
             committing results.
         """
-        page = self._new_page(params)
-        compiled_regex = compile_snapshot_regex(params)
-        if params.query_type == QueryType.REGEX and compiled_regex is None:
-            return page.results
-
-        callback = observer_callback(on_progress)
-        with self._catalogue_read():
-            for snapshot in snapshots:
-                if page.full:
-                    break
-                snapshot_path = self.catalogue.get_snap_directory_path(snapshot)
-                scan_snapshot_path(self._text_searcher, snapshot, snapshot_path, params, compiled_regex, callback, page)
-        return page.results
+        return self._service().search_list(snapshots, params, on_progress)
 
     @contextmanager
     def _catalogue_read(self) -> Iterator[None]:
@@ -369,15 +330,18 @@ class SnapshotSearcher:
         else:
             yield
 
-    @staticmethod
-    def _new_page(params: SnapshotSearchParams) -> _ResultPage[SnapshotSearchResult]:
-        """Create a result page using the caller's pagination limits.
-
-        Args:
-            params (SnapshotSearchParams): Query, encoding and resource limits; the search observes this live
-                configuration.
+    def _service(self) -> SnapshotSearchService:
+        """Bind the legacy adapter without expanding the path-only protocol.
 
         Returns:
-            _ResultPage[SnapshotSearchResult]: Empty page initialized with the requested global offset and limit.
+            SnapshotSearchService: Search service for the current catalogue or path provider.
         """
-        return _ResultPage(params.result_offset, params.max_results)
+        from pylizlib.core.os.snap.operations.search.service import SnapshotSearchService
+
+        load_snapshot = self.catalogue.get_by_id if isinstance(self.catalogue, SnapshotCatalogue) else None
+        return SnapshotSearchService(
+            self.catalogue.get_snap_directory_path,
+            self._catalogue_read,
+            load_snapshot=load_snapshot,
+            text_searcher=self._text_searcher,
+        )

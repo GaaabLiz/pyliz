@@ -13,8 +13,8 @@ from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.callbacks import SnapshotProgressCallback
 from pylizlib.core.os.snap.domain import Snapshot
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
-from pylizlib.core.os.snap.operations.search_candidates import collect_snapshot_files
-from pylizlib.core.os.snap.searching import matches_snapshot_filename, search_snapshot_file
+from pylizlib.core.os.snap.operations.search.candidates import collect_snapshot_files
+from pylizlib.core.os.snap.operations.search.matching import matches_snapshot_filename, search_snapshot_file
 
 if TYPE_CHECKING:
     from pylizlib.core.os.snap.searcher import SnapshotSearchParams, SnapshotSearchResult
