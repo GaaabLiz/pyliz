@@ -75,7 +75,7 @@ def test_backup_count_shares_zip_detection_with_listing(tmp_path):
 
     with (
         patch.object(catalogue, "get_all", side_effect=AssertionError("snapshot metadata read")),
-        patch("pylizlib.core.os.snap.operations.archives.validate_zip_archive") as validate_zip,
+        patch("pylizlib.core.os.snap.operations.backup.inventory.validate_zip_archive") as validate_zip,
         patch("pylizlib.core.os.snap.operations.archives.CatalogueBackupService._read_archive_metadata") as read_archive_metadata,
     ):
         assert catalogue.get_backup_count() == 1
