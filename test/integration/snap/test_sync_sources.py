@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from pylizlib.core.os.snap import SnapshotCatalogue, SnapshotSettings, SourceChangedError
+from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 
 
 @pytest.fixture
@@ -108,6 +109,46 @@ def test_sync_checks_empty_staging_even_if_live_source_returns(populated_snapsho
     with pytest.raises(SourceChangedError, match="staged update would empty"):
         catalogue.sync_with_result(snap_id, expected_plan=plan)
     assert (stored[1] / "data").read_text() == "captured"
+
+
+@pytest.mark.parametrize("during_backup", [False, True], ids=["before_backup", "during_backup"])
+def test_sync_rechecks_confirmed_sources_around_automatic_backup(populated_snapshot, monkeypatch, during_backup):
+    catalogue, snap_id, paths, stored = populated_snapshot
+    backups = catalogue.path_catalogue.parent / "backups"
+    catalogue.settings.backup_path = backups
+    catalogue.settings.backup_pre_modify = True
+    plan = catalogue.get_sync_plan(snap_id)
+    source_file = paths[1] / "data"
+    metadata = stored[0].parent / catalogue.settings.json_filename
+    old_metadata = metadata.read_bytes()
+
+    if during_backup:
+        create_backup = SnapshotArchiveService.create_backup
+
+        def back_up_then_empty_source(self, *args, **kwargs):
+            archive = create_backup(self, *args, **kwargs)
+            source_file.unlink()
+            return archive
+
+        monkeypatch.setattr(SnapshotArchiveService, "create_backup", back_up_then_empty_source)
+    else:
+        source_file.unlink()
+
+    def unexpected_copy(*args, **kwargs):
+        pytest.fail("Synchronization started copying after the confirmed plan changed.")
+
+    monkeypatch.setattr(type(catalogue.settings.copy_strategy), "copy_directory", unexpected_copy)
+    with pytest.raises(SourceChangedError, match="local folders or the update impact changed"):
+        catalogue.sync_with_result(snap_id, expected_plan=plan)
+
+    archives = list(backups.glob("*.zip"))
+    if during_backup:
+        assert len(archives) == 1
+        assert "beforeUpdateLocal" in archives[0].name
+    else:
+        assert archives == []
+    assert (stored[1] / "data").read_text() == "captured"
+    assert metadata.read_bytes() == old_metadata
 
 
 def test_nested_zero_byte_file_is_not_an_empty_source(populated_snapshot):
