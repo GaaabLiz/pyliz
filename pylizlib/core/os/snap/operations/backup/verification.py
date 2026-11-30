@@ -8,9 +8,8 @@ from pathlib import Path
 
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.copy_strategy import SourceChangedError
-from pylizlib.core.os.snap.operations.backup.associations import association_identities
-from pylizlib.core.os.snap.operations.backup.contents import validate_archived_associations
-from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME, parse_backup_manifest
+from pylizlib.core.os.snap.storage.archives.contents import validate_archived_associations
+from pylizlib.core.os.snap.storage.archives.manifest import BACKUP_MANIFEST_NAME, association_identities, parse_backup_manifest
 from pylizlib.core.os.snap.storage.metadata import SnapshotJsonCodec
 from pylizlib.core.os.snap.storage.tree import iter_tree_entries_strict
 

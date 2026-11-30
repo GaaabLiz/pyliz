@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, SnapEditAction, SnapEditType, Snapshot
-from pylizlib.core.os.snap.operations.backup_manifest import build_backup_manifest
 from pylizlib.core.os.snap.storage import original_paths
+from pylizlib.core.os.snap.storage.archives.manifest import build_backup_manifest
 
 
 def test_relative_association_keeps_its_creation_directory_after_chdir(tmp_path, monkeypatch):

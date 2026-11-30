@@ -27,8 +27,8 @@ from pylizlib.core.os.snap.domain import (
     validate_directory_component,
 )
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
-from pylizlib.core.os.snap.operations.archives import CatalogueBackupService, SnapshotArchiveService
-from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
+from pylizlib.core.os.snap.operations.backup.names import parse_backup_filename
+from pylizlib.core.os.snap.operations.backup.service import CatalogueBackupService, SnapshotArchiveService
 from pylizlib.core.os.snap.operations.catalogue_reads import collect_catalogue_overview, load_catalogue_snapshots, load_snapshot_by_id
 from pylizlib.core.os.snap.operations.configuration import build_snapshot, configure_snapshot
 from pylizlib.core.os.snap.operations.edits import SnapshotEditor
@@ -677,11 +677,9 @@ class SnapshotCatalogue:
             SnapshotIncompleteError: A declared captured directory is missing.
             SnapshotBusyError: Another operation owns the catalogue.
         """
-        from pylizlib.core.os.snap.operations.backup.creation import BackupCreator
-
         with self._access():
             storage = self._storage_for_export(snap_id)
-            BackupCreator(storage).export_captured_associations(destination_path, message_callback)
+            SnapshotArchiveService(storage).export_captured_associations(destination_path, message_callback)
 
     def export_snapshot(self, snap_id: str, destination_path: Path, message_callback=None):
         """Exports the entire snapshot directory (the internal backup) to a zip file.

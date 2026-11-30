@@ -12,12 +12,12 @@ from pylizlib.core.os.snap.domain import BackupType, Snapshot, SnapshotSettings
 from pylizlib.core.os.snap.manager import SnapshotManager
 from pylizlib.core.os.snap.operations.backup import creation
 from pylizlib.core.os.snap.operations.backup.inspection import BackupArchiveInspector
+from pylizlib.core.os.snap.operations.backup.names import parse_backup_filename
 from pylizlib.core.os.snap.operations.backup.planning import RestorePlanner
 from pylizlib.core.os.snap.operations.backup.restore import AssociationRestorer
-from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME, ArchivedAssociation, build_backup_manifest
-from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
 from pylizlib.core.os.snap.operations.import_validation import read_imported_snapshot
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
+from pylizlib.core.os.snap.storage.archives.manifest import BACKUP_MANIFEST_NAME, ArchivedAssociation, build_backup_manifest
 
 
 def test_inspector_uses_embedded_identity_and_preserves_strict_precedence(tmp_path, caplog):
@@ -47,7 +47,7 @@ def test_creator_injected_clock_and_concurrent_collision(tmp_path, monkeypatch, 
     """Retrying a concurrent writer retains its bytes and the captured timestamp."""
     manager = SnapshotManager(Snapshot("snapshot", "name", ""), tmp_path / "catalogue")
     manager.create()
-    creator = creation.BackupCreator(manager._storage(), now=lambda: datetime(2026, 1, 2, 3, 4, 5))
+    creator = creation.SnapshotArchiveService(manager._storage(), now=lambda: datetime(2026, 1, 2, 3, 4, 5))
     write = creation._write_verified_zip_exclusive
     collisions = []
 

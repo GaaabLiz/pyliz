@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
-from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
+from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.backup.verification import verify_displaced_sources
 from pylizlib.core.os.snap.operations.install_planning import (
     InstallReplacement,

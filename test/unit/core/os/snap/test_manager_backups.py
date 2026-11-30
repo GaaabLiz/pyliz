@@ -154,7 +154,7 @@ class TestSnapshotManagerBackups(SnapshotManagerTestHelper):
             real_write(archive, *args, **kwargs)
             raise OSError("backup write interrupted")
 
-        with patch("pylizlib.core.os.snap.operations.archives.datetime") as mock_datetime:
+        with patch("pylizlib.core.os.snap.operations.backup.creation.datetime") as mock_datetime:
             mock_datetime.now.return_value.strftime.return_value = "20261105_120000"
             mgr.create_backup(BACKUP_PATH, "atomic", BackupType.SNAPSHOT_DIRECTORY)
             published = next(BACKUP_PATH.glob("*.zip"))
@@ -172,7 +172,7 @@ class TestSnapshotManagerBackups(SnapshotManagerTestHelper):
         mgr = self._mgr(snap)
         mgr.create()
 
-        with patch("pylizlib.core.os.snap.operations.archives.datetime") as mock_datetime:
+        with patch("pylizlib.core.os.snap.operations.backup.creation.datetime") as mock_datetime:
             mock_datetime.now.return_value.strftime.return_value = "20261105_120000"
             first = mgr.create_backup(BACKUP_PATH, "same_second", BackupType.SNAPSHOT_DIRECTORY)
             first_bytes = first.read_bytes()
@@ -186,7 +186,7 @@ class TestSnapshotManagerBackups(SnapshotManagerTestHelper):
         with zipfile.ZipFile(second) as archive:
             self.assertEqual(archive.read("created_after_first_backup.txt"), b"second backup data")
 
-        from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
+        from pylizlib.core.os.snap.operations.backup.names import parse_backup_filename
 
         parsed = parse_backup_filename(second)
         self.assertEqual(parsed.snapshot_id, snap.id)

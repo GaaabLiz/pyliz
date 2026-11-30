@@ -10,7 +10,7 @@ from pylizlib.core.os.filesystem.directories import remove_directory_or_move_to_
 from pylizlib.core.os.filesystem.tree import is_link_or_junction
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.domain import SnapDirAssociation
-from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
+from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations

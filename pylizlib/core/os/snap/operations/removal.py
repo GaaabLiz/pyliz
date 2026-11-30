@@ -8,7 +8,7 @@ from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.domain import SnapDirAssociation
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase, report_progress
-from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
+from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.backup.verification import verify_displaced_sources
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations

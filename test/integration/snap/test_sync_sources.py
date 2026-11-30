@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from pylizlib.core.os.snap import SnapshotCatalogue, SnapshotSettings, SourceChangedError
-from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
+from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
 
 
 @pytest.fixture
