@@ -6,72 +6,27 @@ preserving formats, signatures, return values, and error behavior.
 
 ## Where to start
 
-| Need | Module to read |
-|---|---|
-| API for one snapshot | `manager.py` |
-| Catalogue API, statistics, and backup operations | `catalogue.py` |
-| Catalogue lookups and dashboard overview | `operations/catalogue_reads.py` |
-| Public model, enum, action, and configuration declarations | `domain.py` |
-| Association validation and operations | `association_model.py` |
-| Snapshot validation, metadata, and cloning | `snapshot_model.py` |
-| Creation, duplication, and deletion | `operations/lifecycle.py` |
-| Composing configurations from fields and paths | `operations/configuration.py` |
-| Installing snapshot copies | `operations/install.py` |
-| Removing copies tracked by the installation registry | `operations/installed_removal.py` |
-| Backing up and removing confirmed local associations | `operations/removal.py` |
-| Installation confirmation and swap planning | `operations/install_planning.py` |
-| Checking and staging stored copies for installation | `operations/install_staging.py` |
-| Inspecting live sync sources and emptying risks | `operations/sync_sources.py` |
-| Confirming and applying a sync | `operations/sync.py` |
-| Catalogue statistics | `operations/statistics.py` |
-| Edit planning and execution | `operations/edits.py` |
-| Ordered field-by-field metadata updates | `operations/metadata_updates.py` |
-| Legacy single-directory association changes | `operations/legacy_associations.py` |
-| Compatible backup and restore facade | `operations/archives.py` |
-| Backup detection, listing, and count | `operations/backup/inventory.py` |
-| Confirmed backup cleanup and individual deletion | `operations/backup/cleanup.py` |
-| Archive creation and inspection | `operations/backup/creation.py`, `inspection.py` |
-| Backup source selection and archive members | `operations/backup/sources.py` |
-| Backup content verification | `operations/backup/verification.py`, `contents.py` |
-| Restore preflight and extraction | `operations/backup/restore.py` |
-| Association restore planning | `operations/backup/planning.py` |
-| Staging and publishing restored local associations | `operations/backup/restore_associations.py` |
-| Restoring a stored snapshot tree | `operations/backup/restore_tree.py` |
-| Codec and rules for archived associations | `operations/backup_manifest.py`, `backup/associations.py` |
-| Backup name generation and parsing | `operations/backup_names.py` |
-| Snapshot and catalogue transfers | `operations/transfers.py` |
-| Imported metadata validation and legacy migration | `operations/import_validation.py` |
-| Catalogue ZIP export and verification | `operations/catalogue_export.py` |
-| Paths contained in storage | `storage/paths.py` |
-| Strict scanning and symlink policies | `core/os/filesystem/tree.py`; delegates in `storage/tree.py` |
-| Directory publication and cleanup | `storage/publication.py` |
-| ZIP read and write primitives | `core/os/archives/zip/`; delegates in `storage/archives.py` |
-| Default limits for ZIP import and restore | `storage/archive_limits.py` |
-| Snapshot JSON conversion | `storage/metadata.py` |
-| Protected file descriptors and atomic writes | `core/os/filesystem/atomic.py` |
-| Catalogue entry scanning | `storage/catalogue.py` |
-| Dependencies for a single operation | `storage/context.py` |
-| Journal persistence and facade | `storage/transactions.py` |
-| Operation coordination and recovery | `storage/coordination.py`; reusable native locks in `core/os/filesystem/locking.py` |
-| Recovery codecs, dispatch, and handlers | `storage/recovery/` |
-| Persistent installed-destination registry | `storage/install_registry.py` |
-| Copying an association into its storage | `storage/association.py` |
-| Public strategy contracts and classes | `copy_strategy.py` |
-| Copy strategy selection for live settings | `copying/selection.py` |
-| Staged copy delegation, destination checks, and publication | `copying/staging.py` |
-| Sequential and verified implementations | `copying/file_strategies.py` |
-| Extended metadata copy implementation | `copying/metadata_strategy.py` |
-| Provider, sessions, and metadata capabilities | `copying/provider.py`, `copying/session.py`, `copying/contracts.py` |
-| Manifest validation and comparison | `integrity.py` |
-| Public queries and path resolution | `searcher.py` |
-| Candidate discovery and suffix filtering | `operations/search_candidates.py` |
-| Scan limits and cancellation within a snapshot | `operations/search_scan.py` |
-| Query compilation, filename matching, and text search adapters | `searching.py` |
-| Text engine, encoding, windows, and previews | `core/data/text/` |
-| Model restoration and capture state | `model_state.py` |
-| Callback contracts | `callbacks.py` |
-| Association comparison and sorting | `diff.py`, `sorting.py` |
-| Randomized example generation | `factories.py` |
+| Need | Entry point | Package |
+|---|---|---|
+| Catalogue API | `SnapshotCatalogue` | `catalogue.py` |
+| Single-snapshot API | `SnapshotManager` | `manager.py` |
+| Catalogue reads and dashboard data | `CatalogueReadService` | `operations/catalogue/` |
+| Capture, duplication, and deletion | `SnapshotLifecycle` | `operations/lifecycle/` |
+| Editing and legacy association updates | `SnapshotEditor` | `operations/edits/` |
+| Installation planning and publication | `SnapshotInstaller` | `operations/install/` |
+| Local and registered directory removal | `SnapshotRemovalService` | `operations/removal/` |
+| Synchronization from live sources | `SnapshotSynchronizer` | `operations/sync/` |
+| Backup listing, cleanup, and restore | `CatalogueBackupService` | `operations/backup/` |
+| Writing backup and snapshot archives | `SnapshotArchiveService` | `operations/backup/` |
+| Catalogue ZIP export and snapshot imports | `CatalogueTransferService` | `operations/transfers/` |
+| Search | `SnapshotSearchService` | `operations/search/` |
+| Journal persistence and recovery | `SnapshotTransactionJournal`, `SnapshotRecoveryService` | `storage/journal/` |
+
+Public models stay in `domain.py` and use the implementations in `models/`.
+`copying/` implements the directory-copy strategies. `storage/` owns layout,
+metadata, catalogue coordination, destination policy, and the snapshot ZIP
+format used by backups and transfers. Start with a feature's service and follow
+its collaborators for planning, staging, or publication.
 
 Paths beginning with `core/` are relative to `pylizlib/`. The other paths are
 relative to this package. General-purpose primitives do not import `snap` and
@@ -86,8 +41,8 @@ can be used with other data and filesystems. In particular:
 - `core/data/text/` reads text and collects matches through structural contracts.
 
 Policies for IDs, reserved names, associations, legacy formats, and commit
-states remain in `snap`. The old storage modules remain available as
-compatibility adapters; shared code has a single implementation.
+states live in `snap`. Historical public imports delegate to their canonical
+implementations.
 
 Metadata writes prepare a temporary file in the same directory, flush its
 contents, preserve the previous bytes in a `.previous` sidecar, and publish it
@@ -185,6 +140,14 @@ selection remain available.
 
 ## Content search
 
+Use `catalogue.search_snapshot(snapshot_id, params, on_progress=callback)`
+to search a snapshot by ID and get a `SnapshotSearchReport`. The catalogue
+validates the query before acquiring access and reloads the snapshot under the
+same gate held throughout the scan. An unavailable snapshot ID raises
+`FileNotFoundError`. Use `run_snapshot_operation()` for wait and phase feedback.
+`SnapshotSearcher(catalogue)` uses the same service and also supports searching
+a supplied list of snapshots.
+
 `SnapshotSearchParams` reads in chunks and limits candidates to `max_files`
 (default 10,000), results to `max_results` (default 1,000), and displayed text
 per line to `max_line_preview_chars` (default 4,096). Pagination uses
@@ -262,7 +225,7 @@ directory is missing or not configured, the count is zero.
 captures the supplied sources and returns the saved snapshot. The caller
 supplies the snapshot ID; new association IDs use the catalogue's current
 `SnapshotSettings.folder_id_length`. Configuration from fields lives in
-`operations/configuration.py`. The resulting model goes through
+`models/configuration.py`. The resulting model goes through
 `SnapshotCatalogue.add()`, which uses the same capture workflow as
 `SnapshotManager.create()`.
 
@@ -412,7 +375,7 @@ large copy, publication, or restore algorithms. Services receive explicit
 dependencies and do not inherit from a general-purpose manager.
 
 The catalogue acquires access before calling the read workflows in
-`operations/catalogue_reads.py`. These workflows coordinate recovery and
+`operations/catalogue/`. These workflows coordinate recovery and
 delegate metadata loading to `storage/catalogue.py`. The overview keeps the
 gate across reading snapshots, measuring them, and listing backups. It passes
 the snapshots it already loaded to the statistics calculation.
@@ -429,8 +392,8 @@ The contracts are limited to the capabilities in use:
   public ABCs and runtime type checks.
 - `SnapshotMetadata` describes saving, reading, partial updates, and access to
   the bytes needed for recovery. The default adapter is the serializer.
-- `SnapshotPathLookup` describes the only catalogue capability required by
-  search; the historical constructor signature remains available.
+- `SnapshotPathLookup` is the path-only contract accepted by the historical
+  search adapter. The catalogue supplies locking and lookup by ID to the service.
 - `SnapshotLookup` provides the lookup used by association restore.
 - `CatalogueQuery` exposes the reads needed for ZIP transfers.
 - `MetadataCopyCapability` lets the extended strategy keep the source stable

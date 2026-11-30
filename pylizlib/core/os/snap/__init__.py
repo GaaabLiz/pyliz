@@ -1,7 +1,7 @@
 """Public snapshot API, retaining original exports and class identities.
 
-operations contains lifecycle, edit, install, sync, backup and transfer flows.
-storage contains snapshot layout, metadata adapters and versioned recovery.
+Feature services live in operations. Model implementations live in models.
+Storage owns snapshot layout, metadata adapters and journal recovery.
 General path, filesystem, Windows, ZIP and text mechanisms live in their dedicated
 pylizlib.core packages. Model construction normalizes source paths without a
 recursive size scan; Windows mapped-drive normalization can query the OS.
