@@ -3,14 +3,35 @@
 import json
 import zipfile
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.domain import BackupType, SnapshotBackupInfo, SnapshotSettings, validate_directory_component
-from pylizlib.core.os.snap.operations.archives import _ArchiveMetadata
 from pylizlib.core.os.snap.operations.backup.manifest import parse_legacy_associations_manifest
-from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME, parse_backup_manifest
+from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME, ArchivedAssociation, parse_backup_manifest
 from pylizlib.core.os.snap.operations.backup_manifest import LEGACY_ASSOCIATED_DIRECTORIES_MANIFEST as ASSOCIATED_DIRECTORIES_MANIFEST
+
+
+@dataclass(frozen=True)
+class _ArchiveMetadata:
+    """Interpretation of one backup ZIP, from its manifest or legacy markers.
+
+    Attributes:
+        info (SnapshotBackupInfo): Normalized backup info, using embedded identity/type before legacy filename
+            hints.
+        associations (tuple[ArchivedAssociation, ...] | None): Embedded ordered associations, or None when restore
+            must consult legacy catalogue metadata.
+        os_created (str | None): Embedded origin OS or None when legacy metadata must supply it.
+        manifest_name (str | None): Recognized metadata member to exclude from restored content, or None for
+            manifest-less legacy backups.
+
+    """
+
+    info: SnapshotBackupInfo
+    associations: tuple[ArchivedAssociation, ...] | None = None
+    os_created: str | None = None
+    manifest_name: str | None = None
 
 
 class BackupArchiveInspector:
