@@ -17,7 +17,7 @@ from pylizlib.core.os.snap.operations.backup.planning import AssociationRestoreT
 from pylizlib.core.os.snap.operations.backup_names import parse_backup_filename
 from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups, validate_backup_separation, validate_destructive_destinations
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
-from pylizlib.core.os.snap.storage.archives import extract_zip, validate_zip_archive
+from pylizlib.core.os.snap.storage.archives import ZipArchivePreflight, extract_zip, validate_zip_archive
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage, get_snapshot_path
 from pylizlib.core.os.snap.storage.publication import publish_snapshot_tree, validate_staged_snapshot_tree
@@ -341,26 +341,7 @@ class BackupRestorer:
             raise ValueError("Destination remapping is only supported for associated-directories backups.")
 
         logger.info("Restoring backup snapshot=%s type=%s", info.snapshot_id, info.backup_type.name)
-        restore_space_requirements = []
-        if info.backup_type == BackupType.ASSOCIATED_DIRECTORIES:
-            associations, origin_os = self.planner.associations_from(metadata)
-            destinations = self.planner.resolve_destinations(associations, destination_mapping, origin_os, archive_path=backup_zip_path)
-            for association, destination in zip(associations, destinations, strict=True):
-                if not destination.parent.is_dir():
-                    raise FileNotFoundError(f"Parent directory for restore destination '{destination}' does not exist.")
-                required_bytes = preflight.bytes_by_root.get(association.directory_name, 0)
-                restore_space_requirements.append((destination.parent, required_bytes))
-        else:
-            restore_space_requirements.append((self.path_catalogue, preflight.uncompressed_bytes))
-
-        temp_parent = self.settings.archive_temp_directory
-
-        # Put the extracted archive on a destination volume by default so a
-        # large AD restore does not need equivalent space under system temp.
-        if temp_parent is None and info.backup_type == BackupType.ASSOCIATED_DIRECTORIES and destinations:
-            temp_parent = max((destination.parent for destination in destinations), key=lambda path: shutil.disk_usage(path).free)
-        if temp_parent is None:
-            temp_parent = self.path_catalogue
+        temp_parent, restore_space_requirements = self._plan_extraction(backup_zip_path, preflight, metadata, destination_mapping)
         temp_parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".archive_staging_", dir=temp_parent) as temp_dir:
             temp_dir_path = Path(temp_dir)
@@ -379,3 +360,44 @@ class BackupRestorer:
                 self.association_restorer.restore(metadata, temp_dir_path, destination_mapping, archive_path=backup_zip_path)
 
         logger.info("Restored backup snapshot=%s type=%s", info.snapshot_id, info.backup_type.name)
+
+    def _plan_extraction(
+        self,
+        archive_path: Path,
+        preflight: ZipArchivePreflight,
+        metadata: _ArchiveMetadata,
+        destination_mapping: Mapping[str, str | Path] | None,
+    ) -> tuple[Path, list[tuple[Path, int]]]:
+        """Select the extraction directory and budget for copies on the destination volumes.
+
+        Args:
+            archive_path (Path): Input ZIP to keep outside the resolved destinations.
+            preflight (ZipArchivePreflight): Validated member sizes, grouped by archive root.
+            metadata (_ArchiveMetadata): Recognized backup type and association metadata.
+            destination_mapping (Mapping[str, str | Path] | None): Optional AD destination overrides keyed by folder_id.
+
+        Returns:
+            tuple[Path, list[tuple[Path, int]]]: Extraction parent and additional staging bytes by destination parent.
+
+        Raises:
+            FileNotFoundError: A resolved destination has no existing parent directory.
+        """
+        destinations = []
+        space_requirements = []
+        if metadata.info.backup_type == BackupType.ASSOCIATED_DIRECTORIES:
+            associations, origin_os = self.planner.associations_from(metadata)
+            destinations = self.planner.resolve_destinations(associations, destination_mapping, origin_os, archive_path=archive_path)
+            for association, destination in zip(associations, destinations, strict=True):
+                if not destination.parent.is_dir():
+                    raise FileNotFoundError(f"Parent directory for restore destination '{destination}' does not exist.")
+                required_bytes = preflight.bytes_by_root.get(association.directory_name, 0)
+                space_requirements.append((destination.parent, required_bytes))
+        else:
+            space_requirements.append((self.path_catalogue, preflight.uncompressed_bytes))
+
+        temp_parent = self.settings.archive_temp_directory
+        if temp_parent is None and destinations:
+            temp_parent = max((destination.parent for destination in destinations), key=lambda path: shutil.disk_usage(path).free)
+        if temp_parent is None:
+            temp_parent = self.path_catalogue
+        return temp_parent, space_requirements
