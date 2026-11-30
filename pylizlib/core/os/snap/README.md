@@ -16,7 +16,8 @@ preserving formats, signatures, return values, and error behavior.
 | Snapshot validation, metadata, and cloning | `snapshot_model.py` |
 | Creation, duplication, and deletion | `operations/lifecycle.py` |
 | Composing configurations from fields and paths | `operations/configuration.py` |
-| Installing and removing installed copies | `operations/install.py` |
+| Installing snapshot copies | `operations/install.py` |
+| Removing copies tracked by the installation registry | `operations/installed_removal.py` |
 | Installation confirmation and swap planning | `operations/install_planning.py` |
 | Checking and staging stored copies for installation | `operations/install_staging.py` |
 | Inspecting live sync sources and emptying risks | `operations/sync_sources.py` |
