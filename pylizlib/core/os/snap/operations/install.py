@@ -25,6 +25,7 @@ from pylizlib.core.os.snap.operations.install_staging import stage_install_copie
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, InstalledCopyRegistry
+from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry
 from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.transactions import (
     SnapshotTransactionJournal,
@@ -174,17 +175,7 @@ class SnapshotInstaller:
             self._publish_directories(replacements, clear_destination, journal)
 
             if backup_path is not None:
-                names = {association.folder_id: association.directory_name for association in self.storage.snapshot.directories}
-                displaced = {}
-                for entry in journal.payload["payload"]["entries"]:
-                    if entry["had_original"]:
-                        name = names[entry["folder_id"]]
-                        if entry.get("merge_child"):
-                            original_name = entry.get("original_name", Path(entry["destination"]).name)
-                            name = f"{name}/{original_name}"
-                        displaced[name] = Path(entry["backup"])
-                report_phase(SnapshotOperationPhase.VERIFYING)
-                verify_displaced_sources(backup, displaced, merge=not clear_destination)
+                self._verify_preinstall_backup(backup, journal.payload["payload"]["entries"], merge=not clear_destination)
 
             self._apply_windows_permissions(replacements, enable_everyone_full_control, win32security, con)
             journal.set_state("commit_decided")
@@ -430,6 +421,34 @@ class SnapshotInstaller:
             parent = replacement.install_loc.parent if clear_destination else replacement.install_loc
             parent.mkdir(parents=True, exist_ok=True)
         publish_replacements(journal)
+
+    def _verify_preinstall_backup(self, backup: Path | None, entries: list[ReplacementEntry], *, merge: bool) -> None:
+        """Check that the pre-install archive covers the entries displaced by publication.
+
+        Args:
+            backup (Path | None): Published backup, or None if there were no local copies to archive.
+            entries (list[ReplacementEntry]): Journal entries for the published roots or merge children.
+            merge (bool): Whether only the displaced top-level children must match the archive.
+
+        Returns:
+            None: The displaced entries are covered by the backup.
+
+        Raises:
+            SourceChangedError: A displaced entry is missing from the archive or differs from its archived contents.
+        """
+        names = {association.folder_id: association.directory_name for association in self.storage.snapshot.directories}
+        displaced: dict[str, Path] = {}
+        for entry in entries:
+            if not entry["had_original"]:
+                continue
+            archive_member = names[entry["folder_id"]]
+            if entry.get("merge_child"):
+                original_name = entry.get("original_name", Path(entry["destination"]).name)
+                archive_member = f"{archive_member}/{original_name}"
+            displaced[archive_member] = Path(entry["backup"])
+
+        report_phase(SnapshotOperationPhase.VERIFYING)
+        verify_displaced_sources(backup, displaced, merge=merge)
 
     def _apply_windows_permissions(self, replacements: list[InstallReplacement], enabled: bool, win32security, con) -> None:
         """Apply opted-in Windows ACLs, logging individual failures without aborting.
