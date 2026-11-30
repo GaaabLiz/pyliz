@@ -25,7 +25,8 @@ from pylizlib.core.os.snap.operations.install_staging import stage_install_copie
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, InstalledCopyRegistry
-from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry
+from pylizlib.core.os.snap.storage.recovery.metadata import publish_staged_metadata
+from pylizlib.core.os.snap.storage.recovery.models import MetadataPaths, ReplacementEntry
 from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.transactions import (
     SnapshotTransactionJournal,
@@ -65,6 +66,23 @@ class SnapshotInstallMetadataError(RuntimeError):
         self.metadata_field = "date_last_used"
         self.metadata_published = metadata_published
         self.durability_confirmed = durability_confirmed
+
+
+def _adapter_publication_flags(error: Exception) -> tuple[bool | None, bool | None]:
+    """Read the publication and durability outcomes of a failed adapter write.
+
+    Args:
+        error (Exception): Metadata or registry write error that may expose outcome flags.
+
+    Returns:
+        tuple[bool | None, bool | None]: Publication and durability flags. Only boolean values report a known outcome.
+    """
+    published = getattr(error, "published", None)
+    durability_confirmed = getattr(error, "durability_confirmed", None)
+    return (
+        published if type(published) is bool else None,
+        durability_confirmed if type(durability_confirmed) is bool else None,
+    )
 
 
 class SnapshotInstaller:
@@ -472,30 +490,26 @@ class SnapshotInstaller:
                 except Exception as e:
                     logger.error(f"Failed to set permissions on '{install_loc}': {e}")
 
-    def _complete_install_metadata(self, journal: SnapshotTransactionJournal, metadata_info: dict, last_used: datetime, previous_date: datetime | None) -> None:
-        """Publish last-used metadata after the contents have crossed their commit boundary.
+    def _complete_install_metadata(self, journal: SnapshotTransactionJournal, metadata_info: MetadataPaths, last_used: datetime, previous_date: datetime | None) -> None:
+        """Publish last-used metadata and register installed paths after the content commit.
 
         Args:
             journal (SnapshotTransactionJournal): Commit-decided installation journal.
-            metadata_info (dict): Workspace-relative staged metadata filenames.
+            metadata_info (MetadataPaths): Workspace-relative staged metadata filenames and the active JSON basename.
             last_used (datetime): Proposed local date_last_used for this installation.
             previous_date (datetime | None): Prior live value retained if publication fails.
 
         Returns:
-            None: After metadata publication, live-model update and committed state.
+            None: Metadata and registry are published and the journal records the committed state.
 
         Raises:
             SnapshotInstallMetadataError: Contents are installed, while metadata or final journal persistence failed.
                 Publication flags describe the outcome.
         """
         try:
-            new_metadata = self.storage.metadata.read_bytes(journal.workspace / metadata_info["new"])
-            self.storage.metadata.write_bytes(self.storage.path_snapshot_json, new_metadata)
+            publish_staged_metadata(self.storage, journal.workspace / metadata_info["new"])
         except Exception as error:
-            metadata_published = getattr(error, "published", None)
-            durability_confirmed = getattr(error, "durability_confirmed", None)
-            metadata_published = metadata_published if type(metadata_published) is bool else None
-            durability_confirmed = durability_confirmed if type(durability_confirmed) is bool else None
+            metadata_published, durability_confirmed = _adapter_publication_flags(error)
             self.storage.snapshot.date_last_used = last_used if metadata_published is True else previous_date
             raise SnapshotInstallMetadataError(metadata_published, durability_confirmed) from error
 
@@ -504,10 +518,7 @@ class SnapshotInstaller:
             registry_records = [InstalledCopy(record["folder_id"], Path(record["path"])) for record in journal.payload["payload"].get("installed_destinations", [])]
             InstalledCopyRegistry(self.storage.path_catalogue).register(self.storage.snapshot.id, registry_records)
         except Exception as error:
-            metadata_published = getattr(error, "published", None)
-            metadata_published = metadata_published if type(metadata_published) is bool else None
-            durability_confirmed = getattr(error, "durability_confirmed", None)
-            durability_confirmed = durability_confirmed if type(durability_confirmed) is bool else None
+            metadata_published, durability_confirmed = _adapter_publication_flags(error)
             metadata_error = SnapshotInstallMetadataError(metadata_published, durability_confirmed)
             metadata_error.metadata_field = "installed_destinations"
             raise metadata_error from error
