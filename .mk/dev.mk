@@ -98,8 +98,7 @@ docs:
 .PHONY: docs-snap
 docs-snap:
 	uv run --group docs pdoc -o temp_local/docs_snap_preview -d $(PDOC_DOCFORMAT) \
-		pylizlib/core/os/snap/*.py pylizlib.core.os.snap.operations \
-		pylizlib.core.os.snap.storage pylizlib.core.os.snap.copying \
+		pylizlib.core.os.snap \
 		pylizlib.core.os.paths pylizlib.core.os.filesystem \
 		pylizlib.core.os.windows pylizlib.core.os.archives pylizlib.core.data.text
 
