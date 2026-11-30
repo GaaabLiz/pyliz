@@ -118,11 +118,12 @@ with multiple owners in an older registry requires reinstallation to establish
 which snapshot owns it before automatic removal.
 
 Removal of registered copies first creates an AD backup of their current local
-state. It requires `SnapshotSettings.backup_path`; if it is unset or backup
-creation fails, no directory is deleted. After each successful removal, that
-path is removed from the registry; errors leave paths that still exist
-registered. An interruption during removal leaves the entry marked as pending
-and requires review before retrying.
+state. It requires `SnapshotSettings.backup_path` and a successful backup before
+touching the selected directories. Each copy is marked pending before removal
+and unregistered afterward. If directory removal raises an error, the remover
+checks the local path before updating the registry. It keeps surviving
+directories registered and unregisters those confirmed absent. Any record
+still marked pending requires review before retrying.
 
 After prompting the user with `get_removable_paths()`, pass the confirmed paths
 as `expected_paths` to `remove_installed_copies_with_result()`. The library checks
