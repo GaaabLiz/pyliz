@@ -12,6 +12,7 @@ import pytest
 
 from pylizlib.core.os.snap import BackupType, SequentialFileCopyStrategy, SnapDirAssociation, Snapshot, SnapshotCatalogue, SnapshotIntegrityError, SnapshotManager, SnapshotSerializer, SnapshotSettings
 from pylizlib.core.os.snap.operations import archives
+from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, InstalledCopyRegistry
 
 
 def _captured_snapshot(workspace: Path):
@@ -264,6 +265,42 @@ def test_import_migrates_legacy_storage_name_and_manifest(snapshot_workspace: Pa
     assert snapshot is not None
     catalogue.install(snapshot)
     assert (original_path / "settings.txt").read_bytes() == b"legacy content"
+
+
+@pytest.mark.parametrize("batch", [False, True], ids=["snapshot", "catalogue"])
+def test_import_resets_install_history_before_staging(snapshot_workspace: Path, batch: bool) -> None:
+    """Both import entry points reset stale installation records before staging."""
+    source_catalogue, snapshot, _, archive = _captured_snapshot(snapshot_workspace)
+    if batch:
+        archive = source_catalogue.export_catalogue(snapshot_workspace / "exports")
+        assert archive is not None
+
+    receiver = SnapshotCatalogue(snapshot_workspace / "receiver", SnapshotSettings())
+    former_destination = snapshot_workspace / "previously-installed"
+    former_destination.mkdir()
+    previous_file = former_destination / "payload"
+    previous_file.write_bytes(b"previous installation")
+    registry = InstalledCopyRegistry(receiver.path_catalogue)
+    registry.set(snapshot.id, [InstalledCopy(snapshot.directories[0].folder_id, former_destination)])
+
+    class FailDuringStaging(SequentialFileCopyStrategy):
+        def copy_directory(self, *args, **kwargs):
+            assert registry.get(snapshot.id) == []
+            raise OSError("import staging failed")
+
+    receiver.settings.copy_strategy = FailDuringStaging()
+    if batch:
+        report = receiver.import_catalogue_with_report(archive)
+        assert report.imported == []
+        assert report.skipped == []
+        assert report.failed == {snapshot.id: "import staging failed"}
+    else:
+        with pytest.raises(OSError, match="import staging failed"):
+            receiver.import_snapshot(archive)
+
+    assert registry.get(snapshot.id) == []
+    assert not (receiver.path_catalogue / snapshot.folder_name).exists()
+    assert previous_file.read_bytes() == b"previous installation"
 
 
 def test_catalogue_import_reports_each_snapshot_outcome(snapshot_workspace: Path) -> None:
