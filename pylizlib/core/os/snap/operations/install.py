@@ -1,7 +1,6 @@
 """Staged snapshot installation, legacy merge and installed-copy removal."""
 
 import hashlib
-import shutil
 import stat
 from collections.abc import Collection
 from datetime import datetime
@@ -10,9 +9,7 @@ from pathlib import Path
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.directories import remove_directory_or_move_to_temp
 from pylizlib.core.os.filesystem.tree import is_link_or_junction
-from pylizlib.core.os.snap.callbacks import report_directory_progress
 from pylizlib.core.os.snap.domain import SnapDirAssociation
-from pylizlib.core.os.snap.integrity import SnapshotIntegrityError
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.backup.creation import verify_displaced_sources
@@ -24,6 +21,7 @@ from pylizlib.core.os.snap.operations.install_planning import (
     plan_install_replacements,
     validate_existing_install_targets,
 )
+from pylizlib.core.os.snap.operations.install_staging import stage_install_copies, validate_install_sources
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, InstalledCopyRegistry
@@ -33,7 +31,6 @@ from pylizlib.core.os.snap.storage.transactions import (
     prepare_snapshot_metadata,
     recover_storage_transactions,
 )
-from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
 from pylizlib.core.os.windows.security import grant_everyone_full_control
 
 
@@ -150,7 +147,7 @@ class SnapshotInstaller:
         total_dirs = len(self.storage.snapshot.directories)
 
         report_phase(SnapshotOperationPhase.VALIDATING)
-        self._preflight()
+        validate_install_sources(self.storage)
 
         previous_date = self.storage.snapshot.date_last_used
         last_used = datetime.now()
@@ -168,7 +165,7 @@ class SnapshotInstaller:
             )
             journal.update_payload(metadata=metadata_info)
             report_phase(SnapshotOperationPhase.COPYING)
-            self._stage_directories(replacements, total_dirs, progress_callback, message_callback)
+            stage_install_copies(self.storage, replacements, total_dirs, progress_callback, message_callback)
 
             if not clear_destination:
                 journal.update_payload(entries=plan_install_merge_entries(replacements))
@@ -401,92 +398,6 @@ class SnapshotInstaller:
             used_ids.add(folder_id)
             associations.append(SnapDirAssociation(index=index, original_path=path.as_posix(), folder_id=folder_id))
         return associations
-
-    def _preflight(self) -> None:
-        """Validate stored sources and manifests before copying.
-
-        Returns:
-            None: No return value.
-
-        Raises:
-            FileNotFoundError: A required source, stored association or metadata entry is absent.
-            SnapshotIntegrityError: Captured and expected content differ in paths, entry types, sizes or SHA-256
-                values.
-        """
-
-        # Preflight
-        for dir_assoc in self.storage.snapshot.directories:
-            source_dir = self.storage.child_path(dir_assoc.directory_name)
-            if not source_dir.exists() or not source_dir.is_dir():
-                raise FileNotFoundError(f"Source directory '{source_dir}' does not exist inside the snapshot.")
-            assert_no_symlinks(source_dir)
-            if dir_assoc.integrity_manifest is None:
-                if not self.storage.settings.allow_unverified_legacy_snapshots:
-                    raise SnapshotIntegrityError(f"Snapshot association '{dir_assoc.folder_id}' has no integrity manifest; refusing unverified installation.")
-                logger.warning(
-                    "Snapshot association '%s' has no integrity manifest; content verification is unavailable.",
-                    dir_assoc.folder_id,
-                )
-
-    def _stage_directories(self, replacements: list[InstallReplacement], total_dirs: int, progress_callback, message_callback) -> None:
-        """Prepare and verify every copy before replacing any live destination.
-
-        Args:
-            replacements (list[InstallReplacement]): Complete ordered replacement plan, including target, staging and
-                backup paths.
-            total_dirs (int): Total associations receiving equal weight in aggregate progress.
-            progress_callback (SnapshotPercentCallback | None): Optional observer receiving integer aggregate
-                percentage from 0 through 100; return values do not cancel the operation.
-            message_callback (MessageCallback | None): Optional status observer receiving one message string; its
-                exceptions propagate according to the calling operation.
-
-        Returns:
-            None: No return value.
-
-        Raises:
-            RuntimeError: The requested operation cannot complete; a wrapped failure retains its original cause where
-                documented.
-        """
-        associations = {association.folder_id: association for association in self.storage.snapshot.directories}
-        for i, replacement in enumerate(replacements):
-            dir_assoc = associations[replacement.folder_id]
-            source_dir = self.storage.child_path(dir_assoc.directory_name)
-            staging_dir = replacement.staging_dir
-
-            def copy_progress(copied_bytes: int, total_bytes: int) -> None:
-                """Adapt verified-copy byte counts to snapshot percentage notifications.
-
-                Args:
-                    copied_bytes (int): Bytes copied so far for the current directory, before clamping aggregate progress.
-                    total_bytes (int): Estimated total bytes for progress; completed notifications use actual copied bytes,
-                        including zero-byte trees.
-
-                Returns:
-                    None: No return value.
-                """
-                report_directory_progress(progress_callback, i, total_dirs, copied_bytes, total_bytes)
-
-            logger.info(f"Copying '{source_dir}' to staging '{staging_dir}'")
-            try:
-                assert_no_symlinks(source_dir)
-                self.storage.settings.copy_strategy.copy_directory(
-                    source_dir,
-                    staging_dir,
-                    progress_callback=copy_progress if progress_callback else None,
-                    message_callback=message_callback,
-                    expected_manifest=dir_assoc.integrity_manifest,
-                )
-                assert_no_symlinks(staging_dir)
-            except SnapshotIntegrityError:
-                if staging_dir.exists():
-                    shutil.rmtree(staging_dir)
-                raise
-            except Exception as e:
-                if staging_dir.exists():
-                    shutil.rmtree(staging_dir)
-                raise RuntimeError(f"Failed to copy to staging '{staging_dir}': {e}") from e
-
-            # La strategia ha verificato il manifest prima di pubblicare lo staging.
 
     def _publish_directories(self, replacements: list[InstallReplacement], clear_destination: bool, journal: SnapshotTransactionJournal) -> None:
         """Publish prepared copies using replacement or the legacy top-level merge.
