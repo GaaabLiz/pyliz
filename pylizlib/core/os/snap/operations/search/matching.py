@@ -17,6 +17,9 @@ if TYPE_CHECKING:
     from pylizlib.core.os.snap.searcher import SnapshotSearchParams, SnapshotSearchResult
 
 
+DETECTION_SAMPLE_BYTES = 8 * 1024
+
+
 class SnapshotTextOptions:
     """Expose live parameters without copying mutable callback-visible settings.
 

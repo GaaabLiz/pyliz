@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from pylizlib.core.data.text.results import ResultPage
 from pylizlib.core.os import snap
-from pylizlib.core.os.snap.searcher import SnapshotSearchResult, _ResultPage
+from pylizlib.core.os.snap.searcher import SnapshotSearchResult
 from pylizlib.core.os.snap.storage import original_paths
 from pylizlib.core.os.snap.storage.path_identity import same_filesystem_entry
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal
@@ -109,7 +110,7 @@ def test_journal_state_names_do_not_impose_a_transition_graph(tmp_path, monkeypa
 
 def test_file_page_retry_does_not_consume_parent_offset():
     """A failed decode attempt cannot retain matches or consume the global page."""
-    parent = _ResultPage(offset_remaining=1, limit=2)
+    parent = ResultPage(offset_remaining=1, limit=2)
     result = SnapshotSearchResult(Path("file"), "query", "snapshot")
     failed_attempt = parent.fork()
     failed_attempt.add(result)

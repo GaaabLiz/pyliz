@@ -9,7 +9,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Protocol
 
 from pylizlib.core.data.gen import gen_random_string
-from pylizlib.core.os.snap.domain import SnapshotSettings
+from pylizlib.core.os.snap.domain import Snapshot, SnapshotSettings
 from pylizlib.core.os.snap.operations.archives import SnapshotIncompleteError
 from pylizlib.core.os.snap.operations.backup.inspection import _ArchiveMetadata
 from pylizlib.core.os.snap.storage.archives.manifest import ArchivedAssociation
