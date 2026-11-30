@@ -6,13 +6,16 @@ from unittest.mock import Mock
 
 import pytest
 
+from pylizlib.core.data.text.results import ResultPage
+from pylizlib.core.data.text.search import TextFileSearcher
 from pylizlib.core.os.snap.catalogue import SnapshotCatalogue
 from pylizlib.core.os.snap.domain import BackupType, Snapshot, SnapshotSettings
 from pylizlib.core.os.snap.manager import SnapshotManager
 from pylizlib.core.os.snap.model_state import CapturedContentState
 from pylizlib.core.os.snap.operations.edits import SnapshotEditor
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer
-from pylizlib.core.os.snap.searcher import SnapshotSearcher, SnapshotSearchParams, _ResultPage
+from pylizlib.core.os.snap.searcher import SnapshotSearcher, SnapshotSearchParams
+from pylizlib.core.os.snap.searching import search_snapshot_file
 from pylizlib.core.os.snap.storage.transactions import TransactionRecoveryError
 
 
@@ -87,6 +90,6 @@ def test_chunk_observer_truthiness_is_checked_at_each_chunk(tmp_path):
     path = tmp_path / "text"
     path.write_text("abcdef", encoding="utf-8")
     observer = AlternatingObserver()
-    SnapshotSearcher(None)._search_in_file(path, SnapshotSearchParams("absent", chunk_size=1), None, "snapshot", _ResultPage(0, 10), observer, 1, 1)
+    search_snapshot_file(TextFileSearcher(), path, SnapshotSearchParams("absent", chunk_size=1), None, "snapshot", ResultPage(0, 10), observer, 1, 1)
     assert observer.checks == 6
     assert observer.calls == 3
