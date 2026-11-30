@@ -10,14 +10,16 @@ from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.tree import iter_files_strict
 from pylizlib.core.os.paths.safety import assert_no_link_components
+from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.copy_strategy import SourceChangedError
-from pylizlib.core.os.snap.domain import SnapDirAssociation
+from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation
 from pylizlib.core.os.snap.integrity import IntegrityManifest
 from pylizlib.core.os.snap.model_state import CapturedContentState
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
+from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.destinations import validate_associations_outside_backups
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
-from pylizlib.core.os.snap.storage.coordination import coordinated
+from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated
 from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, prepare_snapshot_metadata, recover_storage_transactions
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
@@ -106,6 +108,27 @@ class SnapshotSynchronizer:
             None: No return value.
         """
         self.storage = storage
+
+    def apply_catalogue_sync(self, message_callback: MessageCallback | None, *, expected_plan: SnapshotSyncPlan | None) -> Path | None:
+        """Confirm the plan, publish any automatic backup, and refresh the stored copies.
+
+        The update rechecks the accepted plan after backup and again before publication.
+
+        Args:
+            message_callback (MessageCallback | None): Status observer for the update.
+            expected_plan (SnapshotSyncPlan | None): Previously approved plan, if any.
+
+        Returns:
+            Path | None: Published pre-update archive when automatic backup is enabled.
+        """
+        with catalogue_access(self.storage.path_catalogue):
+            plan = self.check_plan(expected_plan)
+            settings = self.storage.settings
+            backup = None
+            if settings.bck_before_modify_enabled:
+                backup = SnapshotArchiveService(self.storage).create_backup(settings.backup_path, "beforeUpdateLocal", BackupType.SNAPSHOT_DIRECTORY)
+            self.update_associated_dirs_from_system(message_callback=message_callback, expected_plan=plan)
+            return backup
 
     def get_plan(self) -> SnapshotSyncPlan:
         """Inspect current source roots and report which stored directories would be emptied.
