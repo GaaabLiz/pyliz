@@ -31,7 +31,7 @@ The project is both an importable library and a source for optional application 
 
 The main public entry points are `SnapshotCatalogue`, `SnapshotManager`, `Snapshot`, and `SnapshotSettings`, exported from `pylizlib.core.os.snap`. The catalogue and manager are orchestration facades. Each feature has a service in its own package under `operations/`. Storage owns the on-disk layout and metadata access, with transaction persistence and recovery in `storage/journal/`.
 
-`domain.py` and `copy_strategy.py` retain the historical public class locations and imports. The model declarations and strategy contracts stay in those modules; association and snapshot validation, cloning, and copy algorithms are delegated to `models/` and `copying/`.
+`domain.py` and `copy_strategy.py` retain the historical public class locations and imports. The model declarations and strategy contracts stay in those modules. The public models own validation and cloning. The copy strategies use shared staging, progress and metadata components under `copying/`.
 
 Copy behavior is selected through `SnapshotSettings.copy_strategy` and `copy_metadata_mode`. Captured association contents have integrity manifests. Snapshot creation, edits, synchronization, installation, and restore use staged publication and persistent transaction records where defined by the operation. Backups and exports use versioned ZIP metadata. `SnapshotCatalogue.search_snapshot()` and `SnapshotSearcher` share the same search service and reuse the text-search components.
 
