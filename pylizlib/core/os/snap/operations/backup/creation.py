@@ -5,30 +5,34 @@ import json
 import stat
 import tempfile
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from functools import partial
 from pathlib import Path
 
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.archives.zip.publication import write_verified_zip_exclusive as _write_verified_zip_exclusive
-from pylizlib.core.os.filesystem.tree import is_link_or_junction
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, Snapshot
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
-from pylizlib.core.os.snap.operations.archives import SnapshotIncompleteError
 from pylizlib.core.os.snap.operations.backup.associations import association_identities
 from pylizlib.core.os.snap.operations.backup.contents import validate_archived_associations
+from pylizlib.core.os.snap.operations.backup.sources import (
+    association_source,
+    iter_associated_archive_members,
+    iter_snapshot_archive_members,
+    select_existing_associations,
+    validate_archive_destination,
+)
 from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME, build_backup_manifest, parse_backup_manifest
 from pylizlib.core.os.snap.operations.backup_names import build_backup_filename
 from pylizlib.core.os.snap.storage.archives import validate_zip_archive
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.metadata import SnapshotJsonCodec
-from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage
 from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
-from pylizlib.core.os.snap.storage.tree import assert_no_symlinks, iter_tree_entries_strict
+from pylizlib.core.os.snap.storage.tree import iter_tree_entries_strict
 
 
 def verify_displaced_sources(archive_path: Path | None, displaced: dict[str, Path], *, merge: bool = False, subject: str = "Install destination") -> None:
@@ -247,7 +251,7 @@ class BackupCreator:
             if association_subset is not None:
                 associations = association_subset
             elif only_existing:
-                associations = [association for association in self.storage.snapshot.directories if self._association_target_exists(association)]
+                associations = select_existing_associations(self.storage.snapshot.directories)
                 if not associations:
                     logger.info("Skipped pre-install backup snapshot=%s because no associated destination exists", self.storage.snapshot.id)
                     return None
@@ -260,10 +264,11 @@ class BackupCreator:
                     )
 
             base_zip_name = build_backup_filename(self.storage.snapshot.id, prefix, backup_type, timestamp, is_export)
-            archived_roots = (
-                [self._association_source(association, captured=captured) for association in (associations or [])] if backup_type == BackupType.ASSOCIATED_DIRECTORIES else [self.storage.root_path()]
-            )
-            self._validate_archive_destination(backup_path / base_zip_name, archived_roots)
+            if backup_type == BackupType.ASSOCIATED_DIRECTORIES:
+                archived_roots = [association_source(self.storage, association, captured=captured) for association in (associations or [])]
+            else:
+                archived_roots = [self.storage.root_path()]
+            validate_archive_destination(backup_path / base_zip_name, archived_roots)
 
             report_phase(SnapshotOperationPhase.BACKING_UP)
             backup_path.mkdir(parents=True, exist_ok=True)
@@ -286,51 +291,6 @@ class BackupCreator:
         except Exception as e:
             logger.error(f"Failed to create backup for snapshot '{self.storage.snapshot.id}': {e}")
             raise
-
-    @staticmethod
-    def _association_target_exists(association: SnapDirAssociation) -> bool:
-        """Check path-entry presence without following a dangling symbolic link.
-
-        Args:
-            association (SnapDirAssociation): Association whose original destination is checked.
-
-        Returns:
-            bool: True only when the destination is a real directory; absent entries, files and links are excluded.
-        """
-        try:
-            path = Path(association.original_path)
-            mode = path.lstat().st_mode
-        except FileNotFoundError:
-            return False
-        if is_link_or_junction(path) or not stat.S_ISDIR(mode):
-            return False
-        assert_no_link_components(path)
-        return True
-
-    @staticmethod
-    def _validate_archive_destination(destination: Path, archived_roots: list[Path]) -> None:
-        """Reject a ZIP destination inside any tree that the archive enumerates.
-
-        Args:
-            destination (Path): Target path receiving the copied content or metadata.
-            archived_roots (list[Path]): All source tree roots used to reject a backup destination nested inside
-                archived content.
-
-        Returns:
-            None: No return value.
-
-        Raises:
-            ValueError: A value, path, resource limit or metadata field violates the validation rules described above.
-        """
-        try:
-            resolved_destination = destination.resolve(strict=False)
-            resolved_roots = [(root, root.resolve(strict=False)) for root in archived_roots]
-        except Exception as error:
-            raise ValueError(f"Cannot verify backup destination '{destination}': {error}") from error
-
-        for source_root, resolved_root in resolved_roots:
-            if resolved_destination.is_relative_to(resolved_root):
-                raise ValueError(f"Backup destination '{destination}' is inside archived source '{source_root}'.")
 
     def _write_backup_manifest(
         self,
@@ -383,74 +343,22 @@ class BackupCreator:
                     logger.warning(f"Could not remove unfinished backup manifest '{temporary_path}': {error}")
             raise
 
-    def _association_source(self, association: SnapDirAssociation, *, captured: bool) -> Path:
-        """Resolve the source tree selected for an AD archive.
+    def _files_to_archive(self, backup_type: BackupType, *, associations: list[SnapDirAssociation] | None = None, captured: bool = False) -> Iterator[tuple[Path, Path]]:
+        """Enumerate the members supplied by the source rules for this archive type.
 
         Args:
-            association (SnapDirAssociation): Association supplying both source locations.
-            captured (bool): Select the copy stored in the catalogue.
-
-        Returns:
-            Path: Root of the original or captured association tree.
-        """
-        return self.storage.child_path(association.directory_name) if captured else Path(association.original_path)
-
-    def _files_to_archive(self, backup_type: BackupType, *, associations: list[SnapDirAssociation] | None = None, captured: bool = False):
-        """Enumerate stored or live files using their distinct existing link policies.
-
-        Args:
-            backup_type (BackupType): Whether to archive live associated directories (AD) or the stored snapshot tree
-                (SD).
-            associations (list[SnapDirAssociation] | None): Optional AD subset to enumerate; None selects every
-                association in the snapshot.
-            captured (bool): Read AD content from the stored association trees.
+            backup_type (BackupType): Associated-directory or snapshot-directory archive.
+            associations (list[SnapDirAssociation] | None): Selected associated trees, or None for the snapshot's full list.
+            captured (bool): Read associated archives from captured trees.
 
         Yields:
-            tuple[Path, Path]: Source entry and relative archive name, including empty directories.
-
-        Raises:
-            SnapshotIncompleteError: Required association directories are missing or unexpected archive roots are
-                present; inspect the exception lists.
+            tuple[Path, Path]: Source entry and relative member name.
         """
         if backup_type == BackupType.ASSOCIATED_DIRECTORIES:
-            sources = []
-            missing_folders = []
             source_associations = self.storage.snapshot.directories if associations is None else associations
-            for association in source_associations:
-                folder = self._association_source(association, captured=captured)
-                try:
-                    mode = folder.stat().st_mode
-                except (FileNotFoundError, NotADirectoryError):
-                    missing_folders.append(association.original_path)
-                    continue
-                if not stat.S_ISDIR(mode):
-                    missing_folders.append(association.original_path)
-                    continue
-                sources.append((association, folder))
-
-            if missing_folders:
-                raise SnapshotIncompleteError("Associated-directory backup", missing_folders)
-
-            # Enumerate every source before yielding any member to the ZIP writer.
-            entries = []
-            for association, folder in sources:
-                entries.append((folder, Path(association.directory_name)))
-                try:
-                    for tree_entry in iter_tree_entries_strict(folder):
-                        entries.append((tree_entry, Path(association.directory_name) / tree_entry.relative_to(folder)))
-                except (FileNotFoundError, NotADirectoryError):
-                    missing_folders.append(association.original_path)
-
-            if missing_folders:
-                raise SnapshotIncompleteError("Associated-directory backup", missing_folders)
-
-            yield from entries
+            yield from iter_associated_archive_members(self.storage, source_associations, captured=captured)
         else:
-            snapshot_root = self.storage.root_path()
-            assert_no_symlinks(snapshot_root)
-            assert_no_operational_storage(snapshot_root)
-            for tree_entry in iter_tree_entries_strict(snapshot_root):
-                yield tree_entry, tree_entry.relative_to(self.storage.path_snapshot)
+            yield from iter_snapshot_archive_members(self.storage)
 
     def _validate_written_archive(self, archive: Path, *, backup_type: BackupType) -> None:
         """Apply the restore member and resource checks before publication.
