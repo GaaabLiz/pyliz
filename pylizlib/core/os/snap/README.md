@@ -29,6 +29,7 @@ preserving formats, signatures, return values, and error behavior.
 | Legacy single-directory association changes | `operations/legacy_associations.py` |
 | Compatible backup and restore facade | `operations/archives.py` |
 | Backup detection, listing, and count | `operations/backup/inventory.py` |
+| Confirmed backup cleanup and individual deletion | `operations/backup/cleanup.py` |
 | Archive creation and inspection | `operations/backup/creation.py`, `inspection.py` |
 | Restore planning, staging, and publication | `operations/backup/planning.py`, `restore.py` |
 | Codec and rules for archived associations | `operations/backup_manifest.py`, `backup/associations.py` |

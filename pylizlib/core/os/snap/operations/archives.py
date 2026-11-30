@@ -1,6 +1,5 @@
 """Snapshot backup creation and catalogue restore operations."""
 
-import stat
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -8,8 +7,8 @@ from pathlib import Path
 from typing import Protocol
 
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, Snapshot, SnapshotBackupCleanupPlan, SnapshotBackupInfo, SnapshotSettings
-from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, report_progress
-from pylizlib.core.os.snap.operations.backup.inventory import count_backup_archives, is_backup_archive, list_backup_info
+from pylizlib.core.os.snap.operations.backup.cleanup import apply_backup_cleanup_plan, build_backup_cleanup_plan, delete_backup_archive
+from pylizlib.core.os.snap.operations.backup.inventory import count_backup_archives, list_backup_info
 from pylizlib.core.os.snap.operations.backup_manifest import (
     LEGACY_ASSOCIATED_DIRECTORIES_MANIFEST,
     ArchivedAssociation,
@@ -20,24 +19,6 @@ from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 
 ASSOCIATED_DIRECTORIES_MANIFEST = LEGACY_ASSOCIATED_DIRECTORIES_MANIFEST
-
-
-def _backup_identity(path: Path) -> tuple[int, ...] | None:
-    """Identify one regular archive, skipping missing files and links.
-
-    Args:
-        path (Path): Direct archive path in the configured backup directory.
-
-    Returns:
-        tuple[int, ...] | None: File identity and change markers, or None for an unavailable archive.
-    """
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return None
-    if not stat.S_ISREG(info.st_mode):
-        return None
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 @dataclass(frozen=True)
@@ -358,21 +339,7 @@ class CatalogueBackupService:
         Returns:
             SnapshotBackupCleanupPlan: Exact archives and identities available for confirmation.
         """
-        directory = self.settings.backup_path
-        directory = directory.resolve() if directory is not None else None
-        archives = []
-        if directory is not None:
-            try:
-                directory.stat()
-            except FileNotFoundError:
-                pass
-            else:
-                for backup in self.list_backups(directory):
-                    if not backup.is_export and backup.backup_type in (BackupType.ASSOCIATED_DIRECTORIES, BackupType.SNAPSHOT_DIRECTORY):
-                        identity = _backup_identity(backup.path)
-                        if identity is not None:
-                            archives.append((backup.path, identity))
-        return SnapshotBackupCleanupPlan(self.path_catalogue.resolve(), directory, tuple(archives))
+        return build_backup_cleanup_plan(self.path_catalogue, self.settings.backup_path, self.list_backups)
 
     def clear_confirmed_backups(self, plan: SnapshotBackupCleanupPlan) -> int:
         """Validate every approved archive before deleting any of them under catalogue access.
@@ -386,20 +353,7 @@ class CatalogueBackupService:
         Raises:
             ValueError: The catalogue, backup directory or an approved file has changed.
         """
-        directory = self.settings.backup_path
-        directory = directory.resolve() if directory is not None else None
-        if plan.catalogue_path != self.path_catalogue.resolve() or plan.directory != directory:
-            raise ValueError("The catalogue or backup folder changed. Review the backup list and try again.")
-        for path, identity in plan.archives:
-            if path.parent != directory or _backup_identity(path) != identity:
-                raise ValueError(f"Backup '{path.name}' changed or is missing. Review the backup list and try again.")
-
-        report_phase(SnapshotOperationPhase.PUBLISHING)
-        for index, (path, _) in enumerate(plan.archives, start=1):
-            report_detail(path.name)
-            self.delete_backup(path)
-            report_progress(100 * index // len(plan.archives))
-        return len(plan.archives)
+        return apply_backup_cleanup_plan(self.path_catalogue, self.settings.backup_path, plan, self.delete_backup)
 
     @coordinated("path_catalogue")
     def delete_backup(self, backup_zip_path: Path):
@@ -416,9 +370,7 @@ class CatalogueBackupService:
             ValueError: If the path is absent or is not recognized as a valid ZIP archive.
             OSError: If unlinking the existing archive fails.
         """
-        if not is_backup_archive(backup_zip_path):
-            raise ValueError(f"Provided path '{backup_zip_path}' is not a valid backup file.")
-        backup_zip_path.unlink()
+        delete_backup_archive(backup_zip_path)
 
     def _read_archive_metadata(self, backup_zip_path: Path) -> _ArchiveMetadata:
         """Inspect embedded identity and format without extracting the archive.
