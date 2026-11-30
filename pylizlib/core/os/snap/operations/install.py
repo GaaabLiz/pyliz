@@ -1,30 +1,32 @@
 """Staged snapshot installation, legacy merge and installed-copy removal."""
 
 import hashlib
-import os
 import shutil
 import stat
 from collections.abc import Collection
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.directories import remove_directory_or_move_to_temp
 from pylizlib.core.os.filesystem.tree import is_link_or_junction
 from pylizlib.core.os.snap.callbacks import report_directory_progress
-from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import SnapDirAssociation
 from pylizlib.core.os.snap.integrity import SnapshotIntegrityError
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.archives import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.backup.creation import verify_displaced_sources
 from pylizlib.core.os.snap.operations.destinations import validate_destructive_destinations
+from pylizlib.core.os.snap.operations.install_planning import (
+    InstallReplacement,
+    build_install_journal_payload,
+    plan_install_merge_entries,
+    plan_install_replacements,
+    validate_existing_install_targets,
+)
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, InstalledCopyRegistry
-from pylizlib.core.os.snap.storage.recovery.models import ReplacementEntry
 from pylizlib.core.os.snap.storage.recovery.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.transactions import (
     SnapshotTransactionJournal,
@@ -65,30 +67,6 @@ class SnapshotInstallMetadataError(RuntimeError):
         self.metadata_field = "date_last_used"
         self.metadata_published = metadata_published
         self.durability_confirmed = durability_confirmed
-
-
-@dataclass(frozen=True)
-class InstallReplacement:
-    """Planned installation paths, chosen before staging begins.
-
-    The backup may be absent when the destination did not exist. Its existence
-    retains the legacy decision about whether rollback can restore that target.
-
-    Attributes:
-        install_loc (Path): Absolute lexical target of the installed association.
-        staging_dir (Path): Generated sibling receiving the verified stored content.
-        backup_dir (Path): Generated sibling retaining any previous target.
-        folder_id (str): Non-empty stable association identity; physical storage uses its digest, so it need not
-            be a path component.
-        had_original (bool): Whether lstat observed a target during planning; no path reservation is implied and
-            publication checks for concurrent changes.
-    """
-
-    install_loc: Path
-    staging_dir: Path
-    backup_dir: Path
-    folder_id: str
-    had_original: bool
 
 
 class SnapshotInstaller:
@@ -163,7 +141,7 @@ class SnapshotInstaller:
             operation="install snapshot",
             backup_path=self.storage.settings.backup_path,
         )
-        self._validate_existing_targets()
+        validate_existing_install_targets(self.storage.snapshot)
         recover_storage_transactions(self.storage)
 
         win32security, con = self._permission_backend(enable_everyone_full_control)
@@ -177,9 +155,10 @@ class SnapshotInstaller:
         previous_date = self.storage.snapshot.date_last_used
         last_used = datetime.now()
         backup = None
-        replacements = self._plan_replacements()
-        staging_roots = [rb.staging_dir for rb in replacements]
-        journal = self._begin_install_journal(replacements, staging_roots, clear_destination)
+        replacements = plan_install_replacements(self.storage.snapshot)
+        staging_roots = [replacement.staging_dir for replacement in replacements]
+        journal_payload = build_install_journal_payload(replacements, staging_roots, clear_destination)
+        journal = SnapshotTransactionJournal.begin(self.storage.path_snapshot, "install", journal_payload)
         try:
             metadata_info = prepare_snapshot_metadata(
                 self.storage,
@@ -192,7 +171,7 @@ class SnapshotInstaller:
             self._stage_directories(replacements, total_dirs, progress_callback, message_callback)
 
             if not clear_destination:
-                journal.update_payload(entries=self._plan_merge_entries(replacements))
+                journal.update_payload(entries=plan_install_merge_entries(replacements))
             if backup_path is not None:
                 backup = SnapshotArchiveService(self.storage).create_backup_for_existing_associations(backup_path, "preinstall", message_callback)
             self._publish_directories(replacements, clear_destination, journal)
@@ -449,31 +428,6 @@ class SnapshotInstaller:
                     dir_assoc.folder_id,
                 )
 
-    def _plan_replacements(self) -> list[InstallReplacement]:
-        """Choose unique stage and backup names before publishing the journal.
-
-        Returns:
-            list[InstallReplacement]: Ordered generated staging/backup/target plan; names are checked but not reserved
-                against concurrent writers.
-
-        Raises:
-            FileExistsError: A destination or generated staging name already exists or changes before publication.
-        """
-        replacements = []
-        for association in self.storage.snapshot.directories:
-            install_location = Path(association.original_path).absolute()
-            staging_dir = install_location.with_name(f"{install_location.name}_staging_{gen_random_string(6)}")
-            backup_dir = install_location.with_name(f"{install_location.name}_bck_{gen_random_string(6)}")
-            if staging_dir.exists() or staging_dir.is_symlink() or backup_dir.exists() or backup_dir.is_symlink():
-                raise FileExistsError(f"Could not reserve installation staging names beside '{install_location}'.")
-            try:
-                install_location.lstat()
-                had_original = True
-            except FileNotFoundError:
-                had_original = False
-            replacements.append(InstallReplacement(install_location, staging_dir, backup_dir, association.folder_id, had_original))
-        return replacements
-
     def _stage_directories(self, replacements: list[InstallReplacement], total_dirs: int, progress_callback, message_callback) -> None:
         """Prepare and verify every copy before replacing any live destination.
 
@@ -534,52 +488,6 @@ class SnapshotInstaller:
 
             # La strategia ha verificato il manifest prima di pubblicare lo staging.
 
-    def _plan_merge_entries(self, replacements: list[InstallReplacement]) -> list[ReplacementEntry]:
-        """Record every top-level merge replacement before modifying live copies.
-
-        Args:
-            replacements (list[InstallReplacement]): Complete ordered replacement plan, including target, staging and
-                backup paths.
-
-        Returns:
-            list[ReplacementEntry]: Ordered top-level member replacements preserving unrelated live children; each record belongs
-                to the install journal.
-
-        Raises:
-            FileExistsError: A destination or generated staging name already exists or changes before publication.
-        """
-        entries = []
-        for replacement in replacements:
-            live_root = replacement.install_loc
-            live_names = {item.name for item in live_root.iterdir()} if live_root.is_dir() else set()
-            for staged_item in sorted(replacement.staging_dir.iterdir()):
-                destination = replacement.install_loc / staged_item.name
-                backup = destination.with_name(f"{destination.name}_bck_{gen_random_string(6)}")
-                if backup.exists() or backup.is_symlink():
-                    raise FileExistsError(f"Could not reserve merge backup '{backup}'.")
-                entry: ReplacementEntry = {
-                    "folder_id": replacement.folder_id,
-                    "stage": staged_item.as_posix(),
-                    "stage_root": replacement.staging_dir.as_posix(),
-                    "destination": destination.as_posix(),
-                    "backup": backup.as_posix(),
-                    "had_original": False,
-                    "merge_child": True,
-                }
-                try:
-                    live_stat = destination.lstat()
-                except FileNotFoundError:
-                    pass
-                else:
-                    entry["had_original"] = True
-                    if destination.name not in live_names:
-                        aliases = [name for name in live_names if name.casefold() == destination.name.casefold() and os.path.samestat((live_root / name).lstat(), live_stat)]
-                        if len(aliases) != 1:
-                            raise SourceChangedError(f"Cannot determine the original name of merge destination '{destination}'.")
-                        entry["original_name"] = aliases[0]
-                entries.append(entry)
-        return entries
-
     def _publish_directories(self, replacements: list[InstallReplacement], clear_destination: bool, journal: SnapshotTransactionJournal) -> None:
         """Publish prepared copies using replacement or the legacy top-level merge.
 
@@ -634,41 +542,6 @@ class SnapshotInstaller:
                 except Exception as e:
                     logger.error(f"Failed to set permissions on '{install_loc}': {e}")
 
-    def _begin_install_journal(self, replacements: list[InstallReplacement], staging_roots: list[Path], clear_destination: bool) -> SnapshotTransactionJournal:
-        """Persist every owned replacement path before creating a staging copy.
-
-        Args:
-            replacements (list[InstallReplacement]): Complete ordered installation plan.
-            staging_roots (list[Path]): Generated sibling roots owned by this operation.
-            clear_destination (bool): Replace entire live roots after all staging copies complete when True; False
-                merges by replacing colliding top-level children and retaining unrelated ones.
-
-        Returns:
-            SnapshotTransactionJournal: Prepared installation journal.
-
-        Raises:
-            OSError: If the intent cannot be persisted before changes begin.
-        """
-        journal_payload = {
-            "entries": [],
-            "staging_roots": [path.as_posix() for path in staging_roots],
-            "clear_destination": clear_destination,
-            "installed_destinations": [{"folder_id": replacement.folder_id, "path": replacement.install_loc.as_posix()} for replacement in replacements],
-        }
-        if clear_destination:
-            journal_payload["entries"] = [
-                {
-                    "folder_id": rb.folder_id,
-                    "stage": rb.staging_dir.as_posix(),
-                    "stage_root": rb.staging_dir.as_posix(),
-                    "destination": rb.install_loc.as_posix(),
-                    "backup": rb.backup_dir.as_posix(),
-                    "had_original": rb.had_original,
-                }
-                for rb in replacements
-            ]
-        return SnapshotTransactionJournal.begin(self.storage.path_snapshot, "install", journal_payload)
-
     def _complete_install_metadata(self, journal: SnapshotTransactionJournal, metadata_info: dict, last_used: datetime, previous_date: datetime | None) -> None:
         """Publish last-used metadata after the contents have crossed their commit boundary.
 
@@ -712,24 +585,6 @@ class SnapshotInstaller:
             journal.set_state("committed")
         except Exception as error:
             raise SnapshotInstallMetadataError(True, getattr(error, "durability_confirmed", None)) from error
-
-    def _validate_existing_targets(self) -> None:
-        """Reject existing non-directory targets before installation can replace their entries.
-
-        Returns:
-            None: No return value.
-
-        Raises:
-            NotADirectoryError: An existing install destination is not a real directory.
-        """
-        for association in self.storage.snapshot.directories:
-            path = Path(association.original_path)
-            try:
-                mode = path.lstat().st_mode
-            except FileNotFoundError:
-                continue
-            if not stat.S_ISDIR(mode):
-                raise NotADirectoryError(f"Install destination '{path}' exists but is not a real directory.")
 
     @staticmethod
     def _permission_backend(enable_everyone_full_control: bool):
