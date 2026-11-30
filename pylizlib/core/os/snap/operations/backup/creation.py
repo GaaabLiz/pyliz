@@ -1,10 +1,7 @@
 """Collect snapshot backup members and publish verified archives exclusively."""
 
-import hashlib
 import json
-import stat
 import tempfile
-import zipfile
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from functools import partial
@@ -12,12 +9,8 @@ from pathlib import Path
 
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.archives.zip.publication import write_verified_zip_exclusive as _write_verified_zip_exclusive
-from pylizlib.core.os.paths.safety import assert_no_link_components
-from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, Snapshot
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
-from pylizlib.core.os.snap.operations.backup.associations import association_identities
-from pylizlib.core.os.snap.operations.backup.contents import validate_archived_associations
 from pylizlib.core.os.snap.operations.backup.sources import (
     association_source,
     iter_associated_archive_members,
@@ -25,64 +18,14 @@ from pylizlib.core.os.snap.operations.backup.sources import (
     select_existing_associations,
     validate_archive_destination,
 )
-from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME, build_backup_manifest, parse_backup_manifest
+from pylizlib.core.os.snap.operations.backup.verification import validate_snapshot_backup
+from pylizlib.core.os.snap.operations.backup.verification import verify_displaced_sources as verify_displaced_sources
+from pylizlib.core.os.snap.operations.backup_manifest import BACKUP_MANIFEST_NAME, build_backup_manifest
 from pylizlib.core.os.snap.operations.backup_names import build_backup_filename
 from pylizlib.core.os.snap.storage.archives import validate_zip_archive
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
-from pylizlib.core.os.snap.storage.metadata import SnapshotJsonCodec
 from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
-from pylizlib.core.os.snap.storage.tree import iter_tree_entries_strict
-
-
-def verify_displaced_sources(archive_path: Path | None, displaced: dict[str, Path], *, merge: bool = False, subject: str = "Install destination") -> None:
-    """Compare displaced directories or merge entries with their restorable ZIP members.
-
-    Args:
-        archive_path (Path | None): Published backup, omitted only when no destinations existed.
-        displaced (dict[str, Path]): Archived root names mapped to the journal's saved copies.
-        merge (bool): In merge mode, each root name includes the replaced top-level child.
-        subject (str): Name of the affected directory in discrepancy messages.
-
-    Returns:
-        None: Every displaced file and directory is backed up.
-
-    Raises:
-        SourceChangedError: The displaced entries differ from the completed archive.
-        OSError: The archive or a displaced entry cannot be verified.
-    """
-    if not displaced:
-        return
-    if archive_path is None:
-        raise SourceChangedError("Install destinations appeared after the pre-install backup was prepared.")
-
-    paths = dict(displaced)
-    for member_root, source_root in displaced.items():
-        assert_no_link_components(source_root)
-        if source_root.is_dir():
-            for entry in iter_tree_entries_strict(source_root):
-                paths[f"{member_root}/{entry.relative_to(source_root).as_posix()}"] = entry
-
-    depth = 2 if merge else 1
-    with zipfile.ZipFile(archive_path) as archive:
-        for member in archive.infolist():
-            name = member.filename.rstrip("/")
-            root = "/".join(name.split("/", depth)[:depth])
-            if root not in displaced:
-                continue
-            source = paths.pop(name, None)
-            if source is None or source.is_dir() != member.is_dir():
-                raise SourceChangedError(f"{subject} changed after backup: '{name}'.")
-            if member.is_dir():
-                continue
-            info = source.lstat()
-            if not stat.S_ISREG(info.st_mode) or info.st_size != member.file_size:
-                raise SourceChangedError(f"{subject} changed after backup: '{name}'.")
-            with source.open("rb") as current_file, archive.open(member) as backed_up_file:
-                if hashlib.file_digest(current_file, "sha256").digest() != hashlib.file_digest(backed_up_file, "sha256").digest():
-                    raise SourceChangedError(f"{subject} changed after backup: '{name}'.")
-    if paths:
-        raise SourceChangedError(f"{subject} changed after backup: '{next(iter(paths))}'.")
 
 
 class BackupCreator:
@@ -377,30 +320,7 @@ class BackupCreator:
             max_uncompressed_bytes=self.storage.settings.max_archive_uncompressed_bytes,
         )
         if backup_type == BackupType.SNAPSHOT_DIRECTORY:
-            self._validate_snapshot_archive(archive)
-
-    def _validate_snapshot_archive(self, archive_path: Path) -> None:
-        """Check archived SD contents against the same metadata used by restore.
-
-        Args:
-            archive_path (Path): Closed private ZIP that passed member validation.
-
-        Returns:
-            None: All association roots and available integrity manifests agree with the archived bytes.
-
-        Raises:
-            FileNotFoundError: An association directory is missing from the archive.
-            SnapshotIntegrityError: Archived content differs from a captured manifest.
-            ValueError: Snapshot identity or association metadata does not agree across archive members.
-        """
-        with zipfile.ZipFile(archive_path) as archive:
-            snapshot = SnapshotJsonCodec.decode(archive.read(self.storage.settings.json_filename).decode("utf-8"))
-            manifest = parse_backup_manifest(json.loads(archive.read(BACKUP_MANIFEST_NAME)))
-            if snapshot.id != manifest.snapshot_id or association_identities(snapshot.directories) != association_identities(manifest.associations):
-                raise ValueError("Snapshot-directory metadata does not match the backup manifest.")
-
-            members = {member.filename: member for member in archive.infolist()}
-            validate_archived_associations(archive, snapshot, members)
+            validate_snapshot_backup(archive, self.storage.settings.json_filename)
 
     def _publish_unique_archive(self, backup_path: Path, base_zip_name: str, entries: list[tuple[Path, Path]], backup_type: BackupType, message_callback=None) -> Path:
         """Retry only final-name collisions while retaining exclusive publication.
