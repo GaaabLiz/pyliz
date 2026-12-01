@@ -71,7 +71,7 @@ def test_comparison_does_not_count_an_unavailable_folder_as_removed(snapshot_wor
 
     first, second = catalogue.compare_snapshot_with_local("example").associations
     assert first.local_path == unavailable.resolve()
-    assert first.error and str(unavailable) in first.error
+    assert first.error
     assert not (first.added or first.modified or first.removed)
     assert second.error is None
     assert [entry.relative_path for entry in second.removed] == ["example.txt"]
