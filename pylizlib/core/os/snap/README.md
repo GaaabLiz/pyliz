@@ -148,6 +148,21 @@ clear_managed_backups(). The library checks the selected file identities under
 the catalogue lock before deleting anything. Backups published after the
 selection remain available.
 
+## Compare a snapshot with local files
+
+`catalogue.compare_snapshot_with_local(snapshot_id)` returns a
+`SnapshotComparisonReport` containing each association's local path, optional
+scan error, and separate lists of added, modified and removed files. Modified
+files include both byte sizes. Small text files get an archived-to-local
+unified diff. Binary files, files over 128 KiB or 2,000 lines, and previews
+beyond a 1,000,000-character report budget still count as modified.
+
+A missing or unreadable local directory is reported as an error for that
+association. It does not imply deletion of the captured files. Only file
+contents are compared. Moves appear as an addition and a removal. The
+catalogue read lease protects the stored capture while external processes can
+still modify the local files between reads.
+
 ## Content search
 
 Use `catalogue.search_snapshot(snapshot_id, params, on_progress=callback)`

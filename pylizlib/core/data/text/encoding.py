@@ -53,6 +53,19 @@ class EncodingDetector:
         with file_path.open("rb") as file_stream:
             sample = file_stream.read(self._DETECTION_SAMPLE_BYTES)
 
+        return self.detect_sample(sample, preferred_encoding)
+
+    def detect_sample(self, contents: bytes, preferred_encoding: str | None = None) -> EncodingDecision:
+        """Choose an encoding from a bounded prefix of bytes already in memory.
+
+        Args:
+            contents (bytes): Bytes to inspect, limited to the configured sample size.
+            preferred_encoding (str | None): Explicit codec that bypasses automatic detection.
+
+        Returns:
+            EncodingDecision: Selected codec and binary classification.
+        """
+        sample = contents[: self._DETECTION_SAMPLE_BYTES]
         if preferred_encoding:
             return EncodingDecision(preferred_encoding, False, False)
         if sample.startswith(codecs.BOM_UTF32_LE):
