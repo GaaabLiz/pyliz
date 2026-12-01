@@ -202,6 +202,7 @@ class CatalogueTransferService:
         """
 
         logger.info("Importing snapshot archive=%s destination=%s", zip_path, self.path_catalogue)
+
         # Validate the content and get snapshot.
         with self._extract_archive(zip_path) as temp_dir_path:
             snapshot_to_import = read_imported_snapshot(temp_dir_path, self.settings)

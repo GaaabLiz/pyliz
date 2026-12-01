@@ -331,6 +331,12 @@ class SnapshotRestoreTarget:
 
     An absent identity means the restore will create the destination. For a
     local folder the original path and folder ID come from the archive.
+
+    Attributes:
+        path (Path): Destination path to inspect.
+        identity (tuple[int, ...] | None): Filesystem identity observed during preview.
+        original_path (str | None): Recorded local source path.
+        folder_id (str | None): Stable local association ID.
     """
 
     path: Path
@@ -340,7 +346,11 @@ class SnapshotRestoreTarget:
 
     @property
     def replaces_existing(self) -> bool:
-        """Return whether the destination already existed during planning."""
+        """Return whether the destination already existed during planning.
+
+        Returns:
+            bool: Whether the destination existed during preview.
+        """
         return self.identity is not None
 
 
@@ -351,6 +361,19 @@ class SnapshotRestorePlan:
     Pass the complete plan back to the catalogue to revalidate it before
     replacing any target. An alternative directory is used only for local
     folders. Its destination subdirectories must be absent.
+
+    Attributes:
+        catalogue_path (Path): Catalogue selected for restore.
+        archive_path (Path): Path to the backup ZIP.
+        archive_identity (tuple[int, ...]): Observed archive file identity.
+        backup_type (BackupType): Contents represented by the archive.
+        snapshot_id (str): Snapshot identity recorded by the archive.
+        archive_created_at (datetime | None): Creation timestamp recorded by the archive.
+        snapshot_name (str | None): Stored snapshot name, when available.
+        snapshot_version (str | None): Stored snapshot timestamp, when available.
+        targets (tuple[SnapshotRestoreTarget, ...]): Exact destinations proposed for restore.
+        alternative_directory (Path | None): Existing parent for alternative recovery destinations.
+        backup_directory (Path | None): Configured backup directory during preview.
     """
 
     catalogue_path: Path

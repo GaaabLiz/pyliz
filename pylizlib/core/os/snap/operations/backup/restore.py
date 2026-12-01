@@ -67,7 +67,15 @@ class BackupRestorer:
 
     @coordinated("path_catalogue")
     def get_plan(self, archive_path: Path, alternative_directory: Path | None) -> SnapshotRestorePlan:
-        """Inspect the archive and identify the visible changes without extracting it."""
+        """Inspect the archive and identify the visible changes without extracting it.
+
+        Args:
+            archive_path (Path): Path to the backup ZIP.
+            alternative_directory (Path | None): Existing parent for alternative recovery destinations.
+
+        Returns:
+            SnapshotRestorePlan: Validated restore preview.
+        """
         recover_pending_transactions(self.path_catalogue)
         archive_path = archive_path.absolute()
         identity = _backup_identity(archive_path)
@@ -80,7 +88,17 @@ class BackupRestorer:
         return plan
 
     def _build_plan(self, archive_path: Path, identity: tuple[int, ...], metadata: _ArchiveMetadata, alternative_directory: Path | None) -> SnapshotRestorePlan:
-        """Collect the archived version and the validated destination identities."""
+        """Collect the archived version and the validated destination identities.
+
+        Args:
+            archive_path (Path): Path to the backup ZIP.
+            identity (tuple[int, ...]): Filesystem identity observed during preview.
+            metadata (_ArchiveMetadata): Archive metadata selected by the inspector.
+            alternative_directory (Path | None): Existing parent for alternative recovery destinations.
+
+        Returns:
+            SnapshotRestorePlan: Validated restore preview.
+        """
         info = metadata.info
         if info.backup_type is None or not info.snapshot_id:
             raise ValueError("Could not recognize the backup type or snapshot ID.")
@@ -131,7 +149,14 @@ class BackupRestorer:
 
     @staticmethod
     def _target_identity(path: Path) -> tuple[int, ...] | None:
-        """Capture a destination directory entry without following a link."""
+        """Capture a destination directory entry without following a link.
+
+        Args:
+            path (Path): Destination path to inspect.
+
+        Returns:
+            tuple[int, ...] | None: Filesystem identity, or None if absent.
+        """
         try:
             info = path.lstat()
         except FileNotFoundError:
@@ -140,18 +165,39 @@ class BackupRestorer:
 
     @staticmethod
     def _check_archive(plan: SnapshotRestorePlan) -> None:
-        """Reject an archive replaced or modified after preview."""
+        """Reject an archive replaced or modified after preview.
+
+        Args:
+            plan (SnapshotRestorePlan): Previously accepted restore preview.
+
+        Returns:
+            None: The operation completes without a return value.
+        """
         if _backup_identity(plan.archive_path) != plan.archive_identity:
             raise ValueError("The backup archive changed. Review the restore preview again.")
 
     def _check_targets(self, plan: SnapshotRestorePlan) -> None:
-        """Recheck the archive and target identities immediately before publication."""
+        """Recheck the archive and target identities immediately before publication.
+
+        Args:
+            plan (SnapshotRestorePlan): Previously accepted restore preview.
+
+        Returns:
+            None: The operation completes without a return value.
+        """
         self._check_archive(plan)
         if self.settings.backup_path != plan.backup_directory or any(self._target_identity(target.path) != target.identity for target in plan.targets):
             raise ValueError("A restore destination or the backup folder changed. Review the restore preview again.")
 
     def _preflight(self, archive_path: Path) -> ZipArchivePreflight:
-        """Apply the configured archive limits to both preview and execution."""
+        """Apply the configured archive limits to both preview and execution.
+
+        Args:
+            archive_path (Path): Path to the backup ZIP.
+
+        Returns:
+            ZipArchivePreflight: Accepted archive member and expansion information.
+        """
         return validate_zip_archive(
             archive_path,
             max_entries=self.settings.max_archive_entries,
@@ -217,7 +263,11 @@ class BackupRestorer:
             )
 
             def verify_preview() -> None:
-                """Keep a confirmed restore tied to the preview during staging."""
+                """Keep a confirmed restore tied to the preview during staging.
+
+                Returns:
+                    None: The operation completes without a return value.
+                """
                 if expected_plan is not None:
                     self._check_targets(expected_plan)
 

@@ -129,15 +129,34 @@ class CatalogueBackupService:
         self._restore_backup(backup_zip_path, destination_mapping)
 
     def get_restore_plan(self, backup_zip_path: Path, *, alternative_directory: Path | None = None) -> SnapshotRestorePlan:
-        """Prepare a preview through the same restorer used for execution."""
+        """Prepare a preview through the same restorer used for execution.
+
+        Args:
+            backup_zip_path (Path): Path to the backup ZIP.
+            alternative_directory (Path | None): Existing parent for alternative recovery destinations.
+
+        Returns:
+            SnapshotRestorePlan: Validated restore preview.
+        """
         return self._restorer().get_plan(backup_zip_path, alternative_directory)
 
     def restore_backup_from_plan(self, plan: SnapshotRestorePlan) -> None:
-        """Recheck a confirmed plan and apply it under the catalogue gate."""
+        """Recheck a confirmed plan and apply it under the catalogue gate.
+
+        Args:
+            plan (SnapshotRestorePlan): Previously accepted restore preview.
+
+        Returns:
+            None: The operation completes without a return value.
+        """
         self._restorer().restore(plan.archive_path, None, expected_plan=plan)
 
     def _restorer(self) -> BackupRestorer:
-        """Bind the archive inspector and configured extraction adapter."""
+        """Bind the archive inspector and configured extraction adapter.
+
+        Returns:
+            BackupRestorer: Restorer configured for the current catalogue.
+        """
         return BackupRestorer(self.path_catalogue, self.settings, self.lookup, self.parse_info, extractor=extract_zip)
 
     def _restore_backup(self, backup_zip_path: Path, destination_mapping: Mapping[str, str | Path] | None) -> None:

@@ -147,6 +147,9 @@ class SnapshotCatalogue:
         Args:
             plan (SnapshotRestorePlan): Preview returned by get_restore_plan.
 
+        Returns:
+            None: The operation completes without a return value.
+
         Raises:
             ValueError: The archive, catalogue, or a destination changed after planning.
             OSError: Extraction, validation or publication failed.

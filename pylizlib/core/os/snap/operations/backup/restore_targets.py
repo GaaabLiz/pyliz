@@ -65,6 +65,7 @@ class AssociationRestorer:
             destination_mapping (Mapping[str, str | Path] | None): Overrides keyed by stable folder_id; unmapped AD
                 associations retain their archived source paths.
             archive_path (Path | None): Input ZIP to keep outside the restored directories.
+            before_publish (Callable[[], None] | None): Optional verification callback before changing destinations.
 
         Returns:
             None: No return value.
@@ -84,6 +85,7 @@ class AssociationRestorer:
             tasks (list[AssociationRestoreTask]): Complete AD restore plan with distinct extracted source, sibling
                 staging, target and backup paths.
             archive_path (Path | None): Input ZIP to keep outside the restored directories.
+            before_publish (Callable[[], None] | None): Optional verification callback before changing destinations.
 
         Returns:
             None: No return value.
@@ -185,6 +187,7 @@ class SnapshotTreeRestorer:
             temp_dir_path (Path): Extraction root owned by the surrounding temporary-directory context.
             metadata (_ArchiveMetadata): Validated archive interpretation or staged JSON names used by this operation.
             archive_path (Path | None): Input ZIP to keep outside the replaced snapshot tree.
+            before_publish (Callable[[], None] | None): Optional verification callback before changing destinations.
 
         Returns:
             None: No return value.
