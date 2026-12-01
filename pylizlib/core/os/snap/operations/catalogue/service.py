@@ -37,12 +37,13 @@ class CatalogueReadService:
         self.path_catalogue = path_catalogue
         self.settings = settings
 
-    def load_catalogue_snapshots(self, *, strict: bool = False, require_complete: bool = False) -> list[Snapshot]:
+    def load_catalogue_snapshots(self, *, strict: bool = False, require_complete: bool = False, unreadable_snapshots: list[tuple[Path, str]] | None = None) -> list[Snapshot]:
         """Load snapshot metadata and recover its pending changes under the caller's catalogue gate.
 
         Args:
             strict (bool): Propagate filesystem errors while scanning entries.
             require_complete (bool): Require valid metadata for every candidate directory.
+            unreadable_snapshots (list[tuple[Path, str]] | None): Optional collector for skipped paths and reasons.
 
         Returns:
             list[Snapshot]: Loaded snapshots refreshed by recovery where needed.
@@ -50,7 +51,7 @@ class CatalogueReadService:
         logger.debug("Loading snapshot catalogue path=%s strict=%s require_complete=%s", self.path_catalogue, strict, require_complete)
         SnapshotRecoveryService.recover_pending_transactions(self.path_catalogue)
         report_phase(SnapshotOperationPhase.READING)
-        snapshots = read_catalogue(self.path_catalogue, self.settings, strict=strict, require_complete=require_complete)
+        snapshots = read_catalogue(self.path_catalogue, self.settings, strict=strict, require_complete=require_complete, unreadable_snapshots=unreadable_snapshots)
         for snapshot in snapshots:
             SnapshotRecoveryService.recover_snapshot_transactions(SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings))
         logger.debug("Loaded snapshot catalogue path=%s snapshots=%s", self.path_catalogue, len(snapshots))
@@ -80,6 +81,7 @@ class CatalogueReadService:
         self,
         snapshots: list[Snapshot],
         *,
+        unreadable_snapshots: tuple[tuple[Path, str], ...],
         get_statistics: Callable[[], SnapshotCatalogueStatistics],
         list_backups: Callable[[Path], list[SnapshotBackupInfo]],
     ) -> SnapshotCatalogueView:
@@ -87,6 +89,7 @@ class CatalogueReadService:
 
         Args:
             snapshots (list[Snapshot]): Published snapshots from the current read.
+            unreadable_snapshots (tuple[tuple[Path, str], ...]): Skipped snapshot paths and their read errors.
             get_statistics (Callable[[], SnapshotCatalogueStatistics]): Measure the loaded snapshots.
             list_backups (Callable[[Path], list[SnapshotBackupInfo]]): Read the backup listing for a directory.
 
@@ -112,7 +115,7 @@ class CatalogueReadService:
             except (OSError, ValueError) as error:
                 logger.warning(f"Cannot list backups in '{backup_path}': {error}")
                 backups = None
-        return SnapshotCatalogueView(snapshots, statistics, backups)
+        return SnapshotCatalogueView(snapshots, statistics, backups, unreadable_snapshots)
 
 
 def collect_catalogue_statistics(path_catalogue: Path, snapshots: list[Snapshot], backup_count: int | None) -> SnapshotCatalogueStatistics:

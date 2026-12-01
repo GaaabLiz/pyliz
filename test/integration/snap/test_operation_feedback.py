@@ -190,6 +190,36 @@ def test_access_failure_is_distinct_from_contention(snapshot_workspace: Path) ->
     assert [event.phase for event in events] == [Phase.PREPARING, Phase.CATALOGUE_UNAVAILABLE, Phase.FAILED]
 
 
+def test_overview_reports_unreadable_metadata_and_keeps_valid_snapshots(snapshot_workspace: Path) -> None:
+    """Expose skipped entries from the same scan that supplies the dashboard statistics."""
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", SnapshotSettings())
+    catalogue.create_snapshot(snap_id="valid", name="Valid", directory_paths=[])
+    catalogue.create_snapshot(snap_id="broken", name="Broken", directory_paths=[])
+    broken = catalogue.path_catalogue / "broken"
+    metadata = broken / catalogue.settings.json_filename
+    valid_metadata = metadata.read_bytes()
+    metadata.write_text("{", encoding="utf-8")
+    missing = catalogue.path_catalogue / "missing"
+    missing.mkdir()
+    (catalogue.path_catalogue / "_staging_example").mkdir()
+
+    overview = catalogue.get_overview()
+    assert [snapshot.id for snapshot in overview.snapshots] == ["valid"]
+    assert overview.statistics is not None
+    assert overview.statistics.snapshot_count == 1
+    issues = dict(overview.unreadable_snapshots)
+    assert set(issues) == {broken, missing}
+    assert "line 1" in issues[broken]
+    assert "snapshot.json" in issues[missing]
+    assert metadata.read_text(encoding="utf-8") == "{"
+
+    metadata.write_bytes(valid_metadata)
+    missing.rmdir()
+    repaired = catalogue.get_overview()
+    assert repaired.unreadable_snapshots == ()
+    assert {snapshot.id for snapshot in repaired.snapshots} == {"valid", "broken"}
+
+
 def test_overview_skips_orphaned_entry_without_hiding_valid_snapshots(snapshot_workspace: Path) -> None:
     """Ignore an unreadable entry and preserve the rest of the catalogue listing."""
     catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", SnapshotSettings())

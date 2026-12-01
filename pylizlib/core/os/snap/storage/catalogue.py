@@ -50,7 +50,9 @@ def read_snapshot_by_id(path_catalogue: Path, snap_id: str, settings: SnapshotSe
         return None
 
 
-def read_catalogue(path_catalogue: Path, settings: SnapshotSettings, *, strict: bool = False, require_complete: bool = False) -> list[Snapshot]:
+def read_catalogue(
+    path_catalogue: Path, settings: SnapshotSettings, *, strict: bool = False, require_complete: bool = False, unreadable_snapshots: list[tuple[Path, str]] | None = None
+) -> list[Snapshot]:
     """Retrieves all snapshots from the catalogue.
 
     Args:
@@ -58,6 +60,7 @@ def read_catalogue(path_catalogue: Path, settings: SnapshotSettings, *, strict: 
         settings (SnapshotSettings): Mutable snapshot settings retained by reference; no defensive copy is made.
         strict (bool): Propagate filesystem errors instead of skipping unreadable entries.
         require_complete (bool): Require every candidate snapshot directory to have readable, matching metadata.
+        unreadable_snapshots (list[tuple[Path, str]] | None): Optional collector for skipped paths and reasons.
 
     Returns:
         list[Snapshot]: A list of Snapshot objects found in the catalogue.
@@ -80,6 +83,8 @@ def read_catalogue(path_catalogue: Path, settings: SnapshotSettings, *, strict: 
                 raise
             if require_complete:
                 raise ValueError(f"Cannot read snapshot '{current_dir.name}' for complete catalogue export: {error}") from error
+            if unreadable_snapshots is not None:
+                unreadable_snapshots.append((current_dir, str(error).strip() or type(error).__name__))
             logger.warning(f"Skipping unreadable snapshot entry '{current_dir}': {error}")
     return snapshots
 

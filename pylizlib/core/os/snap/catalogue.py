@@ -420,12 +420,15 @@ class SnapshotCatalogue:
         """Read dashboard data with a single exclusive view of the catalogue.
 
         Returns:
-            SnapshotCatalogueView: Snapshots, statistics and the configured backup listing.
+            SnapshotCatalogueView: Snapshots, statistics, the configured backup listing and unreadable snapshot paths.
         """
         with self._access(write=False):
-            snapshots = self.get_all()
-            return self._reader().collect_catalogue_overview(
+            reader = self._reader()
+            unreadable_snapshots: list[tuple[Path, str]] = []
+            snapshots = reader.load_catalogue_snapshots(unreadable_snapshots=unreadable_snapshots)
+            return reader.collect_catalogue_overview(
                 snapshots,
+                unreadable_snapshots=tuple(unreadable_snapshots),
                 get_statistics=lambda: self.get_statistics(include_backups=False, snapshots=snapshots),
                 list_backups=self.list_backups,
             )

@@ -420,12 +420,14 @@ class SnapshotCatalogueView:
     Attributes:
         snapshots (list[Snapshot]): Current published snapshots.
         statistics (SnapshotCatalogueStatistics | None): Summary when available.
+        unreadable_snapshots (tuple[tuple[Path, str], ...]): Skipped catalogue paths and their read errors.
         backups (list[SnapshotBackupInfo] | None): Backup listing when available.
     """
 
     snapshots: list["Snapshot"]
     statistics: "SnapshotCatalogueStatistics | None"
     backups: list[SnapshotBackupInfo] | None
+    unreadable_snapshots: tuple[tuple[Path, str], ...] = ()
 
     @property
     def backup_count(self) -> int | None:
