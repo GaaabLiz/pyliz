@@ -443,6 +443,84 @@ class SnapshotCatalogueView:
         )
 
 
+class SnapshotDiffStatus(str, Enum):
+    """Availability of a text preview for a file with different bytes."""
+
+    TEXT = "text"
+    BINARY = "binary"
+    TOO_LARGE = "too_large"
+    BUDGET_EXHAUSTED = "budget_exhausted"
+    ENCODING_ONLY = "encoding_only"
+
+
+@dataclass(frozen=True)
+class SnapshotComparedFile:
+    """A file found on just one side of the comparison.
+
+    Attributes:
+        relative_path (str): POSIX path relative to the associated directory.
+        size_bytes (int): Size of the version that exists.
+    """
+
+    relative_path: str
+    size_bytes: int
+
+
+@dataclass(frozen=True)
+class SnapshotModifiedFile:
+    """Two versions at the same relative path with different file contents.
+
+    Attributes:
+        relative_path (str): POSIX path relative to the associated directory.
+        snapshot_size_bytes (int): Size of the archived version.
+        local_size_bytes (int): Size of the current local version.
+        diff_status (SnapshotDiffStatus): Whether the preview is available and why it may be absent.
+        text_diff (str | None): Ready-to-display unified diff, archived to local, when available.
+    """
+
+    relative_path: str
+    snapshot_size_bytes: int
+    local_size_bytes: int
+    diff_status: SnapshotDiffStatus
+    text_diff: str | None = None
+
+
+@dataclass(frozen=True)
+class SnapshotAssociationComparison:
+    """File changes within one captured folder compared with its original path.
+
+    Attributes:
+        folder_id (str): Stable identifier of the association.
+        local_path (Path): Original folder selected by the snapshot.
+        added (tuple[SnapshotComparedFile, ...]): Files only in the local folder.
+        modified (tuple[SnapshotModifiedFile, ...]): Files with different bytes at the same path.
+        removed (tuple[SnapshotComparedFile, ...]): Files only in the captured folder.
+        error (str | None): Scan failure. If present, there are no change claims for this folder.
+    """
+
+    folder_id: str
+    local_path: Path
+    added: tuple[SnapshotComparedFile, ...] = ()
+    modified: tuple[SnapshotModifiedFile, ...] = ()
+    removed: tuple[SnapshotComparedFile, ...] = ()
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class SnapshotComparisonReport:
+    """Results in snapshot association order, including inaccessible folders.
+
+    Attributes:
+        snapshot_id (str): Identifier of the persisted snapshot that was compared.
+        snapshot_name (str): Display name of that snapshot.
+        associations (tuple[SnapshotAssociationComparison, ...]): Per-folder changes or scan errors.
+    """
+
+    snapshot_id: str
+    snapshot_name: str
+    associations: tuple[SnapshotAssociationComparison, ...]
+
+
 @dataclass(frozen=True)
 class SnapshotInstallationPlan:
     """Describe one snapshot's destinations and requested installation mode.

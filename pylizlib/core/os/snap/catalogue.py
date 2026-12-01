@@ -19,6 +19,7 @@ from pylizlib.core.os.snap.domain import (
     SnapshotCatalogueImportReport,
     SnapshotCatalogueStatistics,
     SnapshotCatalogueView,
+    SnapshotComparisonReport,
     SnapshotInstallationPlan,
     SnapshotOperationResult,
     SnapshotRestorePlan,
@@ -31,6 +32,7 @@ from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.backup.names import parse_backup_filename
 from pylizlib.core.os.snap.operations.backup.service import CatalogueBackupService, SnapshotArchiveService
 from pylizlib.core.os.snap.operations.catalogue.service import CatalogueReadService, collect_catalogue_statistics
+from pylizlib.core.os.snap.operations.comparison import SnapshotComparisonService
 from pylizlib.core.os.snap.operations.edits.service import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
 from pylizlib.core.os.snap.operations.install.planning import build_installation_plan
@@ -1059,6 +1061,30 @@ class SnapshotCatalogue:
                 message_callback=message_callback,
                 expected_plan=expected_plan,
             )
+
+    def compare_snapshot_with_local(self, snap_id: str) -> SnapshotComparisonReport:
+        """Compare a persisted snapshot's captured folders with their current local files.
+
+        Args:
+            snap_id (str): ID of the snapshot to load under catalogue access.
+
+        Returns:
+            SnapshotComparisonReport: Added, modified and removed files grouped by association,
+                optionally including unified text diffs. A folder that cannot be read reports an
+                error independently and does not produce change entries.
+
+        Raises:
+            ValueError: The snapshot cannot be loaded.
+            RuntimeError: The snapshot was created on a different operating system.
+            SnapshotBusyError: Another operation owns the catalogue and waiting was not requested.
+
+        Notes:
+            Comparison ignores metadata-only changes and empty directories. Moves appear as a
+            removal and an addition. The read lease protects the captured trees from catalogue
+            operations. External writers may still change local files during inspection.
+        """
+        with self._access(write=False):
+            return SnapshotComparisonService().compare(self._require_snapshot(snap_id), self.path_catalogue)
 
     def search_snapshot(
         self,
