@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 from pylizlib.core.data.gen import gen_random_string
+from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.directories import remove_directory_or_move_to_temp
 from pylizlib.core.os.snap.domain import SnapDirAssociation
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
@@ -26,6 +27,7 @@ def add_directory(storage: SnapshotStorage, source: Path) -> None:
     Raises:
         ValueError: The source is missing or is not a directory.
     """
+    logger.info("Adding snapshot association snapshot=%s source=%s", storage.snapshot.id, source)
     recover_storage_transactions(storage)
     if not source.exists() or not source.is_dir():
         raise ValueError(f"The provided path {source} is not a valid directory.")
@@ -47,6 +49,7 @@ def add_directory(storage: SnapshotStorage, source: Path) -> None:
     association.copy_install_to(root, copy_strategy=storage.settings.copy_strategy, manifest={})
     snapshot.directories.append(association)
     storage.save_json()
+    logger.info("Added snapshot association snapshot=%s folder_id=%s stored_path=%s", snapshot.id, association.folder_id, stored_path)
 
 
 def remove_directory(storage: SnapshotStorage, folder_id: str) -> None:
@@ -61,6 +64,7 @@ def remove_directory(storage: SnapshotStorage, folder_id: str) -> None:
     Returns:
         None: The matching association was removed, or the ID was absent.
     """
+    logger.info("Removing snapshot association snapshot=%s folder_id=%s", storage.snapshot.id, folder_id)
     recover_storage_transactions(storage)
     snapshot = storage.snapshot
     association = next((item for item in snapshot.directories if item.folder_id == folder_id), None)
@@ -68,6 +72,9 @@ def remove_directory(storage: SnapshotStorage, folder_id: str) -> None:
         remove_directory_or_move_to_temp(storage.child_path(association.directory_name))
         snapshot.directories.remove(association)
         storage.save_json()
+        logger.info("Removed snapshot association snapshot=%s folder_id=%s", snapshot.id, folder_id)
+    else:
+        logger.debug("Snapshot association not found snapshot=%s folder_id=%s", snapshot.id, folder_id)
 
 
 def update_metadata_fields(
@@ -89,6 +96,7 @@ def update_metadata_fields(
     Returns:
         None: The selected fields and timestamp were saved.
     """
+    logger.info("Updating snapshot metadata snapshot=%s fields=%s timestamp_field=%s", storage.snapshot.id, field_names, timestamp_field)
     recover_storage_transactions(storage)
     snapshot = storage.snapshot
     snapshot.validate()
@@ -97,3 +105,4 @@ def update_metadata_fields(
         storage.metadata.update_field(path, name, getattr(snapshot, name))
     storage.metadata.update_field(path, timestamp_field, datetime.now().isoformat())
     setattr(snapshot, timestamp_field, datetime.now())
+    logger.info("Updated snapshot metadata snapshot=%s fields=%s", snapshot.id, (*field_names, timestamp_field))

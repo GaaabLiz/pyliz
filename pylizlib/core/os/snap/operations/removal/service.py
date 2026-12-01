@@ -4,6 +4,7 @@ import stat
 from collections.abc import Collection
 from pathlib import Path
 
+from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.domain import SnapDirAssociation
@@ -90,12 +91,20 @@ class SnapshotRemovalService:
             SourceChangedError: Verification found a discrepancy and the displaced directories were restored.
             ValueError: Confirmed paths changed, backup storage is unset, or a destination is unsafe.
         """
+        logger.info(
+            "Removing confirmed snapshot associations snapshot=%s confirmed_paths=%s verify_backup=%s",
+            self.storage.snapshot.id,
+            len(expected_paths),
+            verify_backup,
+        )
         report_phase(SnapshotOperationPhase.VALIDATING)
         storage = self.storage
         targets = self.existing_associations()
         if {path for _, path in targets} != set(expected_paths):
+            logger.warning("Confirmed association paths changed snapshot=%s confirmed=%s current=%s", storage.snapshot.id, len(expected_paths), len(targets))
             raise ValueError("The associated folders changed. Review the list and try again.")
         if not targets:
+            logger.info("No associated directories to remove snapshot=%s", storage.snapshot.id)
             return None
 
         backup_path = storage.settings.backup_path
@@ -107,6 +116,7 @@ class SnapshotRemovalService:
             [association for association, _ in targets],
             message_callback,
         )
+        logger.info("Published association-removal backup snapshot=%s archive=%s paths=%s", storage.snapshot.id, archive, len(targets))
 
         entries = [{"folder_id": association.folder_id, "destination": str(path)} for association, path in targets]
         journal = SnapshotTransactionJournal.begin(storage.path_snapshot, "remove_associations", {"entries": entries})
@@ -118,12 +128,14 @@ class SnapshotRemovalService:
                 report_phase(SnapshotOperationPhase.VERIFYING)
                 verify_displaced_sources(archive, displaced, subject="Associated folder")
         except Exception:
+            logger.exception("Association removal failed snapshot=%s journal=%s; rolling back", storage.snapshot.id, journal.path)
             journal.decide_rollback(storage)
             raise
 
         report_phase(SnapshotOperationPhase.FINALIZING)
         journal.set_state("commit_decided")
         journal.recover(storage)
+        logger.info("Removed confirmed snapshot associations snapshot=%s archive=%s paths=%s", storage.snapshot.id, archive, len(targets))
         return archive
 
     @staticmethod

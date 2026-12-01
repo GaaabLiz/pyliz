@@ -213,6 +213,7 @@ def check_wait_cancelled() -> None:
         finally:
             _in_operation_callback.reset(token)
         if cancelled:
+            logger.info("Snapshot operation cancelled before catalogue entry.")
             raise SnapshotOperationCancelled("The snapshot operation was cancelled before accessing the catalogue.")
 
 

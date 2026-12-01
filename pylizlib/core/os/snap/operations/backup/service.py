@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.domain import SnapshotBackupCleanupPlan, SnapshotBackupInfo, SnapshotRestorePlan, SnapshotSettings
 from pylizlib.core.os.snap.operations.backup.creation import SnapshotArchiveService as SnapshotArchiveService
 from pylizlib.core.os.snap.operations.backup.inspection import BackupArchiveInspector, _ArchiveMetadata
@@ -57,7 +58,10 @@ class CatalogueBackupService:
         Raises:
             ValueError: A value, path, resource limit or metadata field violates the validation rules described above.
         """
-        return list_backup_info(backup_dir, self.settings, lambda path: self._read_archive_metadata(path).info)
+        logger.debug("Listing snapshot backups directory=%s", backup_dir)
+        backups = list_backup_info(backup_dir, self.settings, lambda path: self._read_archive_metadata(path).info)
+        logger.debug("Listed snapshot backups directory=%s archives=%s", backup_dir, len(backups))
+        return backups
 
     def count_backups(self) -> int:
         """Count the configured backup directory's ZIP files without parsing their entries.
@@ -65,7 +69,9 @@ class CatalogueBackupService:
         Returns:
             int: Number of recognized archives, or zero when the backup directory is unset or missing.
         """
-        return count_backup_archives(self.settings.backup_path)
+        count = count_backup_archives(self.settings.backup_path)
+        logger.debug("Counted snapshot backups directory=%s archives=%s", self.settings.backup_path or "-", count)
+        return count
 
     @coordinated("path_catalogue")
     def restore_backup(self, backup_zip_path: Path):

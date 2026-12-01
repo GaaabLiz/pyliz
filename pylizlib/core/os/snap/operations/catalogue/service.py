@@ -47,11 +47,13 @@ class CatalogueReadService:
         Returns:
             list[Snapshot]: Loaded snapshots refreshed by recovery where needed.
         """
+        logger.debug("Loading snapshot catalogue path=%s strict=%s require_complete=%s", self.path_catalogue, strict, require_complete)
         SnapshotRecoveryService.recover_pending_transactions(self.path_catalogue)
         report_phase(SnapshotOperationPhase.READING)
         snapshots = read_catalogue(self.path_catalogue, self.settings, strict=strict, require_complete=require_complete)
         for snapshot in snapshots:
             SnapshotRecoveryService.recover_snapshot_transactions(SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings))
+        logger.debug("Loaded snapshot catalogue path=%s snapshots=%s", self.path_catalogue, len(snapshots))
         return snapshots
 
     def load_snapshot_by_id(self, snap_id: str) -> Snapshot | None:
@@ -63,11 +65,15 @@ class CatalogueReadService:
         Returns:
             Snapshot | None: Matching snapshot refreshed by recovery, or None if its metadata could not be loaded.
         """
+        logger.debug("Loading snapshot metadata path=%s snapshot=%s", self.path_catalogue, snap_id)
         SnapshotRecoveryService.recover_pending_transactions(self.path_catalogue)
         report_phase(SnapshotOperationPhase.READING)
         snapshot = read_snapshot_by_id(self.path_catalogue, snap_id, self.settings)
         if snapshot is not None:
             SnapshotRecoveryService.recover_snapshot_transactions(SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings))
+            logger.debug("Loaded snapshot metadata snapshot=%s", snap_id)
+        else:
+            logger.debug("Snapshot metadata not found or unreadable snapshot=%s catalogue=%s", snap_id, self.path_catalogue)
         return snapshot
 
     def collect_catalogue_overview(
