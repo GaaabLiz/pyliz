@@ -13,6 +13,7 @@ from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import Snapshot, SnapshotInstallationPlan
 from pylizlib.core.os.snap.integrity import SnapshotIntegrityError
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
+from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
 
@@ -55,20 +56,30 @@ def build_installation_plan(snapshot: Snapshot, catalogue_path: Path, clear_dest
     )
 
 
-def validate_existing_install_targets(snapshot: Snapshot) -> None:
-    """Require every existing install destination to be a real directory.
+def validate_install_destinations(snapshot: Snapshot, catalogue_path: Path, backup_path: Path | None) -> None:
+    """Check that the current destinations can be used to install the snapshot.
 
     Args:
-        snapshot (Snapshot): Snapshot whose association destinations are being inspected.
+        snapshot (Snapshot): Persisted snapshot with its original OS and ordered associations.
+        catalogue_path (Path): Catalogue root to keep outside the destinations.
+        backup_path (Path | None): Configured backup directory to protect, even if automatic backups are disabled.
 
     Returns:
-        None: Existing destinations are directories. Missing destinations can be installed.
+        None: All paths pass installation checks. Missing destination folders are allowed.
 
     Raises:
+        ValueError: A destination is unsafe or overlaps another destination, the catalogue or backups.
+        RuntimeError: The snapshot was created on a different operating system.
         NotADirectoryError: An existing install destination is not a real directory.
     """
-    for association in snapshot.directories:
-        path = Path(association.original_path)
+    destinations = validate_destructive_destinations(
+        [(association.folder_id, association.original_path) for association in snapshot.directories],
+        catalogue_path=catalogue_path,
+        origin_os=snapshot.os_created,
+        operation="install snapshot",
+        backup_path=backup_path,
+    )
+    for path in destinations:
         try:
             mode = path.lstat().st_mode
         except FileNotFoundError:

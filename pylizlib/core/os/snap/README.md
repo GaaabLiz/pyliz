@@ -317,6 +317,9 @@ from the archive; renaming the ZIP does not change its type or identity. Before
 installing, restoring, or removing copies, the library checks that destinations
 are not critical, do not overlap the catalogue, and do not coincide with or
 contain one another. The operation is rejected if a path cannot be resolved.
+`SnapshotCatalogue.get_installation_plan()` applies the same destination
+checks before an interactive client can show its confirmation. Installation
+revalidates the live paths when the confirmed plan is executed.
 Destructive destinations with symlink or junction components are rejected,
 even when the link appears before `..`: the model preserves the lexical form,
 while install/restore/remove require a path that can be used without traversing

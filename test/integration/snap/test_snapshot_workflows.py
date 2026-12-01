@@ -188,6 +188,56 @@ def test_create_search_sync_and_install(snapshot_workspace: Path) -> None:
     assert messages
 
 
+@pytest.mark.parametrize("clear_destination", [True, False], ids=["replace", "merge"])
+def test_installation_plan_rejects_nested_destinations_in_an_imported_snapshot(snapshot_workspace: Path, clear_destination: bool) -> None:
+    """An archive with nested destinations remains readable but cannot be installed."""
+    parent = make_source(snapshot_workspace, "nested-parent")
+    child = parent / "nested"
+    snapshot = make_snapshot("overlapping", parent, "parent")
+    snapshot.directories.append(SnapDirAssociation(index=2, original_path=str(child), folder_id="child"))
+
+    # Capture through the low-level manager to reproduce an archive from an older client.
+    settings = SnapshotSettings()
+    source_catalogue = snapshot_workspace / "source-catalogue"
+    SnapshotManager(snapshot, source_catalogue, settings).create()
+    exports = snapshot_workspace / "exports"
+    exports.mkdir()
+    SnapshotCatalogue(source_catalogue, settings).export_snapshot(snapshot.id, exports)
+
+    destination_catalogue = snapshot_workspace / "destination-catalogue"
+    receiver = SnapshotCatalogue(destination_catalogue, settings)
+    receiver.import_snapshot(next(exports.glob("*.zip")))
+    assert receiver.exists(snapshot.id)
+    (parent / "readme.txt").write_text("current local contents", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="cannot be coincident or nested") as caught:
+        receiver.get_installation_plan(snapshot.id, clear_destination=clear_destination)
+
+    message = str(caught.value)
+    assert f"'{parent.resolve()}'" in message
+    assert f"'{child.resolve()}'" in message
+    assert (parent / "readme.txt").read_text(encoding="utf-8") == "current local contents"
+    assert (child / "payload.bin").is_file()
+    assert not list(destination_catalogue.rglob(".pyliz_transactions"))
+
+
+def test_confirmed_install_checks_existing_target_again(snapshot_workspace: Path) -> None:
+    """A path that becomes a file after confirmation is still rejected."""
+    source = make_source(snapshot_workspace, "install-conflict")
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", SnapshotSettings())
+    snapshot = catalogue.create_snapshot(snap_id="conflict", name="Conflict", directory_paths=[source])
+    confirmed = catalogue.get_installation_plan(snapshot.id, clear_destination=True)
+
+    source.rename(source.with_name("displaced-source"))
+    source.write_text("local file", encoding="utf-8")
+
+    with pytest.raises(NotADirectoryError, match="is not a real directory"):
+        catalogue.get_installation_plan(snapshot.id, clear_destination=True)
+    with pytest.raises(NotADirectoryError, match="is not a real directory"):
+        catalogue.install_with_result(snapshot.id, expected_plan=confirmed)
+    assert source.read_text(encoding="utf-8") == "local file"
+
+
 def test_confirmed_install_uses_current_capture_with_an_older_model(snapshot_workspace: Path) -> None:
     """Use the current stored manifest when the confirmed destinations still match."""
     source = make_source(snapshot_workspace, "install-current")

@@ -16,7 +16,7 @@ from pylizlib.core.os.snap.operations.install.planning import (
     plan_install_merge_entries,
     plan_install_replacements,
     stage_install_copies,
-    validate_existing_install_targets,
+    validate_install_destinations,
     validate_install_sources,
 )
 from pylizlib.core.os.snap.operations.removal.service import SnapshotRemovalService
@@ -205,14 +205,7 @@ class SnapshotInstaller:
         """
         self.storage.snapshot.validate()
         self.storage.root_path()
-        validate_destructive_destinations(
-            [(association.folder_id, association.original_path) for association in self.storage.snapshot.directories],
-            catalogue_path=self.storage.path_catalogue,
-            origin_os=self.storage.snapshot.os_created,
-            operation="install snapshot",
-            backup_path=self.storage.settings.backup_path,
-        )
-        validate_existing_install_targets(self.storage.snapshot)
+        validate_install_destinations(self.storage.snapshot, self.storage.path_catalogue, self.storage.settings.backup_path)
         recover_storage_transactions(self.storage)
 
         win32security, con = self._permission_backend(enable_everyone_full_control)

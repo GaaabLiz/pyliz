@@ -35,7 +35,7 @@ from pylizlib.core.os.snap.operations.catalogue.service import CatalogueReadServ
 from pylizlib.core.os.snap.operations.comparison import SnapshotComparisonService
 from pylizlib.core.os.snap.operations.edits.service import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
-from pylizlib.core.os.snap.operations.install.planning import build_installation_plan
+from pylizlib.core.os.snap.operations.install.planning import build_installation_plan, validate_install_destinations
 from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
 from pylizlib.core.os.snap.operations.removal.service import SnapshotRemovalService
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer, SnapshotSyncPlan
@@ -1016,17 +1016,26 @@ class SnapshotCatalogue:
         self.install_with_result(snap, clear_destination=clear_destination, progress_callback=progress_callback, message_callback=message_callback)
 
     def get_installation_plan(self, snap_id: str, *, clear_destination: bool) -> SnapshotInstallationPlan:
-        """Read the current destinations for an installation confirmation.
+        """Validate the current destinations before preparing an installation confirmation.
 
         Args:
             snap_id (str): ID of the snapshot to install.
             clear_destination (bool): Requested replacement or merge policy.
 
         Returns:
-            SnapshotInstallationPlan: Destinations and mode to show to the caller.
+            SnapshotInstallationPlan: Validated destinations and mode to show to the caller.
+
+        Raises:
+            ValueError: A destination is unsafe or overlaps another destination, the catalogue or backups.
+            RuntimeError: The snapshot was created on a different operating system.
+            NotADirectoryError: An existing destination is not a directory.
+
+        Notes:
+            Installation validates the destinations again, since local filesystem entries may change after confirmation.
         """
         with self._access(write=False):
             snapshot = self._require_snapshot(snap_id)
+            validate_install_destinations(snapshot, self.path_catalogue, self.settings.backup_path)
             return build_installation_plan(snapshot, self.path_catalogue, clear_destination)
 
     def install_with_result(
