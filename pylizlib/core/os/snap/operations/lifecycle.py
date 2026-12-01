@@ -67,11 +67,21 @@ class SnapshotLifecycle:
             observer, no preliminary byte-total scan is introduced. Captured times use aware UTC; name/date_created
             defaults remain unchanged.
         """
-        self.storage.snapshot.validate()
-        validate_directory_component(self.storage.settings.json_filename, "Snapshot JSON filename")
-        self.storage.root_path()
-        for association in self.storage.snapshot.directories:
-            assert_destination_outside_source(association.original_path, self.storage.path_catalogue)
+        logger.debug(
+            "Validating snapshot creation id=%s catalogue=%s destination=%s",
+            self.storage.snapshot.id,
+            self.storage.path_catalogue,
+            self.storage.path_snapshot,
+        )
+        try:
+            self.storage.snapshot.validate()
+            validate_directory_component(self.storage.settings.json_filename, "Snapshot JSON filename")
+            self.storage.root_path()
+            for association in self.storage.snapshot.directories:
+                assert_destination_outside_source(association.original_path, self.storage.path_catalogue)
+        except Exception:
+            logger.exception("Snapshot creation preflight failed id=%s catalogue=%s", self.storage.snapshot.id, self.storage.path_catalogue)
+            raise
         with catalogue_access(self.storage.path_catalogue):
             validate_associations_outside_backups(self.storage.snapshot, self.storage.settings.backup_path)
             progress_callback = with_operation_feedback(observer_callback(progress_callback), report_progress)
@@ -100,11 +110,13 @@ class SnapshotLifecycle:
                 self._stage_snapshot_contents(staging_path, progress_callback, message_callback)
                 publish_staged_snapshot_tree(journal, self.storage.path_snapshot, replace_existing=replace_existing, operation="creation")
             except Exception as error:
+                logger.exception("Snapshot creation failed id=%s journal=%s; restoring in-memory capture state", self.storage.snapshot.id, journal.path)
                 previous_state.restore_associations(self.storage.snapshot)
                 previous_state.restore_capture_interval(self.storage.snapshot)
                 try:
                     journal.decide_rollback()
                 except Exception as rollback_error:
+                    logger.exception("Snapshot creation rollback is incomplete; journal retained at '%s'.", journal.path)
                     error.add_note(f"Persistent recovery journal retained at '{journal.path}': {rollback_error}")
                 raise
 
@@ -128,6 +140,12 @@ class SnapshotLifecycle:
         Raises:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
+        logger.info(
+            "Deleting snapshot id=%s catalogue=%s backup_requested=%s",
+            self.storage.snapshot.id,
+            self.storage.path_catalogue,
+            backup_path is not None,
+        )
         backup = None
         if backup_path is not None:
             backup = SnapshotArchiveService(self.storage).create_backup(backup_path, "beforeDelete", BackupType.SNAPSHOT_DIRECTORY)
@@ -139,6 +157,7 @@ class SnapshotLifecycle:
             InstalledCopyRegistry(self.storage.path_catalogue).set(self.storage.snapshot.id, [])
         except Exception as error:
             logger.warning("Could not clear installed-copy history for deleted snapshot '%s': %s", self.storage.snapshot.id, error)
+        logger.info("Deleted snapshot id=%s backup=%s", self.storage.snapshot.id, backup or "-")
         return backup
 
     @coordinated("storage.path_catalogue")
@@ -159,6 +178,7 @@ class SnapshotLifecycle:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
             FileNotFoundError: If the original snapshot path does not exist.
         """
+        logger.info("Duplicating snapshot id=%s catalogue=%s", self.storage.snapshot.id, self.storage.path_catalogue)
         recover_storage_transactions(self.storage)
         source_path = self.storage.root_path()
         if not source_path.exists():
@@ -200,6 +220,7 @@ class SnapshotLifecycle:
             message_callback=message_callback,
             operation="Snapshot duplication",
         )
+        logger.info("Duplicated snapshot source_id=%s new_id=%s path=%s", self.storage.snapshot.id, duplicate.id, duplicate_path)
 
     def _stage_associations(self, staging_path: Path, progress_callback, message_callback) -> None:
         """Capture every association and its manifest before writing staged metadata.
@@ -221,6 +242,14 @@ class SnapshotLifecycle:
         # We need to distribute the progress among directories if there are multiple.
         total_dirs = len(self.storage.snapshot.directories)
         for i, snap_dir in enumerate(self.storage.snapshot.directories):
+            logger.debug(
+                "Capturing snapshot association id=%s folder_id=%s source=%s destination=%s strategy=%s",
+                self.storage.snapshot.id,
+                snap_dir.folder_id,
+                snap_dir.original_path,
+                staging_path / snap_dir.directory_name,
+                type(self.storage.settings.copy_strategy).__name__,
+            )
 
             def dir_progress(copied, total):
                 """Adapt copy byte counts to the current directory position.

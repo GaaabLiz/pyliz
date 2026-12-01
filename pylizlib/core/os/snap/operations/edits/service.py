@@ -324,8 +324,8 @@ class SnapshotEditor:
         try:
             journal.decide_rollback(self.storage)
             restore_snapshot_model(self.storage.snapshot, plan.old_snapshot)
-        except Exception as rollback_error:
-            logger.error(f"Snapshot edit rollback is incomplete; journal retained at '{journal.path}': {rollback_error}")
+        except Exception:
+            logger.exception("Snapshot edit rollback is incomplete; journal retained at '%s'.", journal.path)
             raise TransactionRecoveryError(f"Snapshot edit rollback is incomplete; journal retained at '{journal.path}'.") from error
 
     def _stage_additions(self, plan: EditPlan, additions: list[dict], staging_path: Path, message_callback) -> None:

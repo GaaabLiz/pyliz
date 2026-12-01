@@ -230,8 +230,8 @@ class SnapshotArchiveService:
                         manifest_path.unlink(missing_ok=True)
                     except OSError as error:
                         logger.warning(f"Could not remove temporary associated-directories manifest '{manifest_path}': {error}")
-        except Exception as e:
-            logger.error(f"Failed to create backup for snapshot '{self.storage.snapshot.id}': {e}")
+        except Exception:
+            logger.exception("Failed to create backup for snapshot id=%s destination=%s", self.storage.snapshot.id, backup_path)
             raise
 
     def _write_backup_manifest(

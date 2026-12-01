@@ -48,14 +48,18 @@ class InstalledCopyRemover:
             RuntimeError: A previous removal is pending review.
             ValueError: A registered target is unsafe for removal.
         """
+        logger.debug("Planning installed-copy removal snapshot=%s", self.storage.snapshot.id)
         recover_storage_transactions(self.storage)
         registry = InstalledCopyRegistry(self.storage.path_catalogue)
         targets = self._registered_targets(registry)
         if targets is None:
+            logger.warning("Installed-copy history is unknown snapshot=%s", self.storage.snapshot.id)
             return None
         if targets:
             self._validate_targets(targets)
-        return [record.path for record in targets]
+        paths = [record.path for record in targets]
+        logger.debug("Planned installed-copy removal snapshot=%s paths=%s", self.storage.snapshot.id, len(paths))
+        return paths
 
     @coordinated("storage.path_catalogue")
     def remove_installed_copies(self, message_callback=None, *, expected_paths: Collection[Path] | None = None) -> Path | None:
@@ -77,15 +81,19 @@ class InstalledCopyRemover:
             SnapshotIncompleteError: A selected directory cannot be completely backed up; nothing is removed.
             ValueError: Backup storage is not configured, a target is unsafe, or the confirmed path set differs.
         """
+        logger.info("Removing registered installed copies snapshot=%s", self.storage.snapshot.id)
         recover_storage_transactions(self.storage)
         registry = InstalledCopyRegistry(self.storage.path_catalogue)
         targets = self._registered_targets(registry)
         if targets is None:
+            logger.error("Cannot remove installed copies: installation history is unknown snapshot=%s", self.storage.snapshot.id)
             raise RuntimeError("Installed destinations are unknown for this legacy snapshot. Install it once with this version before automatic removal.")
         if expected_paths is not None and {record.path for record in targets} != set(expected_paths):
+            logger.warning("Confirmed installed-copy paths changed snapshot=%s confirmed=%s current=%s", self.storage.snapshot.id, len(expected_paths), len(targets))
             raise ValueError("The installed folders changed. Review the list and try again.")
         if not targets:
             registry.set(self.storage.snapshot.id, [])
+            logger.info("No registered installed copies to remove snapshot=%s", self.storage.snapshot.id)
             return None
 
         self._validate_targets(targets)
@@ -95,7 +103,9 @@ class InstalledCopyRemover:
 
         backup_associations = self._backup_associations(targets)
         backup = SnapshotArchiveService(self.storage).create_backup_for_associations(backup_path, "beforeRemove", backup_associations, message_callback)
+        logger.info("Published installed-copy removal backup snapshot=%s archive=%s targets=%s", self.storage.snapshot.id, backup, len(targets))
         self._remove_targets(registry, targets, message_callback)
+        logger.info("Removed registered installed copies snapshot=%s targets=%s", self.storage.snapshot.id, len(targets))
         return backup
 
     def _remove_targets(self, registry: InstalledCopyRegistry, targets: list[InstalledCopy], message_callback: MessageCallback | None) -> None:
@@ -123,6 +133,7 @@ class InstalledCopyRemover:
             try:
                 registry.set(self.storage.snapshot.id, pending)
             except Exception as error:
+                logger.exception("Could not mark installed copy pending removal snapshot=%s path=%s", self.storage.snapshot.id, path)
                 error.add_note(f"Could not mark '{path}' as pending removal; no directory was removed.")
                 failures.append(error)
                 break
@@ -143,11 +154,18 @@ class InstalledCopyRemover:
             try:
                 registry.set(self.storage.snapshot.id, remaining)
             except Exception as error:
+                logger.exception("Removed directory but could not update installation registry snapshot=%s path=%s", self.storage.snapshot.id, path)
                 error.add_note(f"The directory was removed, but its installation record could not be updated: {path}")
                 failures.append(error)
                 break
 
         if failures:
+            logger.error(
+                "Installed-copy removal incomplete snapshot=%s failures=%s pending_paths=%s",
+                self.storage.snapshot.id,
+                [str(error) for error in failures],
+                [str(record.path) for record in remaining],
+            )
             raise ExceptionGroup("Failed to remove one or more installed copies.", failures)
 
     def _reconcile_failed_removal(
@@ -195,7 +213,7 @@ class InstalledCopyRemover:
         except Exception as restore_error:
             error.add_note(f"Removal state remains pending for '{path}': {restore_error}")
             return None
-        logger.error("Failed to remove installed directory '%s': %s", path, error)
+        logger.exception("Failed to remove installed directory '%s': %s", path, error)
         error.add_note(f"Installed copy: {path}")
         return restored
 
@@ -216,6 +234,7 @@ class InstalledCopyRemover:
         if records is None:
             return None
         if any(record.state == "removing" for record in records):
+            logger.error("A previous installed-copy removal is still pending snapshot=%s", self.storage.snapshot.id)
             raise RuntimeError("A previous removal was interrupted; review the local backup before retrying.")
 
         targets = []

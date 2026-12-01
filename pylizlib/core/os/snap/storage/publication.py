@@ -184,8 +184,8 @@ def publish_snapshot_tree(
         except Exception as error:
             try:
                 journal.decide_rollback()
-            except Exception as rollback_error:
-                logger.error(f"{operation} rollback is incomplete; journal retained at '{journal.path}': {rollback_error}")
+            except Exception:
+                logger.exception("Snapshot publication rollback is incomplete operation=%s journal=%s", operation, journal.path)
                 error.add_note(f"Persistent recovery journal retained at '{journal.path}'.")
             raise
 

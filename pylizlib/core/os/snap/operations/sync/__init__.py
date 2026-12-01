@@ -122,7 +122,14 @@ class SnapshotSynchronizer:
             FileNotFoundError: A source is missing or is not a directory.
         """
         sources, emptying_paths = inspect_sync_sources(self.storage)
-        return SnapshotSyncPlan(self.storage.path_catalogue, self.storage.snapshot.id, sources, emptying_paths)
+        plan = SnapshotSyncPlan(self.storage.path_catalogue, self.storage.snapshot.id, sources, emptying_paths)
+        logger.debug(
+            "Planned snapshot synchronization snapshot=%s sources=%s emptying_paths=%s",
+            plan.snapshot_id,
+            len(plan.sources),
+            [str(path) for path in plan.emptying_paths],
+        )
+        return plan
 
     def check_plan(self, expected_plan: SnapshotSyncPlan | None) -> SnapshotSyncPlan:
         """Recheck the source plan and require confirmation for emptying stored copies.
@@ -139,9 +146,11 @@ class SnapshotSynchronizer:
         """
         current = self.get_plan()
         if expected_plan is not None and current != expected_plan:
+            logger.warning("Snapshot synchronization confirmation became stale snapshot=%s", current.snapshot_id)
             raise SourceChangedError("The local folders or the update impact changed. Review the confirmation and try again.")
         if expected_plan is None and current.emptying_paths:
             paths = ", ".join(str(path) for path in current.emptying_paths)
+            logger.warning("Snapshot synchronization requires confirmation for emptying sources snapshot=%s paths=%s", current.snapshot_id, paths)
             raise ValueError(f"Empty local folders or folders containing no files would clear stored contents. Confirm the update for: {paths}")
         return current
 
@@ -197,7 +206,7 @@ class SnapshotSynchronizer:
             publish_replacements(journal)
             journal.set_state("commit_decided")
         except Exception as error:
-            logger.error(f"Update from system failed during transaction. Rolling back. Reason: {error}")
+            logger.exception("Snapshot synchronization failed during transaction snapshot=%s journal=%s; rolling back", self.storage.snapshot.id, journal.path)
             self._rollback_failed_sync(journal, previous_state, original_date_last_modified, error)
             raise
 
@@ -316,8 +325,8 @@ class SnapshotSynchronizer:
             previous_state.restore_associations(snapshot)
             snapshot.date_last_modified = previous_modified
             previous_state.restore_capture_interval(snapshot)
-        except Exception as rollback_error:
-            logger.error(f"Sync rollback is incomplete; journal retained at '{journal.path}': {rollback_error}")
+        except Exception:
+            logger.exception("Snapshot synchronization rollback is incomplete; journal retained at '%s'.", journal.path)
             raise RuntimeError(f"Sync rollback is incomplete; journal retained at '{journal.path}'.") from error
 
     def _begin_sync_journal(self, replacements: list[SyncReplacement]) -> SnapshotTransactionJournal:

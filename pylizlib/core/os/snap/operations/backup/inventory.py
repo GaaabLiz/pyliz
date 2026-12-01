@@ -55,6 +55,7 @@ def list_backup_info(directory: Path, settings: SnapshotSettings, read_info: Cal
     if not directory.exists() or not directory.is_dir():
         raise ValueError(f"Provided backup directory '{directory}' is not a valid folder.")
 
+    logger.debug("Scanning snapshot backup directory=%s", directory)
     backups: list[SnapshotBackupInfo] = []
     for path in _iter_backup_archives(directory):
         try:
@@ -68,11 +69,13 @@ def list_backup_info(directory: Path, settings: SnapshotSettings, read_info: Cal
             logger.warning(f"Could not read embedded backup metadata from '{path}': {error}")
             backups.append(SnapshotBackupInfo(path, path.name, None, None, "", None, False))
 
-    return sorted(
+    ordered = sorted(
         backups,
         key=lambda backup: (backup.created_at is not None, backup.created_at or datetime.min, backup.file_name),
         reverse=True,
     )
+    logger.debug("Scanned snapshot backup directory=%s archives=%s unreadable=%s", directory, len(ordered), sum(backup.snapshot_id is None or backup.backup_type is None for backup in ordered))
+    return ordered
 
 
 def count_backup_archives(directory: Path | None) -> int:
@@ -85,10 +88,14 @@ def count_backup_archives(directory: Path | None) -> int:
         int: Number of matching files, or zero when the directory is unset or missing.
     """
     if directory is None:
+        logger.debug("Cannot count snapshot backups because no backup directory is configured.")
         return 0
     try:
-        return sum(1 for _ in _iter_backup_archives(directory))
+        count = sum(1 for _ in _iter_backup_archives(directory))
+        logger.debug("Counted snapshot backup archives directory=%s count=%s", directory, count)
+        return count
     except FileNotFoundError:
+        logger.debug("Snapshot backup directory does not exist: %s", directory)
         return 0
 
 
@@ -139,7 +146,9 @@ def build_backup_cleanup_plan(
                 identity = _backup_identity(backup.path)
                 if identity is not None:
                     archives.append((backup.path, identity))
-    return SnapshotBackupCleanupPlan(catalogue_path.resolve(), directory, tuple(archives))
+    plan = SnapshotBackupCleanupPlan(catalogue_path.resolve(), directory, tuple(archives))
+    logger.debug("Planned managed backup cleanup catalogue=%s directory=%s archives=%s", plan.catalogue_path, plan.directory or "-", len(plan.archives))
+    return plan
 
 
 def apply_backup_cleanup_plan(
@@ -164,16 +173,25 @@ def apply_backup_cleanup_plan(
     """
     directory = backup_path.resolve() if backup_path is not None else None
     if plan.catalogue_path != catalogue_path.resolve() or plan.directory != directory:
+        logger.warning("Backup cleanup plan no longer matches catalogue=%s directory=%s", catalogue_path, directory or "-")
         raise ValueError("The catalogue or backup folder changed. Review the backup list and try again.")
     for path, identity in plan.archives:
         if path.parent != directory or _backup_identity(path) != identity:
+            logger.warning("Confirmed backup changed or disappeared before cleanup: %s", path)
             raise ValueError(f"Backup '{path.name}' changed or is missing. Review the backup list and try again.")
 
+    logger.info("Deleting confirmed managed backups catalogue=%s directory=%s archives=%s", plan.catalogue_path, plan.directory or "-", len(plan.archives))
     report_phase(SnapshotOperationPhase.PUBLISHING)
     for index, (path, _) in enumerate(plan.archives, start=1):
         report_detail(path.name)
-        delete_backup(path)
+        try:
+            delete_backup(path)
+        except Exception:
+            logger.exception("Failed to delete confirmed snapshot backup '%s'.", path)
+            raise
+        logger.info("Deleted managed snapshot backup '%s'.", path)
         report_progress(100 * index // len(plan.archives))
+    logger.info("Completed confirmed backup cleanup catalogue=%s deleted=%s", plan.catalogue_path, len(plan.archives))
     return len(plan.archives)
 
 
@@ -191,5 +209,7 @@ def delete_backup_archive(path: Path) -> None:
         OSError: The file could not be unlinked.
     """
     if not is_backup_archive(path):
+        logger.warning("Refusing to delete path that is not a valid snapshot backup ZIP: %s", path)
         raise ValueError(f"Provided path '{path}' is not a valid backup file.")
     path.unlink()
+    logger.debug("Deleted snapshot backup archive '%s'.", path)

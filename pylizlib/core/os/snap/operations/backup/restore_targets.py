@@ -127,10 +127,11 @@ class AssociationRestorer:
             journal.set_state("commit_decided")
             journal.set_state("committed")
         except Exception as e:
-            logger.error(f"Failed to restore associated directories: {e}. Rolling back.")
+            logger.exception("Failed to restore associated directories archive=%s journal=%s; rolling back", archive_path or "-", journal.path)
             try:
                 journal.decide_rollback()
             except Exception as rollback_error:
+                logger.exception("Associated-directory restore rollback is incomplete; journal retained at '%s'.", journal.path)
                 e.add_note(f"Persistent recovery journal retained at '{journal.path}': {rollback_error}")
             raise IOError(f"Failed to restore associated directories: {e}") from e
 
@@ -241,5 +242,5 @@ class SnapshotTreeRestorer:
                 operation="Snapshot-directory restore",
             )
         except Exception as e:
-            logger.error(f"Failed to restore snapshot directory: {e}. Rolling back.")
+            logger.exception("Failed to restore snapshot directory archive=%s", archive_path or "-")
             raise IOError(f"Failed to restore snapshot directory: {e}") from e

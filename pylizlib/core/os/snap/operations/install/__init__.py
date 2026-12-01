@@ -253,11 +253,11 @@ class SnapshotInstaller:
             self._apply_windows_permissions(replacements, enable_everyone_full_control, win32security, con)
             journal.set_state("commit_decided")
         except Exception as error:
-            logger.error(f"Installation failed during transaction. Rolling back. Reason: {error}")
+            logger.exception("Installation failed during transaction snapshot=%s journal=%s; rolling back", self.storage.snapshot.id, journal.path)
             try:
                 journal.decide_rollback(self.storage)
             except Exception as rollback_error:
-                logger.error(f"Installation rollback is incomplete; journal retained at '{journal.path}': {rollback_error}")
+                logger.exception("Installation rollback is incomplete; journal retained at '%s'.", journal.path)
                 error.add_note(f"Persistent recovery journal retained at '{journal.path}': {rollback_error}")
             raise
 
@@ -368,8 +368,8 @@ class SnapshotInstaller:
                 install_loc = rb.install_loc
                 try:
                     grant_everyone_full_control(install_loc, security_api=win32security, con=con)
-                except Exception as e:
-                    logger.error(f"Failed to set permissions on '{install_loc}': {e}")
+                except Exception:
+                    logger.exception("Failed to set permissions on installed path '%s'.", install_loc)
 
     def _complete_install_metadata(self, journal: SnapshotTransactionJournal, metadata_info: MetadataPaths, last_used: datetime, previous_date: datetime | None) -> None:
         """Publish last-used metadata and register installed paths after the content commit.

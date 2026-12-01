@@ -62,6 +62,8 @@ class _CatalogueLease:
 
 _leases: WeakValueDictionary[str, _CatalogueLease] = WeakValueDictionary()
 _leases_gate = threading.Lock()
+_active_snapshot_operation: ContextVar[str | None] = ContextVar("active_snapshot_operation", default=None)
+_failed_snapshot_operation: ContextVar[str | None] = ContextVar("failed_snapshot_operation", default=None)
 
 
 def _reset_coordination_after_fork() -> None:
@@ -74,6 +76,8 @@ def _reset_coordination_after_fork() -> None:
     _leases = WeakValueDictionary()
     _leases_gate = threading.Lock()
     _in_observer.set(False)
+    _active_snapshot_operation.set(None)
+    _failed_snapshot_operation.set(None)
     reset_operation_feedback()
 
 
@@ -104,8 +108,10 @@ def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavaila
         ValueError: The persistent sidecar is unsafe.
     """
     if in_operation_callback():
+        logger.warning("Rejected snapshot catalogue access from an operation callback: %s", path_catalogue)
         raise SnapshotBusyError("Snapshot operation callbacks cannot access a catalogue.")
     if write and _in_observer.get():
+        logger.warning("Rejected snapshot write from a callback observer: %s", path_catalogue)
         raise SnapshotBusyError("Snapshot callback observers cannot start a modifying operation.")
     wait = wait_requested() and not _in_observer.get()
     root = Path(path_catalogue)
@@ -114,15 +120,22 @@ def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavaila
     except OSError as error:
         if not allow_unavailable:
             report_phase(SnapshotOperationPhase.CATALOGUE_UNAVAILABLE, detail=str(error))
+            logger.exception("Could not resolve snapshot catalogue path '%s'.", root)
             raise
+        logger.debug("Could not resolve previous snapshot catalogue '%s' while switching away: %s", root, error)
         root = root.absolute()
     key = os.path.normcase(str(root))
+    logger.debug("Requesting snapshot catalogue access path=%s mode=%s wait=%s", root, "write" if write else "read", wait)
     with _leases_gate:
         lease = _leases.get(key)
         if lease is None:
             lease = _CatalogueLease(root)
             _leases[key] = lease
-    _acquire_thread_lease(lease, wait=wait)
+    try:
+        _acquire_thread_lease(lease, wait=wait)
+    except SnapshotBusyError as error:
+        logger.warning("Snapshot catalogue is busy path=%s mode=%s: %s", root, "write" if write else "read", error)
+        raise
     try:
         if lease.depth:
             previous_journals = lease.active_journals.copy()
@@ -140,21 +153,42 @@ def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavaila
                     root.mkdir(parents=True, exist_ok=True)
                 resources.enter_context(_native_catalogue_access(root, wait=wait))
                 logger.debug("Acquired snapshot catalogue gate at '%s'.", root)
+            except SnapshotBusyError as error:
+                logger.warning("Snapshot catalogue is busy path=%s mode=%s: %s", root, "write" if write else "read", error)
+                raise
             except OSError as error:
                 if not allow_unavailable:
                     report_phase(SnapshotOperationPhase.CATALOGUE_UNAVAILABLE, detail=str(error))
+                    logger.exception("Could not acquire snapshot catalogue gate path=%s mode=%s.", root, "write" if write else "read")
                     raise
                 logger.debug("Cannot lock previous catalogue '%s' while switching away: %s", root, error)
             check_wait_cancelled()
             lease.owner = threading.get_ident()
             lease.depth = 1
+            failed_token = _failed_snapshot_operation.set(None)
             try:
                 report_phase(SnapshotOperationPhase.PREPARING)
-                yield
+                try:
+                    yield
+                except Exception:
+                    operation = _active_snapshot_operation.get() or _failed_snapshot_operation.get()
+                    if operation:
+                        logger.exception(
+                            "Snapshot operation failed operation=%s catalogue=%s mode=%s",
+                            operation,
+                            root,
+                            "write" if write else "read",
+                        )
+                    else:
+                        logger.exception("Snapshot catalogue operation failed catalogue=%s mode=%s", root, "write" if write else "read")
+                    raise
+                else:
+                    logger.debug("Completed snapshot catalogue access path=%s mode=%s", root, "write" if write else "read")
             finally:
                 lease.active_journals.clear()
                 lease.depth = 0
                 lease.owner = None
+                _failed_snapshot_operation.reset(failed_token)
     finally:
         lease.lock.release()
 
@@ -176,6 +210,7 @@ def _acquire_thread_lease(lease: _CatalogueLease, *, wait: bool) -> None:
         return
     if not wait:
         raise SnapshotBusyError(f"Snapshot catalogue '{lease.root}' is busy with another active operation.")
+    logger.debug("Waiting for snapshot catalogue thread gate at '%s'.", lease.root)
     report_phase(SnapshotOperationPhase.WAITING_FOR_CATALOGUE)
     while True:
         check_wait_cancelled()
@@ -199,6 +234,7 @@ def _native_catalogue_access(root: Path, *, wait: bool) -> Iterator[None]:
         OSError: A sidecar could not be opened or safely locked.
     """
     with ExitStack() as held:
+        waiting_logged = False
         while True:
             check_wait_cancelled()
             try:
@@ -208,6 +244,9 @@ def _native_catalogue_access(root: Path, *, wait: bool) -> Iterator[None]:
                 held.close()
                 if not wait:
                     raise SnapshotBusyError(f"Snapshot catalogue '{root}' is busy with another process.") from error
+                if not waiting_logged:
+                    logger.debug("Waiting for snapshot catalogue process lock at '%s'.", root)
+                    waiting_logged = True
                 report_phase(SnapshotOperationPhase.WAITING_FOR_CATALOGUE)
                 sleep(_WAIT_INTERVAL_SECONDS)
             else:
@@ -321,12 +360,33 @@ def coordinated(scope_attribute: str) -> Callable:
             """
             with catalogue_access(get_scope(owner)):
                 bound = signature.bind(owner, *args, **kwargs)
-                for name, report in (("progress_callback", report_progress), ("message_callback", report_detail)):
-                    if name in signature.parameters:
-                        callback = observer_callback(bound.arguments.get(name))
-                        if callback is not None or wait_requested():
-                            bound.arguments[name] = with_operation_feedback(callback, report)
-                return method(*bound.args, **bound.kwargs)
+                storage = getattr(owner, "storage", None)
+                snapshot = getattr(storage, "snapshot", None) or getattr(owner, "snapshot", None)
+                snapshot_id = getattr(snapshot, "id", None)
+                if snapshot_id is None:
+                    snapshot_arg = bound.arguments.get("snapshot", bound.arguments.get("snap"))
+                    snapshot_id = getattr(snapshot_arg, "id", snapshot_arg if isinstance(snapshot_arg, str) else None)
+                if snapshot_id is None:
+                    snapshot_id = bound.arguments.get("snap_id", bound.arguments.get("snapshot_id"))
+                operation = method.__qualname__
+                log = logger.debug if method.__name__ == "get_removable_paths" else logger.info
+                operation_token = _active_snapshot_operation.set(operation)
+                log("Starting snapshot operation=%s catalogue=%s snapshot=%s", operation, get_scope(owner), snapshot_id or "-")
+                try:
+                    for name, report in (("progress_callback", report_progress), ("message_callback", report_detail)):
+                        if name in signature.parameters:
+                            callback = observer_callback(bound.arguments.get(name))
+                            if callback is not None or wait_requested():
+                                bound.arguments[name] = with_operation_feedback(callback, report)
+                    result = method(*bound.args, **bound.kwargs)
+                except Exception:
+                    _failed_snapshot_operation.set(operation)
+                    raise
+                else:
+                    log("Completed snapshot operation=%s catalogue=%s snapshot=%s", operation, get_scope(owner), snapshot_id or "-")
+                    return result
+                finally:
+                    _active_snapshot_operation.reset(operation_token)
 
         return invoke
 

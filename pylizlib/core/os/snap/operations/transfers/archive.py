@@ -40,6 +40,7 @@ def export_catalogue_zip(
     Returns:
         Path | None: Published archive path, or None when there are no snapshots.
     """
+    logger.info("Preparing snapshot catalogue export source=%s destination=%s filename=%s", path_catalogue, destination_path, file_name)
     destination_path.mkdir(parents=True, exist_ok=True)
     zip_path = destination_path.joinpath(file_name)
     snapshots = read_snapshots()
@@ -49,7 +50,13 @@ def export_catalogue_zip(
 
     validate = partial(_validate_catalogue_export, settings=settings, snapshot_ids={snapshot.id for snapshot in snapshots})
     report_phase(SnapshotOperationPhase.BACKING_UP)
-    return write_verified_zip(zip_path, _export_members(path_catalogue, snapshots), with_operation_feedback(None, report_detail), validate=validate)
+    try:
+        result = write_verified_zip(zip_path, _export_members(path_catalogue, snapshots), with_operation_feedback(None, report_detail), validate=validate)
+    except Exception:
+        logger.exception("Snapshot catalogue export failed archive=%s snapshots=%s", zip_path, len(snapshots))
+        raise
+    logger.info("Published verified snapshot catalogue export archive=%s snapshots=%s", result, len(snapshots))
+    return result
 
 
 def _export_members(path_catalogue: Path, snapshots: list[Snapshot]) -> Iterator[tuple[Path, Path]]:
