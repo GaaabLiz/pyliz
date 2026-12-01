@@ -93,14 +93,19 @@ class CatalogueTransferService:
         temp_parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".archive_staging_", dir=temp_parent) as temp_dir:
             temp_dir_path = Path(temp_dir)
+            logger.debug("Extracting snapshot archive=%s staging=%s", zip_path, temp_dir_path)
             report_phase(SnapshotOperationPhase.EXTRACTING)
-            extract_zip(
-                zip_path,
-                temp_dir_path,
-                max_entries=self.settings.max_archive_entries,
-                max_uncompressed_bytes=self.settings.max_archive_uncompressed_bytes,
-                additional_space_paths=[self.path_catalogue],
-            )
+            try:
+                extract_zip(
+                    zip_path,
+                    temp_dir_path,
+                    max_entries=self.settings.max_archive_entries,
+                    max_uncompressed_bytes=self.settings.max_archive_uncompressed_bytes,
+                    additional_space_paths=[self.path_catalogue],
+                )
+            except Exception:
+                logger.exception("Failed to extract snapshot archive=%s staging=%s", zip_path, temp_dir_path)
+                raise
             yield temp_dir_path
 
     @coordinated("path_catalogue")
@@ -118,7 +123,11 @@ class CatalogueTransferService:
             SnapshotIntegrityError: An archived snapshot differs from its recorded manifest.
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
         """
-        return export_catalogue_zip(self.path_catalogue, self.settings, self.query._get_all_for_export, destination_path, file_name)
+        logger.info("Exporting snapshot catalogue=%s destination=%s filename=%s", self.path_catalogue, destination_path, file_name)
+        result = export_catalogue_zip(self.path_catalogue, self.settings, self.query._get_all_for_export, destination_path, file_name)
+        if result is not None:
+            logger.info("Exported snapshot catalogue=%s archive=%s", self.path_catalogue, result)
+        return result
 
     @coordinated("path_catalogue")
     def import_catalogue(self, zip_path: Path):
@@ -153,6 +162,7 @@ class CatalogueTransferService:
             OSError: The archive cannot be extracted.
         """
 
+        logger.info("Importing snapshot catalogue archive=%s destination=%s", zip_path, self.path_catalogue)
         report = SnapshotCatalogueImportReport()
 
         # Reject imported recovery instructions before publishing any catalogue entry.
@@ -165,6 +175,13 @@ class CatalogueTransferService:
             # Iterate through extracted folders and import them
             for potential_snap_dir in temp_dir_path.iterdir():
                 self._import_entry(potential_snap_dir, report)
+        logger.info(
+            "Finished snapshot catalogue import archive=%s imported=%s skipped=%s failed=%s",
+            zip_path,
+            len(report.imported),
+            len(report.skipped),
+            len(report.failed),
+        )
         return report
 
     @coordinated("path_catalogue")
@@ -184,6 +201,7 @@ class CatalogueTransferService:
             IOError: If the zip file fails to extract.
         """
 
+        logger.info("Importing snapshot archive=%s destination=%s", zip_path, self.path_catalogue)
         # Validate the content and get snapshot.
         with self._extract_archive(zip_path) as temp_dir_path:
             snapshot_to_import = read_imported_snapshot(temp_dir_path, self.settings)
@@ -239,7 +257,7 @@ class CatalogueTransferService:
 
         except Exception as error:
             report.failed[potential_snap_dir.name] = str(error).strip() or type(error).__name__
-            logger.error("Failed to import snapshot from directory '%s': %s", potential_snap_dir.name, error)
+            logger.exception("Failed to import snapshot from directory '%s': %s", potential_snap_dir.name, error)
 
     def _publish_import(self, source: Path, snapshot_id: str, *, operation: str, batch_metadata: dict | None = None) -> None:
         """Reset local installation history, stage the imported tree and publish it.

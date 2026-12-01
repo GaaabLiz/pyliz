@@ -115,12 +115,14 @@ class SnapshotTransactionJournal:
                 logger.warning(f"Directory-entry durability is unavailable for transaction directory '{transactions_path}'.")
             journal._write()
         except Exception:
+            logger.exception("Could not prepare snapshot transaction operation=%s scope=%s", operation, scope_root)
             shutil.rmtree(workspace, ignore_errors=True)
             try:
                 transactions_path.rmdir()
             except OSError:
                 pass
             raise
+        logger.info("Prepared snapshot transaction operation=%s journal=%s scope=%s", operation, workspace.name, scope_root)
         return journal
 
     @property
@@ -170,7 +172,7 @@ class SnapshotTransactionJournal:
             raise ValueError(f"Unknown transaction state: {state!r}.")
         self.payload["state"] = state
         self._write()
-        logger.debug("Snapshot journal=%s decision=%s", self.workspace.name, state)
+        logger.debug("Snapshot transaction operation=%s journal=%s state=%s", self.payload.get("operation"), self.workspace.name, state)
 
     def finalize(self, cleanup_paths=(), operation: str = "Snapshot operation") -> bool:
         """Remove committed leftovers and keep the journal if any removal fails.
@@ -208,6 +210,7 @@ class SnapshotTransactionJournal:
             self.workspace.parent.rmdir()
         except OSError:
             pass
+        logger.debug("Finalized snapshot transaction operation=%s journal=%s", self.payload.get("operation"), self.workspace.name)
         return True
 
     def update_payload(self, **values) -> None:
@@ -221,6 +224,7 @@ class SnapshotTransactionJournal:
         """
         self.payload["payload"].update(values)
         self._write()
+        logger.debug("Updated snapshot transaction operation=%s journal=%s fields=%s", self.payload.get("operation"), self.workspace.name, sorted(values))
 
     def cleanup(self) -> None:
         """Remove a resolved transaction workspace and its journal sidecars.
@@ -268,7 +272,11 @@ class SnapshotTransactionJournal:
         Returns:
             None: No return value; failure handling follows this operation's contract.
         """
-        SnapshotSerializer.write_text(self.path, JournalCodec.encode(self.payload, self.scope_root))
+        try:
+            SnapshotSerializer.write_text(self.path, JournalCodec.encode(self.payload, self.scope_root))
+        except Exception:
+            logger.exception("Could not persist snapshot transaction operation=%s journal=%s", self.payload.get("operation"), self.path)
+            raise
 
 
 def _macos_host_id() -> str:

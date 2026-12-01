@@ -21,6 +21,7 @@ from pylizlib.core.os.snap.domain import (
     SnapshotCatalogueView,
     SnapshotInstallationPlan,
     SnapshotOperationResult,
+    SnapshotRestorePlan,
     SnapshotSettings,
     SnapshotUpdateResult,
     validate_directory_component,
@@ -121,6 +122,37 @@ class SnapshotCatalogue:
         """
         with self._access(write=False):
             return self._backups().count_backups()
+
+    def get_restore_plan(self, backup_zip_path: Path, *, alternative_directory: Path | None = None) -> SnapshotRestorePlan:
+        """Read the archive and prepare the destinations to show before a restore.
+
+        Args:
+            backup_zip_path (Path): ZIP to inspect without extracting its files.
+            alternative_directory (Path | None): Existing absolute parent for new local copies.
+                Only associated-directory backups support this option.
+
+        Returns:
+            SnapshotRestorePlan: Archive version, destination paths and their observed identities.
+
+        Raises:
+            ValueError: The archive or its destinations fail preflight checks.
+            OSError: The archive or destination metadata cannot be read.
+        """
+        with self._access():
+            return self._backups().get_restore_plan(backup_zip_path, alternative_directory=alternative_directory)
+
+    def restore_backup_from_plan(self, plan: SnapshotRestorePlan) -> None:
+        """Restore exactly the archive and destinations the caller confirmed.
+
+        Args:
+            plan (SnapshotRestorePlan): Preview returned by get_restore_plan.
+
+        Raises:
+            ValueError: The archive, catalogue, or a destination changed after planning.
+            OSError: Extraction, validation or publication failed.
+        """
+        with self._access():
+            self._backups().restore_backup_from_plan(plan)
 
     def restore_backup(self, backup_zip_path: Path):
         """Restores a backup using embedded archive metadata, with filename fallback
@@ -318,18 +350,22 @@ class SnapshotCatalogue:
         """
         self.delete_with_result(snap, message_callback=message_callback)
 
-    def delete_with_result(self, snap: Snapshot, message_callback: MessageCallback | None = None) -> SnapshotOperationResult:
+    def delete_with_result(self, snap: Snapshot, message_callback: MessageCallback | None = None, *, require_unchanged: bool = False) -> SnapshotOperationResult:
         """Delete a stored snapshot and report its automatic backup.
 
         Args:
             snap (Snapshot): Snapshot to delete from the catalogue.
             message_callback (MessageCallback | None): Optional status observer.
+            require_unchanged (bool): Refuse to delete a version different from the one the caller confirmed.
 
         Returns:
             SnapshotOperationResult: Published backup path when a backup was created.
         """
         with self._access():
-            lifecycle = self._lifecycle(self._require_snapshot(snap.id))
+            current = self._require_snapshot(snap.id)
+            if require_unchanged and current != snap:
+                raise ValueError("The snapshot changed. Reload it and review the deletion again.")
+            lifecycle = self._lifecycle(current)
             backup_path = self.settings.backup_path if self.settings.bck_before_delete_enabled else None
             backup = lifecycle.delete(message_callback=message_callback, backup_path=backup_path)
             return SnapshotOperationResult(backup)

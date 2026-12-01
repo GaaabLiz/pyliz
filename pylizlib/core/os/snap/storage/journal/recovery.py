@@ -58,6 +58,7 @@ class SnapshotRecoveryService:
             if is_link_or_junction(transactions_path):
                 raise TransactionRecoveryError(f"Transaction directory '{transactions_path}' cannot be a link.")
             if not transactions_path.exists():
+                logger.debug("No pending snapshot transactions in scope=%s", scope_root)
                 return []
             recovered = []
 
@@ -73,12 +74,15 @@ class SnapshotRecoveryService:
                 # The process could stop after creating an empty workspace but before
                 # publishing its journal. No destructive operation starts before it.
                 if not journal_path.exists():
+                    logger.debug("Removing unpublished empty snapshot transaction workspace=%s", workspace)
                     _remove_path(workspace)
                     continue
 
                 # Validate the envelope before handing any destructive work to an operation handler.
+                operation = "unknown"
                 try:
                     payload = JournalCodec.decode(json.loads(SnapshotSerializer.read_text(journal_path)), scope_root)
+                    operation = payload["operation"]
                     journal = SnapshotTransactionJournal(workspace, payload)
                     register_active_journal(workspace)
                     logger.info("Recovering snapshot operation=%s journal=%s state=%s", payload["operation"], workspace.name, payload["state"])
@@ -86,6 +90,7 @@ class SnapshotRecoveryService:
                     cls.recover_one(journal, storage)
                     logger.info("Recovered snapshot operation=%s journal=%s", payload["operation"], workspace.name)
                 except Exception as error:
+                    logger.exception("Snapshot transaction recovery failed operation=%s journal=%s", operation, workspace)
                     if isinstance(error, TransactionRecoveryError):
                         raise
                     raise TransactionRecoveryError(f"Could not recover transaction '{workspace}': {error}") from error

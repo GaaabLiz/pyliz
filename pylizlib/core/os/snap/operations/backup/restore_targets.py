@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from pylizlib.core.log.pylizLogger import logger
@@ -55,6 +55,7 @@ class AssociationRestorer:
         destination_mapping: Mapping[str, str | Path] | None = None,
         *,
         archive_path: Path | None = None,
+        before_publish: Callable[[], None] | None = None,
     ) -> None:
         """Revalidate extracted AD contents and execute the resulting plan.
 
@@ -73,10 +74,10 @@ class AssociationRestorer:
         """
         associations, origin_os = self.planner.associations_from(metadata)
         tasks = self.planner.build(temp_dir_path, associations, destination_mapping, metadata.manifest_name, origin_os)
-        self.execute(tasks, archive_path=archive_path)
+        self.execute(tasks, archive_path=archive_path, before_publish=before_publish)
 
     @coordinated("path_catalogue")
-    def execute(self, tasks: list[AssociationRestoreTask], *, archive_path: Path | None = None) -> None:
+    def execute(self, tasks: list[AssociationRestoreTask], *, archive_path: Path | None = None, before_publish: Callable[[], None] | None = None) -> None:
         """Persist recovery paths, stage every copy, publish, then finalize.
 
         Args:
@@ -121,16 +122,19 @@ class AssociationRestorer:
                 backup_path=self.settings.backup_path,
                 archive_path=archive_path,
             )
+            if before_publish is not None:
+                before_publish()
             publish_replacements(journal)
 
             # Preserve the two existing durable decisions before cleanup.
             journal.set_state("commit_decided")
             journal.set_state("committed")
         except Exception as e:
-            logger.error(f"Failed to restore associated directories: {e}. Rolling back.")
+            logger.exception("Failed to restore associated directories archive=%s journal=%s; rolling back", archive_path or "-", journal.path)
             try:
                 journal.decide_rollback()
             except Exception as rollback_error:
+                logger.exception("Associated-directory restore rollback is incomplete; journal retained at '%s'.", journal.path)
                 e.add_note(f"Persistent recovery journal retained at '{journal.path}': {rollback_error}")
             raise IOError(f"Failed to restore associated directories: {e}") from e
 
@@ -174,7 +178,7 @@ class SnapshotTreeRestorer:
         self.settings = settings
 
     @coordinated("path_catalogue")
-    def restore(self, temp_dir_path: Path, metadata: _ArchiveMetadata, *, archive_path: Path | None = None) -> None:
+    def restore(self, temp_dir_path: Path, metadata: _ArchiveMetadata, *, archive_path: Path | None = None, before_publish: Callable[[], None] | None = None) -> None:
         """Replace a complete snapshot root after checking its embedded identity and associations.
 
         Args:
@@ -229,6 +233,8 @@ class SnapshotTreeRestorer:
             if association_identities(actual.directories) != association_identities(restored_snapshot.directories):
                 raise ValueError("Staged snapshot associations changed while copying the backup.")
             validate_backup_separation([destination], self.settings.backup_path, archive_path=archive_path)
+            if before_publish is not None:
+                before_publish()
 
         try:
             publish_snapshot_tree(
@@ -241,5 +247,5 @@ class SnapshotTreeRestorer:
                 operation="Snapshot-directory restore",
             )
         except Exception as e:
-            logger.error(f"Failed to restore snapshot directory: {e}. Rolling back.")
+            logger.exception("Failed to restore snapshot directory archive=%s", archive_path or "-")
             raise IOError(f"Failed to restore snapshot directory: {e}") from e

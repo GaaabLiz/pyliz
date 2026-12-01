@@ -45,8 +45,8 @@ def read_snapshot_by_id(path_catalogue: Path, snap_id: str, settings: SnapshotSe
             logger.error(f"Skipping snapshot directory '{snapshot_path}': metadata ID does not match the requested ID '{snap_id}'.")
             return None
         return snapshot
-    except Exception as error:
-        logger.error(f"Failed to load snapshot '{snap_id}' from '{path_catalogue}': {error}.")
+    except Exception:
+        logger.exception("Failed to load snapshot id=%s catalogue=%s", snap_id, path_catalogue)
         return None
 
 

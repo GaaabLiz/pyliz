@@ -81,11 +81,19 @@ def scan_snapshot_path(
         on_progress=on_progress if detailed else None,
     )
     if cancelled:
+        logger.info("Snapshot search cancelled during discovery snapshot=%s", snapshot.id)
         return SnapshotScanStatus(cancelled=True)
     file_limit_exceeded = len(files_to_search) > params.max_files
     if file_limit_exceeded:
         files_to_search.pop()
     total_files = len(files_to_search)
+    logger.debug(
+        "Snapshot search candidates snapshot=%s files=%s max_files=%s target=%s",
+        snapshot.id,
+        total_files,
+        params.max_files,
+        params.search_target.value,
+    )
     for index, file_path in enumerate(files_to_search, 1):
         if page.full:
             break
