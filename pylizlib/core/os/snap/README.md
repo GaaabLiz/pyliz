@@ -111,6 +111,15 @@ and file with the ZIP before committing. If verification fails, the transaction
 rolls back the moves and retains the published backup. The comparison is
 disabled by default.
 
+Before restoring a backup in an interactive client, call
+`SnapshotCatalogue.get_restore_plan()` and show the archive identity, stored
+snapshot version and proposed destinations. For associated-directory backups,
+an existing `alternative_directory` provides a parent for new local copies.
+Each archive folder gets a separate child and existing destination children
+are rejected. Pass the accepted plan to `restore_backup_from_plan()` so the
+catalogue rechecks the archive and destinations before publishing. Archive
+contents still undergo the usual extraction and integrity checks at execution.
+
 ## Automatic backup results
 
 `SnapshotCatalogue.install_with_result()`, `delete_with_result()`,

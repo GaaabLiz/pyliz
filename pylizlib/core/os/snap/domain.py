@@ -326,6 +326,47 @@ class SnapshotBackupInfo:
 
 
 @dataclass(frozen=True)
+class SnapshotRestoreTarget:
+    """One validated destination and its identity at the time of confirmation.
+
+    An absent identity means the restore will create the destination. For a
+    local folder the original path and folder ID come from the archive.
+    """
+
+    path: Path
+    identity: tuple[int, ...] | None
+    original_path: str | None = None
+    folder_id: str | None = None
+
+    @property
+    def replaces_existing(self) -> bool:
+        """Return whether the destination already existed during planning."""
+        return self.identity is not None
+
+
+@dataclass(frozen=True)
+class SnapshotRestorePlan:
+    """Archive identity, stored version and exact targets for a confirmed restore.
+
+    Pass the complete plan back to the catalogue to revalidate it before
+    replacing any target. An alternative directory is used only for local
+    folders. Its destination subdirectories must be absent.
+    """
+
+    catalogue_path: Path
+    archive_path: Path
+    archive_identity: tuple[int, ...]
+    backup_type: BackupType
+    snapshot_id: str
+    archive_created_at: datetime | None
+    snapshot_name: str | None
+    snapshot_version: str | None
+    targets: tuple[SnapshotRestoreTarget, ...]
+    alternative_directory: Path | None
+    backup_directory: Path | None
+
+
+@dataclass(frozen=True)
 class SnapshotBackupCleanupPlan:
     """Capture exactly which managed backup files the caller may confirm.
 

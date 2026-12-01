@@ -42,6 +42,8 @@ def test_current_public_declarations_remain_compatible():
         "run_snapshot_operation",
         "SnapshotCatalogueView",
         "SnapshotInstallationPlan",
+        "SnapshotRestorePlan",
+        "SnapshotRestoreTarget",
     ]
     for name, expected in fixture["classes"].items():
         cls = getattr(snap, name)

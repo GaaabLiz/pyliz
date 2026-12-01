@@ -3,7 +3,7 @@
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from pylizlib.core.os.snap.domain import SnapshotBackupCleanupPlan, SnapshotBackupInfo, SnapshotSettings
+from pylizlib.core.os.snap.domain import SnapshotBackupCleanupPlan, SnapshotBackupInfo, SnapshotRestorePlan, SnapshotSettings
 from pylizlib.core.os.snap.operations.backup.creation import SnapshotArchiveService as SnapshotArchiveService
 from pylizlib.core.os.snap.operations.backup.inspection import BackupArchiveInspector, _ArchiveMetadata
 from pylizlib.core.os.snap.operations.backup.inventory import apply_backup_cleanup_plan, build_backup_cleanup_plan, count_backup_archives, delete_backup_archive, list_backup_info
@@ -122,6 +122,18 @@ class CatalogueBackupService:
             raise TypeError("Destination mapping must be a mapping of folder IDs to paths.")
         self._restore_backup(backup_zip_path, destination_mapping)
 
+    def get_restore_plan(self, backup_zip_path: Path, *, alternative_directory: Path | None = None) -> SnapshotRestorePlan:
+        """Prepare a preview through the same restorer used for execution."""
+        return self._restorer().get_plan(backup_zip_path, alternative_directory)
+
+    def restore_backup_from_plan(self, plan: SnapshotRestorePlan) -> None:
+        """Recheck a confirmed plan and apply it under the catalogue gate."""
+        self._restorer().restore(plan.archive_path, None, expected_plan=plan)
+
+    def _restorer(self) -> BackupRestorer:
+        """Bind the archive inspector and configured extraction adapter."""
+        return BackupRestorer(self.path_catalogue, self.settings, self.lookup, self.parse_info, extractor=extract_zip)
+
     def _restore_backup(self, backup_zip_path: Path, destination_mapping: Mapping[str, str | Path] | None) -> None:
         """Delegate restore while preserving parser and extraction hooks.
 
@@ -134,7 +146,7 @@ class CatalogueBackupService:
         Returns:
             None: No return value.
         """
-        BackupRestorer(self.path_catalogue, self.settings, self.lookup, self.parse_info, extractor=extract_zip).restore(backup_zip_path, destination_mapping)
+        self._restorer().restore(backup_zip_path, destination_mapping)
 
     def get_cleanup_plan(self) -> SnapshotBackupCleanupPlan:
         """Capture managed archives from the configured directory under catalogue access.

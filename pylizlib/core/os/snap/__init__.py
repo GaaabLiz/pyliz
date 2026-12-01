@@ -31,6 +31,8 @@ from pylizlib.core.os.snap.domain import (
     SnapshotFileInfo,
     SnapshotInstallationPlan,
     SnapshotOperationResult,
+    SnapshotRestorePlan,
+    SnapshotRestoreTarget,
     SnapshotSettings,
     SnapshotSortKey,
     SnapshotUpdateResult,
@@ -105,4 +107,6 @@ __all__ = [
     "run_snapshot_operation",
     "SnapshotCatalogueView",
     "SnapshotInstallationPlan",
+    "SnapshotRestorePlan",
+    "SnapshotRestoreTarget",
 ]

@@ -261,6 +261,81 @@ def test_association_edits_and_duplicate_are_independent(snapshot_workspace: Pat
     assert catalogue.get_all() == []
 
 
+def test_confirmed_snapshot_deletion_rejects_a_changed_snapshot(snapshot_workspace: Path) -> None:
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue")
+    source = make_source(snapshot_workspace, "delete-preview", text="stored")
+    snapshot = make_snapshot("confirmed-delete", source)
+    catalogue.add(snapshot)
+    preview = catalogue.get_by_id(snapshot.id)
+    assert preview is not None
+    catalogue.update_snapshot_with_result(snapshot.id, name="New name")
+    with pytest.raises(ValueError, match="snapshot changed"):
+        catalogue.delete_with_result(preview, require_unchanged=True)
+    updated = catalogue.get_by_id(snapshot.id)
+    assert updated is not None and updated.name == "New name"
+    catalogue.delete_with_result(updated, require_unchanged=True)
+    assert catalogue.get_by_id(snapshot.id) is None
+
+
+def test_confirmed_restore_previews_alternative_and_preserves_a_new_destination(snapshot_workspace: Path) -> None:
+    source = make_source(snapshot_workspace, "original", text="archive payload")
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue")
+    snapshot = make_snapshot("confirmed-ad", source)
+    catalogue.add(snapshot)
+    loaded = catalogue.get_by_id(snapshot.id)
+    assert loaded is not None
+    output = snapshot_workspace / "backups"
+    output.mkdir()
+    archive = SnapshotManager(loaded, catalogue.path_catalogue, catalogue.settings).create_backup(output, "manual", BackupType.ASSOCIATED_DIRECTORIES)
+    alternative = snapshot_workspace / "recovery"
+    alternative.mkdir()
+    (source / "readme.txt").write_text("live data", encoding="utf-8")
+
+    original_plan = catalogue.get_restore_plan(archive)
+    assert original_plan.targets[0].path == source.resolve()
+    assert original_plan.targets[0].replaces_existing
+
+    preview = catalogue.get_restore_plan(archive, alternative_directory=alternative)
+    (target,) = preview.targets
+    assert target.original_path == loaded.directories[0].original_path
+    assert target.path.parent == alternative.resolve()
+    assert not target.replaces_existing
+    target.path.mkdir()
+    (target.path / "other.txt").write_text("new destination", encoding="utf-8")
+    with pytest.raises(ValueError, match="destination"):
+        catalogue.restore_backup_from_plan(preview)
+    assert (target.path / "other.txt").read_text(encoding="utf-8") == "new destination"
+
+    second_alternative = snapshot_workspace / "recovery-elsewhere"
+    second_alternative.mkdir()
+    preview = catalogue.get_restore_plan(archive, alternative_directory=second_alternative)
+    catalogue.restore_backup_from_plan(preview)
+    assert (preview.targets[0].path / "readme.txt").read_text(encoding="utf-8") == "archive payload"
+    assert (source / "readme.txt").read_text(encoding="utf-8") == "live data"
+
+
+def test_confirmed_snapshot_restore_rejects_replaced_archive(snapshot_workspace: Path) -> None:
+    source = make_source(snapshot_workspace, "versioned", text="stored version")
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue")
+    snapshot = make_snapshot("confirmed-sd", source)
+    catalogue.add(snapshot)
+    loaded = catalogue.get_by_id(snapshot.id)
+    assert loaded is not None
+    output = snapshot_workspace / "backups"
+    output.mkdir()
+    manager = SnapshotManager(loaded, catalogue.path_catalogue, catalogue.settings)
+    archive = manager.create_backup(output, "manual", BackupType.SNAPSHOT_DIRECTORY)
+    preview = catalogue.get_restore_plan(archive)
+    assert preview.snapshot_name == loaded.name
+    assert preview.snapshot_version
+    assert preview.targets[0].replaces_existing
+    other = manager.create_backup(output, "manual", BackupType.SNAPSHOT_DIRECTORY)
+    other.replace(archive)
+    with pytest.raises(ValueError, match="archive changed"):
+        catalogue.restore_backup_from_plan(preview)
+    catalogue.restore_backup_from_plan(catalogue.get_restore_plan(archive))
+
+
 def test_archive_export_import_and_standalone_restore(snapshot_workspace: Path) -> None:
     source = make_source(snapshot_workspace, "archive-source", text="archive payload")
     catalogue_path = snapshot_workspace / "catalogue"
