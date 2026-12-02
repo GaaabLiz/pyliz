@@ -155,7 +155,13 @@ selection remain available.
 scan error, and separate lists of added, modified and removed files. Modified
 files include both byte sizes. Small text files get an archived-to-local
 unified diff. Binary files, files over 128 KiB or 2,000 lines, and previews
-beyond a 1,000,000-character report budget still count as modified.
+beyond a 1,000,000-character report budget still count as modified. Pass
+`include_text_previews=False` if the app will fetch details on demand via
+`catalogue.compare_snapshot_file_with_local(snapshot_id, folder_id, relative_path)`.
+The detail report aligns all lines of both text versions and marks changed
+rows. It reads the current versions and applies the same per-file limits
+without using the folder report budget. Changes limited to encoding or line
+endings report that the text agrees.
 
 A missing or unreadable local directory is reported as an error for that
 association. It does not imply deletion of the captured files. Only file

@@ -49,6 +49,8 @@ def test_current_public_declarations_remain_compatible():
         "SnapshotComparisonReport",
         "SnapshotDiffStatus",
         "SnapshotModifiedFile",
+        "SnapshotFileComparison",
+        "SnapshotTextDiffRow",
     ]
     for name, expected in fixture["classes"].items():
         cls = getattr(snap, name)

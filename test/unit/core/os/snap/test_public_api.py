@@ -52,6 +52,8 @@ def test_original_exports_and_class_locations_are_preserved():
         "SnapshotComparisonReport",
         "SnapshotDiffStatus",
         "SnapshotModifiedFile",
+        "SnapshotFileComparison",
+        "SnapshotTextDiffRow",
     ]
     for qualified_name in FIXTURE["classes"]:
         module_name, class_name = qualified_name.split(".")

@@ -32,6 +32,7 @@ from pylizlib.core.os.snap.domain import (
     SnapshotComparedFile,
     SnapshotComparisonReport,
     SnapshotDiffStatus,
+    SnapshotFileComparison,
     SnapshotFileInfo,
     SnapshotInstallationPlan,
     SnapshotModifiedFile,
@@ -40,6 +41,7 @@ from pylizlib.core.os.snap.domain import (
     SnapshotRestoreTarget,
     SnapshotSettings,
     SnapshotSortKey,
+    SnapshotTextDiffRow,
     SnapshotUpdateResult,
 )
 from pylizlib.core.os.snap.integrity import IntegrityManifest, SnapshotIntegrityError
@@ -119,4 +121,6 @@ __all__ = [
     "SnapshotComparisonReport",
     "SnapshotDiffStatus",
     "SnapshotModifiedFile",
+    "SnapshotFileComparison",
+    "SnapshotTextDiffRow",
 ]
