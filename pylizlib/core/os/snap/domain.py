@@ -446,13 +446,15 @@ class SnapshotCatalogueView:
 
 
 class SnapshotDiffStatus(str, Enum):
-    """Availability of a text preview for a file with different bytes."""
+    """Outcome or availability of a file’s textual comparison."""
 
     TEXT = "text"
     BINARY = "binary"
     TOO_LARGE = "too_large"
     BUDGET_EXHAUSTED = "budget_exhausted"
     ENCODING_ONLY = "encoding_only"
+    UNCHANGED = "unchanged"
+    NOT_REQUESTED = "not_requested"
 
 
 @dataclass(frozen=True)
@@ -485,6 +487,36 @@ class SnapshotModifiedFile:
     local_size_bytes: int
     diff_status: SnapshotDiffStatus
     text_diff: str | None = None
+
+
+@dataclass(frozen=True)
+class SnapshotTextDiffRow:
+    """One aligned row for side-by-side file comparison.
+
+    Attributes:
+        snapshot_line (str | None): Archived text without its line ending, or None for a gap.
+        local_line (str | None): Current text without its line ending, or None for a gap.
+        changed (bool): Whether the row belongs to an insertion, deletion or replacement.
+    """
+
+    snapshot_line: str | None
+    local_line: str | None
+    changed: bool
+
+
+@dataclass(frozen=True)
+class SnapshotFileComparison:
+    """Detailed comparison of two current versions of the same relative file.
+
+    Attributes:
+        relative_path (str): POSIX path relative to the associated folder.
+        status (SnapshotDiffStatus): Whether the versions can be displayed as a text difference.
+        rows (tuple[SnapshotTextDiffRow, ...]): All aligned lines when status is TEXT.
+    """
+
+    relative_path: str
+    status: SnapshotDiffStatus
+    rows: tuple[SnapshotTextDiffRow, ...] = ()
 
 
 @dataclass(frozen=True)

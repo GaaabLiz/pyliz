@@ -20,6 +20,7 @@ from pylizlib.core.os.snap.domain import (
     SnapshotCatalogueStatistics,
     SnapshotCatalogueView,
     SnapshotComparisonReport,
+    SnapshotFileComparison,
     SnapshotInstallationPlan,
     SnapshotOperationResult,
     SnapshotRestorePlan,
@@ -1074,11 +1075,12 @@ class SnapshotCatalogue:
                 expected_plan=expected_plan,
             )
 
-    def compare_snapshot_with_local(self, snap_id: str) -> SnapshotComparisonReport:
+    def compare_snapshot_with_local(self, snap_id: str, *, include_text_previews: bool = True) -> SnapshotComparisonReport:
         """Compare a persisted snapshot's captured folders with their current local files.
 
         Args:
             snap_id (str): ID of the snapshot to load under catalogue access.
+            include_text_previews (bool): Generate unified diffs in the folder report.
 
         Returns:
             SnapshotComparisonReport: Added, modified and removed files grouped by association,
@@ -1096,7 +1098,27 @@ class SnapshotCatalogue:
             operations. External writers may still change local files during inspection.
         """
         with self._access(write=False):
-            return SnapshotComparisonService().compare(self._require_snapshot(snap_id), self.path_catalogue)
+            return SnapshotComparisonService().compare(self._require_snapshot(snap_id), self.path_catalogue, include_text_previews=include_text_previews)
+
+    def compare_snapshot_file_with_local(self, snap_id: str, folder_id: str, relative_path: str) -> SnapshotFileComparison:
+        """Compare a captured file and its current local version for display.
+
+        Args:
+            snap_id (str): ID of the persisted snapshot.
+            folder_id (str): Stable identifier of its associated folder.
+            relative_path (str): POSIX path of a file below the associated folder.
+
+        Returns:
+            SnapshotFileComparison: Aligned text rows or a status for binary, oversized or text-identical versions.
+
+        Raises:
+            ValueError: The snapshot, association or relative path is invalid.
+            OSError: One of the files cannot be read or changes while being read.
+            RuntimeError: The snapshot was created on a different operating system.
+            SnapshotBusyError: Another operation owns the catalogue and waiting was not requested.
+        """
+        with self._access(write=False):
+            return SnapshotComparisonService().compare_file(self._require_snapshot(snap_id), self.path_catalogue, folder_id, relative_path)
 
     def search_snapshot(
         self,
