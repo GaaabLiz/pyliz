@@ -2,10 +2,38 @@
 
 import os
 import stat
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from pylizlib.core.os.paths.containment import assert_destination_outside_source as assert_destination_outside_source
+
+_excluded_sources: ContextVar[tuple[tuple[Path, ...], tuple[str, ...]]] = ContextVar("excluded_source_directories", default=((), ()))
+
+
+@contextmanager
+def exclude_source_directories(roots: Iterable[Path], prefixes: tuple[str, ...]):
+    """Ignore matching real directories below the given source roots for the current operation.
+
+    The roots themselves, links, junctions and files are never excluded.
+    """
+    if any(not prefix or "/" in prefix or "\\" in prefix for prefix in prefixes):
+        raise ValueError("Directory exclusion prefixes must be nonempty basenames.")
+    token = _excluded_sources.set((tuple(Path(root).absolute() for root in roots), prefixes))
+    try:
+        yield
+    finally:
+        _excluded_sources.reset(token)
+
+
+def is_excluded_source_directory(path: Path) -> bool:
+    """Return whether path is a real directory covered by the active source exclusions."""
+    roots, prefixes = _excluded_sources.get()
+    if not prefixes or not path.name.startswith(prefixes):
+        return False
+    absolute = path.absolute()
+    return any(absolute != root and absolute.is_relative_to(root) for root in roots) and not is_link_or_junction(path) and path.is_dir()
 
 
 def is_link_or_junction(path: Path) -> bool:
@@ -122,6 +150,8 @@ def assert_no_symlinks(root: Path) -> None:
             for entry in entries:
                 mode = entry.stat(follow_symlinks=False).st_mode
                 entry_path = Path(entry.path)
+                if stat.S_ISDIR(mode) and is_excluded_source_directory(entry_path):
+                    continue
                 if stat.S_ISLNK(mode) or is_link_or_junction(entry_path):
                     raise ValueError(f"Directory tree contains symbolic link '{entry.path}'.")
                 if stat.S_ISDIR(mode):
@@ -155,6 +185,8 @@ def _iter_entries_strict(root: Path, *, include_directories: bool) -> Iterator[t
                 entry_stat = entry.stat(follow_symlinks=False)
                 mode = entry_stat.st_mode
                 path = Path(entry.path)
+                if stat.S_ISDIR(mode) and is_excluded_source_directory(path):
+                    continue
                 if stat.S_ISLNK(mode) or is_link_or_junction(path):
                     raise ValueError(f"Directory tree contains symbolic link '{path}'.")
                 if stat.S_ISDIR(mode):

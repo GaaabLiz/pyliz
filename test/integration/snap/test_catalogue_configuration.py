@@ -197,3 +197,31 @@ def test_catalogue_edit_restores_copies_and_metadata_after_write_failure(snapsho
     assert [path for path in root.iterdir() if path.is_dir()] == [original_copy]
     assert catalogue.get_by_id(snapshot.id) == snapshot
     assert catalogue.get_backup_count() == 1
+
+
+def test_local_source_exclusions_keep_recovery_copies_out_of_captures(snapshot_workspace):
+    from pylizlib.core.os.snap import SnapshotSettings
+
+    source = snapshot_workspace / "source"
+    source.mkdir()
+    target = source / "config.txt"
+    target.write_text("current")
+    recovery = source / ".recovery-one"
+    recovery.mkdir()
+    old = recovery / "config.txt"
+    old.write_text("previous")
+    catalogue = SnapshotCatalogue(
+        snapshot_workspace / "catalogue",
+        SnapshotSettings(local_source_excluded_directory_prefixes=(".recovery-",)),
+    )
+    snapshot = catalogue.create_snapshot(snap_id="example", name="Example", directory_paths=[source])
+    assert "config.txt" in snapshot.directories[0].integrity_manifest
+    assert ".recovery-one" not in snapshot.directories[0].integrity_manifest
+
+    target.unlink()
+    plan = catalogue.get_sync_plan(snapshot.id)
+    assert source in plan.emptying_paths
+    catalogue.sync_with_result(snapshot.id, expected_plan=plan)
+    updated = catalogue.get_by_id(snapshot.id)
+    assert set(updated.directories[0].integrity_manifest) == {"."}
+    assert old.read_text() == "previous"

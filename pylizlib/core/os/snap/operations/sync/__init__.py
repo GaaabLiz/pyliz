@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.log.pylizLogger import logger
+from pylizlib.core.os.filesystem.tree import exclude_source_directories
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation
@@ -270,12 +271,13 @@ class SnapshotSynchronizer:
             try:
                 manifest: IntegrityManifest = {}
                 manifests[replacement.dir_assoc.folder_id] = manifest
-                self.storage.settings.copy_strategy.copy_directory(
-                    system_path,
-                    staging_dir,
-                    message_callback=message_callback,
-                    manifest=manifest,
-                )
+                with exclude_source_directories((system_path,), self.storage.settings.local_source_excluded_directory_prefixes):
+                    self.storage.settings.copy_strategy.copy_directory(
+                        system_path,
+                        staging_dir,
+                        message_callback=message_callback,
+                        manifest=manifest,
+                    )
             except Exception as error:
                 if staging_dir.exists():
                     shutil.rmtree(staging_dir)

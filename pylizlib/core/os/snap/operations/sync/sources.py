@@ -3,7 +3,7 @@
 import stat
 from pathlib import Path
 
-from pylizlib.core.os.filesystem.tree import iter_files_strict
+from pylizlib.core.os.filesystem.tree import exclude_source_directories, is_excluded_source_directory, iter_files_strict
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.destinations import validate_associations_outside_backups
@@ -38,8 +38,9 @@ def inspect_sync_sources(storage: SnapshotStorage) -> tuple[tuple[SyncSourceIden
             raise FileNotFoundError(f"Original path '{path}' does not exist or is not a directory. Update aborted.")
         sources.append((association.folder_id, path, info.st_dev, info.st_ino))
         stored = storage.child_path(association.directory_name)
-        if would_empty_copy(path, stored):
-            emptying_paths.append(path)
+        with exclude_source_directories((path,), storage.settings.local_source_excluded_directory_prefixes):
+            if would_empty_copy(path, stored):
+                emptying_paths.append(path)
     return tuple(sources), tuple(emptying_paths)
 
 
@@ -53,6 +54,6 @@ def would_empty_copy(source: Path, stored: Path) -> bool:
     Returns:
         bool: True if the replacement would clear the tree or leave it without any of its files.
     """
-    if next(source.iterdir(), None) is None:
+    if next((entry for entry in source.iterdir() if not is_excluded_source_directory(entry)), None) is None:
         return next(stored.iterdir(), None) is not None
     return next(iter_files_strict(source), None) is None and next(iter_files_strict(stored), None) is not None

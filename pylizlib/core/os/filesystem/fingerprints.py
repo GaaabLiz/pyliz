@@ -5,7 +5,7 @@ import os
 import stat
 from pathlib import Path
 
-from pylizlib.core.os.filesystem.tree import assert_no_symlinks
+from pylizlib.core.os.filesystem.tree import assert_no_symlinks, is_excluded_source_directory
 from pylizlib.core.os.filesystem.tree import is_link_or_junction as _is_link_or_junction
 
 
@@ -39,6 +39,8 @@ def fingerprint_tree(root: Path) -> dict[str, tuple[str, int | str]]:
                 relative = Path(entry.path).relative_to(root).as_posix()
                 entry_path = Path(entry.path)
                 mode = entry.stat(follow_symlinks=False).st_mode
+                if stat.S_ISDIR(mode) and is_excluded_source_directory(entry_path):
+                    continue
                 if stat.S_ISLNK(mode) or _is_link_or_junction(entry_path):
                     raise ValueError(f"Verified copy does not accept symbolic links: '{entry.path}'.")
                 if stat.S_ISDIR(mode):

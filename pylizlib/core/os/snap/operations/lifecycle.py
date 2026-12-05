@@ -6,6 +6,7 @@ from pathlib import Path
 from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.directories import remove_directory_or_move_to_temp
+from pylizlib.core.os.filesystem.tree import exclude_source_directories
 from pylizlib.core.os.snap.callbacks import MessageCallback, report_directory_progress
 from pylizlib.core.os.snap.domain import BackupType, validate_directory_component
 from pylizlib.core.os.snap.models.state import CapturedContentState
@@ -264,13 +265,14 @@ class SnapshotLifecycle:
                 report_directory_progress(progress_callback, i, total_dirs, copied, total)
 
             manifest = {}
-            snap_dir.copy_install_to(
-                staging_path,
-                progress_callback=dir_progress if progress_callback else None,
-                message_callback=message_callback,
-                copy_strategy=self.storage.settings.copy_strategy,
-                manifest=manifest,
-            )
+            with exclude_source_directories((Path(snap_dir.original_path),), self.storage.settings.local_source_excluded_directory_prefixes):
+                snap_dir.copy_install_to(
+                    staging_path,
+                    progress_callback=dir_progress if progress_callback else None,
+                    message_callback=message_callback,
+                    copy_strategy=self.storage.settings.copy_strategy,
+                    manifest=manifest,
+                )
 
     def _stage_snapshot_contents(self, staging_path: Path, progress_callback, message_callback) -> None:
         """Acquire every source and persist captured metadata before publishing names.

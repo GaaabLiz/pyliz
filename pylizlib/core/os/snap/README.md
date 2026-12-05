@@ -668,3 +668,8 @@ exposes phases, persisted journal decisions, backup formats, and search counts.
 Queries, file contents, previews, and complete JSON documents are not added to
 logs. Some messages contain IDs and paths needed to identify a phase; the
 application controls their visibility.
+
+Use \`SnapshotSettings.local_source_excluded_directory_prefixes\` to omit
+application-owned directories when capturing or synchronizing local association
+sources. Matching files and links are still subject to the normal validation
+rules. Safety backups used for replacement and removal retain these directories.

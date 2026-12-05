@@ -7,6 +7,7 @@ from typing import Literal
 from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.directories import remove_directory_or_move_to_temp
+from pylizlib.core.os.filesystem.tree import exclude_source_directories
 from pylizlib.core.os.snap.domain import SnapDirAssociation
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
@@ -46,7 +47,9 @@ def add_directory(storage: SnapshotStorage, source: Path) -> None:
             break
         used_ids.add(folder_id)
 
-    association.copy_install_to(root, copy_strategy=storage.settings.copy_strategy, manifest={})
+    with exclude_source_directories((Path(association.original_path),), storage.settings.local_source_excluded_directory_prefixes):
+        association.copy_install_to(root, copy_strategy=storage.settings.copy_strategy, manifest={})
+
     snapshot.directories.append(association)
     storage.save_json()
     logger.info("Added snapshot association snapshot=%s folder_id=%s stored_path=%s", snapshot.id, association.folder_id, stored_path)

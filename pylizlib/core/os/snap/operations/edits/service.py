@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from pylizlib.core.log.pylizLogger import logger
+from pylizlib.core.os.filesystem.tree import exclude_source_directories
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, SnapEditAction, SnapEditType, Snapshot
 from pylizlib.core.os.snap.models.configuration import get_edits_between_snapshots
@@ -345,12 +346,13 @@ class SnapshotEditor:
         for index, assoc in enumerate(plan.additions):
             manifest = {}
             copy_parent = staging_path / f".addition_source_{index}"
-            assoc.copy_install_to(
-                copy_parent,
-                message_callback=message_callback,
-                copy_strategy=self.storage.settings.copy_strategy,
-                manifest=manifest,
-            )
+            with exclude_source_directories((Path(assoc.original_path),), self.storage.settings.local_source_excluded_directory_prefixes):
+                assoc.copy_install_to(
+                    copy_parent,
+                    message_callback=message_callback,
+                    copy_strategy=self.storage.settings.copy_strategy,
+                    manifest=manifest,
+                )
             copied_association = copy_parent / assoc.directory_name
             staged_association = staging_path / additions[index]["staged"]
             if staged_association.exists() or staged_association.is_symlink():

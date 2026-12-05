@@ -775,6 +775,8 @@ class SnapshotSettings:
             unwrap copy_strategy.
         archive_temp_directory (Path | None): Optional ZIP extraction parent. None uses catalogue storage for
             SD/imports or a selected AD destination volume.
+        local_source_excluded_directory_prefixes (tuple[str, ...]): Directory-name prefixes omitted when acquiring
+            live association sources. Rollback and removal backups are unaffected.
         max_archive_uncompressed_bytes (int | None): Maximum declared expanded ZIP bytes, default 100 * 1024**3;
             None disables the bound.
         max_archive_entries (int | None): Maximum ZIP members including directories/manifests, default 1000000;
@@ -798,6 +800,7 @@ class SnapshotSettings:
     copy_strategy: DirectoryCopyStrategy = field(default_factory=SequentialFileCopyStrategy)
     allow_unverified_legacy_snapshots: bool = False
     copy_metadata_mode: CopyMetadataMode = CopyMetadataMode.BASIC
+    local_source_excluded_directory_prefixes: tuple[str, ...] = ()
     archive_temp_directory: Path | None = None
     max_archive_uncompressed_bytes: int | None = DEFAULT_MAX_ARCHIVE_UNCOMPRESSED_BYTES
     max_archive_entries: int | None = DEFAULT_MAX_ARCHIVE_ENTRIES
