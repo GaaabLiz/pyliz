@@ -12,7 +12,7 @@ reusable widgets, and helpers for composing UIs.
 | `model/` | Validators and helpers for Fluent configuration |
 | `widgets/` | Cards, dialogs, inputs, progress indicators, and text elements |
 | `util/` | Helpers for layouts and UI operations |
-| `ui/` | Reusable Fluent forms, selectors, confirmations, notifications, wizards, and choice cards |
+| `ui/` | Reusable Fluent forms, dialogs, tables, settings, cards, and wizards |
 
 ## Dependencies and tests
 
@@ -69,3 +69,38 @@ to Snappy:
 
 CardChoices and CardOption provide an exclusive, keyboard-accessible set of
 Fluent choice cards for the pages a wizard or another form needs.
+
+## Shared view components
+
+StatefulScrollFrame provides a title area, scrollable content layout, and an
+updating view with determinate or indeterminate progress. Pass a translator for
+the default progress and cancel labels:
+
+    from pylizlib.qtfw.ui import StatefulScrollFrame
+
+    frame = StatefulScrollFrame("Reports", subtitle="Recent activity", translate=translate)
+    frame.install_label_title()
+    content = frame.get_scroll_layout()
+    content.addWidget(report_widget)
+    frame.install_scroll_on(frame.master_layout)
+
+FluentColumnWeightedTableView and FluentColumnWeightedTableWidget use the same
+column-sizing implementation as the corresponding PySide6 table widgets:
+
+    from pylizlib.qtfw.ui import FluentColumnWeightedTableView
+
+    table = FluentColumnWeightedTableView(parent, column_weights=(0.2, 0.3, 0.5))
+
+OptionsComboSettingCard receives the configuration object and item from the
+caller, so it does not depend on process-wide settings:
+
+    from pylizlib.qtfw.ui import OptionsComboSettingCard
+
+    card = OptionsComboSettingCard(
+        config, item, FluentIcon.SETTING, "Display mode", "Choose a layout",
+        format_option=str.title,
+    )
+
+StatisticCard displays a configurable title, value, and subtitle. HelpTopicCard
+emits its topic identifier when clicked, and HelpDetailsDialog displays the
+corresponding long-form text. Both are independent of any application's help data.

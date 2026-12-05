@@ -32,6 +32,16 @@ class HelpTopicCard(SimpleCardWidget):
         content: str,
         parent: QWidget | None = None,
     ):
+        """Create a topic card.
+
+        Args:
+            topic_id: Stable identifier emitted when the card is clicked.
+            icon: Fluent icon displayed by the card.
+            title: Topic title.
+            subtitle: Short context displayed below the title.
+            content: Short topic summary.
+            parent: Optional parent widget.
+        """
         super().__init__(parent)
         self.topic_id = topic_id
         self.setMinimumHeight(220)
@@ -74,6 +84,15 @@ class HelpDetailsDialog(QDialog):
         *,
         translate: Callable[[str], str] = str,
     ):
+        """Create a scrollable details dialog.
+
+        Args:
+            title: Dialog heading and window title.
+            subtitle: Short context below the heading.
+            details: Full help text.
+            parent: Optional parent widget.
+            translate: Translator for the close button label.
+        """
         super().__init__(parent)
         self.setWindowTitle(title)
         self.resize(860, 620)

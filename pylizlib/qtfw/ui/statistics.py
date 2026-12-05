@@ -28,6 +28,19 @@ class StatisticCard(ElevatedCardWidget):
         fixed_height: int = 140,
         tooltip_delay: int = 1500,
     ):
+        """Create a statistic card with optional tooltip and subtitle.
+
+        Args:
+            icon: Fluent icon displayed beside the title.
+            title: Name of the statistic.
+            tooltip_text: Optional tooltip for the whole card.
+            value: Initial primary value.
+            subtitle: Initial supporting text.
+            parent: Optional parent widget.
+            minimum_width: Minimum card width in pixels.
+            fixed_height: Card height in pixels.
+            tooltip_delay: Delay before showing the tooltip, in milliseconds.
+        """
         super().__init__(parent)
         self.setFixedHeight(fixed_height)
         self.setMinimumWidth(minimum_width)

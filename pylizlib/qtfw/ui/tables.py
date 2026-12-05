@@ -9,7 +9,12 @@ from pylizlib.qt.widget.table import ColumnWeightedTableMixin
 
 
 class FluentColumnWeightedTableView(ColumnWeightedTableMixin, TableView):
-    """A Fluent model-backed table that sizes columns by relative weights."""
+    """A Fluent model-backed table that sizes columns by relative weights.
+
+    Args:
+        parent: Optional parent widget.
+        column_weights: Relative widths for columns in model order.
+    """
 
     def __init__(self, parent: QWidget | None = None, *, column_weights: Sequence[float] = ()):
         self._initialize_column_weights(column_weights)
@@ -17,7 +22,12 @@ class FluentColumnWeightedTableView(ColumnWeightedTableMixin, TableView):
 
 
 class FluentColumnWeightedTableWidget(ColumnWeightedTableMixin, TableWidget):
-    """A Fluent item-based table that sizes columns by relative weights."""
+    """A Fluent item-based table that sizes columns by relative weights.
+
+    Args:
+        parent: Optional parent widget.
+        column_weights: Relative widths for columns in item order.
+    """
 
     def __init__(self, parent: QWidget | None = None, *, column_weights: Sequence[float] = ()):
         self._initialize_column_weights(column_weights)

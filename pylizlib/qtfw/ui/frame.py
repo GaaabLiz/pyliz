@@ -36,6 +36,14 @@ class StatefulScrollFrame(QFrame):
         *,
         translate: Callable[[str], str] = str,
     ):
+        """Create a frame with content, progress, and cancellation areas.
+
+        Args:
+            name: View title and base object name.
+            parent: Optional parent widget.
+            subtitle: Optional text shown below the title.
+            translate: Translator for the frame's default progress labels.
+        """
         super().__init__(parent=parent)
         self.setObjectName(name.replace(" ", "-"))
         self.window_name = name

@@ -23,6 +23,16 @@ class OptionsComboSettingCard(SettingCard):
         *,
         format_option: Callable[[object], str] = str,
     ):
+        """Create a combo card bound to an injected configuration item.
+
+        Args:
+            config: The QConfig instance that owns the item.
+            item: An OptionsConfigItem whose options populate the combo box.
+            icon: Fluent icon shown by the setting card.
+            title: Setting title.
+            content: Supporting text shown by the setting card.
+            format_option: Converts each stored option to its display label.
+        """
         super().__init__(icon, title, content)
         self._config = config
         self._item = item
