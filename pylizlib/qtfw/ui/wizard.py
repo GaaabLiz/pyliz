@@ -81,9 +81,7 @@ class WizardDialog(MessageBoxBase):
         """Return the active step index, or None before start."""
         return self._current_step
 
-    def add_step_page(
-        self, title: str, description: str = ""
-    ) -> tuple[QWidget, QVBoxLayout]:
+    def add_step_page(self, title: str, description: str = "") -> tuple[QWidget, QVBoxLayout]:
         """Create a scrollable page and return its content widget and layout.
 
         Add pages in the same order as the step labels passed to the constructor.

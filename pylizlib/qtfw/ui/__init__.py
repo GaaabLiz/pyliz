@@ -1,4 +1,3 @@
-
 """Reusable Fluent dialogs, forms, and choice widgets."""
 
 from .cards import CardChoices, CardOption, ChoiceCard

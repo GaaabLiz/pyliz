@@ -76,9 +76,7 @@ class ChoiceCard(CardWidget):
         super().changeEvent(event)
         if event.type() == QEvent.Type.EnabledChange:
             enabled = self.isEnabled()
-            self.setCursor(
-                Qt.CursorShape.PointingHandCursor if enabled else Qt.CursorShape.ArrowCursor
-            )
+            self.setCursor(Qt.CursorShape.PointingHandCursor if enabled else Qt.CursorShape.ArrowCursor)
             effect = self.graphicsEffect()
             if not enabled and effect is None:
                 opacity = QGraphicsOpacityEffect(self)
@@ -128,9 +126,7 @@ class CardChoices(QWidget):
             card = ChoiceCard(option, self)
             self.cards[option.key] = card
             self.group.addButton(card.radio, i)
-            card.radio.toggled.connect(
-                lambda checked, key=option.key: self.changed.emit(key) if checked else None
-            )
+            card.radio.toggled.connect(lambda checked, key=option.key: self.changed.emit(key) if checked else None)
             layout.addWidget(card, i // columns, i % columns)
         for index in range(columns):
             layout.setColumnStretch(index, 1)
