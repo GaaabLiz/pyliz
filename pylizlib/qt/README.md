@@ -36,3 +36,30 @@ uv sync --extra qt
 
 Unit tests are under `test/unit/qt/`; workflows using real widgets are under
 `test/integration/qt/`.
+
+## Weighted table columns
+
+ColumnWeightedTableView and ColumnWeightedTableWidget size configured visible
+columns by relative weights and recalculate after the table is resized. They
+leave columns without a weight unchanged and refit when a model adds or removes
+columns. The helpers in the same module restore a visual order from stable
+column keys, read the current order, and apply hidden-column preferences while
+keeping required columns visible.
+
+    from pylizlib.qt.widget.table import ColumnWeightedTableView
+
+    table = ColumnWeightedTableView(parent, column_weights=(0.2, 0.3, 0.5))
+
+For a model that exposes stable column identifiers, restore and store the
+visual order without coupling it to translated header text:
+
+    from pylizlib.qt.widget.table import (
+        apply_column_visibility,
+        current_column_order,
+        restore_column_order,
+    )
+
+    column_keys = model.column_keys()
+    restore_column_order(table, column_keys, saved_order)
+    apply_column_visibility(table, column_keys, hidden_keys, always_visible=("name",))
+    saved_order = current_column_order(table, column_keys)
