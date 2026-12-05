@@ -13,10 +13,21 @@ _excluded_sources: ContextVar[tuple[tuple[Path, ...], tuple[str, ...]]] = Contex
 
 
 @contextmanager
-def exclude_source_directories(roots: Iterable[Path], prefixes: tuple[str, ...]):
+def exclude_source_directories(roots: Iterable[Path], prefixes: tuple[str, ...]) -> Iterator[None]:
     """Ignore matching real directories below the given source roots for the current operation.
 
-    The roots themselves, links, junctions and files are never excluded.
+    Args:
+        roots (Iterable[Path]): Live source roots whose descendants may be omitted.
+        prefixes (tuple[str, ...]): Directory name prefixes to omit below those roots.
+
+    Yields:
+        None: Run operations with the exclusions enabled in the current context.
+
+    Raises:
+        ValueError: A prefix is empty or contains a path separator.
+
+    Notes:
+        The roots themselves, links, junctions and files are never excluded.
     """
     if any(not prefix or "/" in prefix or "\\" in prefix for prefix in prefixes):
         raise ValueError("Directory exclusion prefixes must be nonempty basenames.")
@@ -28,7 +39,14 @@ def exclude_source_directories(roots: Iterable[Path], prefixes: tuple[str, ...])
 
 
 def is_excluded_source_directory(path: Path) -> bool:
-    """Return whether path is a real directory covered by the active source exclusions."""
+    """Check whether the active scope excludes a source directory.
+
+    Args:
+        path (Path): Candidate child of a live source root.
+
+    Returns:
+        bool: Whether the entry is a real directory covered by the current exclusion scope.
+    """
     roots, prefixes = _excluded_sources.get()
     if not prefixes or not path.name.startswith(prefixes):
         return False
