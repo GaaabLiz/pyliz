@@ -1,6 +1,6 @@
 [project]
 name = "pylizlib"
-version = "1.0.19"
+version = "1.0.20"
 description = "General-purpose Python utilities for application configuration, data handling, filesystem operations, and directory snapshots."
 readme = "README.md"
 license = "Unlicense"
