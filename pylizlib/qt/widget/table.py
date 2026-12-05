@@ -27,8 +27,8 @@ def fit_table_columns(table: QTableView | QTableWidget, weights: Sequence[float]
     table.setColumnWidth(last_column, max(remaining, minimum_width))
 
 
-class _ColumnWeightedTable:
-    """Share column sizing and resize handling between Qt table classes."""
+class ColumnWeightedTableMixin:
+    """Share column sizing and resize handling with Qt table subclasses."""
 
     def _initialize_column_weights(self, weights: Sequence[float]) -> None:
         self._column_weights = tuple(weights)
@@ -47,7 +47,7 @@ class _ColumnWeightedTable:
         self.fit_columns()
 
 
-class ColumnWeightedTableView(_ColumnWeightedTable, QTableView):
+class ColumnWeightedTableView(ColumnWeightedTableMixin, QTableView):
     """A model-backed Qt table that sizes columns by relative weights."""
 
     def __init__(self, parent=None, *, column_weights: Sequence[float] = ()):
@@ -55,7 +55,7 @@ class ColumnWeightedTableView(_ColumnWeightedTable, QTableView):
         super().__init__(parent)
 
 
-class ColumnWeightedTableWidget(_ColumnWeightedTable, QTableWidget):
+class ColumnWeightedTableWidget(ColumnWeightedTableMixin, QTableWidget):
     """An item-based Qt table that sizes columns by relative weights."""
 
     def __init__(self, parent=None, *, column_weights: Sequence[float] = ()):
