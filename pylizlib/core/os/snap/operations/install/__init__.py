@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from pylizlib.core.log.pylizLogger import logger
+from pylizlib.core.os.filesystem.tree import require_no_excluded_source_directories
 from pylizlib.core.os.snap.callbacks import MessageCallback, SnapshotPercentCallback
 from pylizlib.core.os.snap.domain import Snapshot, SnapshotInstallationPlan, SnapshotOperationResult, SnapshotSettings
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
@@ -238,7 +239,15 @@ class SnapshotInstaller:
                 journal.update_payload(entries=plan_install_merge_entries(replacements))
             if backup_path is not None:
                 backup = SnapshotArchiveService(self.storage).create_backup_for_existing_associations(backup_path, "preinstall", message_callback)
+            prefixes = self.storage.settings.local_source_excluded_directory_prefixes
+            if backup_path is None:
+                for entry in journal.payload["payload"]["entries"]:
+                    require_no_excluded_source_directories(Path(entry["destination"]), prefixes)
             self._publish_directories(replacements, clear_destination, journal)
+            if backup_path is None:
+                for entry in journal.payload["payload"]["entries"]:
+                    if entry["had_original"]:
+                        require_no_excluded_source_directories(Path(entry["backup"]), prefixes)
 
             if backup_path is not None:
                 self._verify_preinstall_backup(backup, journal.payload["payload"]["entries"], merge=not clear_destination)

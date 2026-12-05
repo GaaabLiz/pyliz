@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from pylizlib.core.log.pylizLogger import logger
+from pylizlib.core.os.filesystem.tree import require_no_excluded_source_directories
 from pylizlib.core.os.snap.domain import SnapshotSettings
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.backup.inspection import _ArchiveMetadata
@@ -126,7 +127,13 @@ class AssociationRestorer:
             )
             if before_publish is not None:
                 before_publish()
+            prefixes = self.settings.local_source_excluded_directory_prefixes
+            for task in tasks:
+                require_no_excluded_source_directories(task.destination, prefixes)
             publish_replacements(journal)
+            for task in tasks:
+                if task.had_original:
+                    require_no_excluded_source_directories(task.backup_dest, prefixes)
 
             # Preserve the two existing durable decisions before cleanup.
             journal.set_state("commit_decided")

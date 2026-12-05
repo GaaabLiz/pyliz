@@ -54,6 +54,40 @@ def is_excluded_source_directory(path: Path) -> bool:
     return any(absolute != root and absolute.is_relative_to(root) for root in roots) and not is_link_or_junction(path) and path.is_dir()
 
 
+def require_no_excluded_source_directories(root: Path, prefixes: tuple[str, ...]) -> None:
+    """Refuse to discard a tree that contains data omitted from ordinary captures.
+
+    Args:
+        root (Path): Live directory or displaced transaction tree to inspect.
+        prefixes (tuple[str, ...]): Directory prefixes reserved for local recovery.
+
+    Returns:
+        None: Once the tree has been checked.
+
+    Raises:
+        ValueError: A matching directory exists.
+        OSError: The tree could not be inspected.
+    """
+    if not prefixes or not root.is_dir():
+        return
+
+    def fail(error: OSError) -> None:
+        """Propagate walk errors instead of overlooking an unreadable directory.
+
+        Args:
+            error (OSError): Filesystem error detected by the walk.
+
+        Returns:
+            None: This callback always raises.
+        """
+        raise error
+
+    for directory, children, _files in os.walk(root, onerror=fail):
+        for name in children:
+            if name.startswith(prefixes):
+                raise ValueError(f"Cannot replace '{root}' without a safety backup: recovery directory '{Path(directory) / name}' would be lost.")
+
+
 def is_link_or_junction(path: Path) -> bool:
     """Identify symbolic links and Windows junctions without traversing them.
 
