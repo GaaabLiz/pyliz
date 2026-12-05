@@ -36,3 +36,13 @@ uv sync --extra qt
 
 Unit tests are under `test/unit/qt/`; workflows using real widgets are under
 `test/integration/qt/`.
+
+## Weighted table columns
+
+ColumnWeightedTableView and ColumnWeightedTableWidget size configured visible
+columns by relative weights and recalculate after the table is resized. They
+leave columns without a weight unchanged.
+
+    from pylizlib.qt.widget.table import ColumnWeightedTableView
+
+    table = ColumnWeightedTableView(parent, column_weights=(0.2, 0.3, 0.5))
