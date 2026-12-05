@@ -54,12 +54,13 @@ def is_excluded_source_directory(path: Path) -> bool:
     return any(absolute != root and absolute.is_relative_to(root) for root in roots) and not is_link_or_junction(path) and path.is_dir()
 
 
-def require_no_excluded_source_directories(root: Path, prefixes: tuple[str, ...]) -> None:
+def require_no_excluded_source_directories(root: Path, prefixes: tuple[str, ...], *, original_name: str | None = None) -> None:
     """Refuse to discard a tree that contains data omitted from ordinary captures.
 
     Args:
         root (Path): Live directory or displaced transaction tree to inspect.
         prefixes (tuple[str, ...]): Directory prefixes reserved for local recovery.
+        original_name (str | None): The live basename when checking an entry moved for rollback.
 
     Returns:
         None: Once the tree has been checked.
@@ -70,6 +71,9 @@ def require_no_excluded_source_directories(root: Path, prefixes: tuple[str, ...]
     """
     if not prefixes or not root.is_dir():
         return
+
+    if (original_name or root.name).startswith(prefixes):
+        raise ValueError(f"Cannot replace '{root}' without a safety backup: the recovery directory would be lost.")
 
     def fail(error: OSError) -> None:
         """Propagate walk errors instead of overlooking an unreadable directory.

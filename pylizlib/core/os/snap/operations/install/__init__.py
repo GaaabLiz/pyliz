@@ -242,12 +242,12 @@ class SnapshotInstaller:
             prefixes = self.storage.settings.local_source_excluded_directory_prefixes
             if backup_path is None:
                 for entry in journal.payload["payload"]["entries"]:
-                    require_no_excluded_source_directories(Path(entry["destination"]), prefixes)
+                    require_no_excluded_source_directories(Path(entry["destination"]), prefixes, original_name=entry.get("original_name"))
             self._publish_directories(replacements, clear_destination, journal)
             if backup_path is None:
                 for entry in journal.payload["payload"]["entries"]:
                     if entry["had_original"]:
-                        require_no_excluded_source_directories(Path(entry["backup"]), prefixes)
+                        require_no_excluded_source_directories(Path(entry["backup"]), prefixes, original_name=entry.get("original_name", Path(entry["destination"]).name))
 
             if backup_path is not None:
                 self._verify_preinstall_backup(backup, journal.payload["payload"]["entries"], merge=not clear_destination)
