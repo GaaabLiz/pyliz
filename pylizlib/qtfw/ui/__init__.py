@@ -1,6 +1,7 @@
 """Reusable Fluent dialogs, forms, and choice widgets."""
 
 from .cards import CardChoices, CardOption, ChoiceCard
+from .frame import StatefulScrollFrame
 from .tables import FluentColumnWeightedTableView, FluentColumnWeightedTableWidget
 from .wizard import WizardDialog
 
@@ -10,5 +11,6 @@ __all__ = [
     "ChoiceCard",
     "FluentColumnWeightedTableView",
     "FluentColumnWeightedTableWidget",
+    "StatefulScrollFrame",
     "WizardDialog",
 ]
