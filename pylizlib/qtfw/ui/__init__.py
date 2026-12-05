@@ -2,6 +2,7 @@
 
 from .cards import CardChoices, CardOption, ChoiceCard
 from .frame import StatefulScrollFrame
+from .settings import OptionsComboSettingCard
 from .tables import FluentColumnWeightedTableView, FluentColumnWeightedTableWidget
 from .wizard import WizardDialog
 
@@ -11,6 +12,7 @@ __all__ = [
     "ChoiceCard",
     "FluentColumnWeightedTableView",
     "FluentColumnWeightedTableWidget",
+    "OptionsComboSettingCard",
     "StatefulScrollFrame",
     "WizardDialog",
 ]
