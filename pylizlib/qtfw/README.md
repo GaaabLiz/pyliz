@@ -84,12 +84,28 @@ the default progress and cancel labels:
     content.addWidget(report_widget)
     frame.install_scroll_on(frame.master_layout)
 
-FluentColumnWeightedTableView and FluentColumnWeightedTableWidget use the same
-column-sizing implementation as the corresponding PySide6 table widgets:
+FluentColumnWeightedTableView and FluentColumnWeightedTableWidget provide
+shared styling, selection and editing behavior, draggable and resizable
+headers, and optional weighted column sizing. Configure those defaults with
+FluentTableOptions, then override any specific option for an individual table:
 
-    from pylizlib.qtfw.ui import FluentColumnWeightedTableView
+    from PySide6.QtWidgets import QAbstractItemView, QHeaderView
 
-    table = FluentColumnWeightedTableView(parent, column_weights=(0.2, 0.3, 0.5))
+    from pylizlib.qtfw.ui import FluentColumnWeightedTableView, FluentTableOptions
+
+    options = FluentTableOptions(
+        column_weights=(0.2, 0.3, 0.5),
+        selection_mode=QAbstractItemView.SelectionMode.ExtendedSelection,
+        horizontal_header_resize_mode=QHeaderView.ResizeMode.Interactive,
+        columns_movable=True,
+    )
+    table = FluentColumnWeightedTableView(parent, options=options)
+
+The legacy ``column_weights`` constructor argument remains available. Call
+``set_table_options`` to replace all settings or ``set_column_weights`` to
+change only the relative widths after construction. For model-specific column
+identifiers, ``pylizlib.qt.widget.table`` also provides helpers to restore and
+read a visual order and to apply hidden-column preferences.
 
 OptionsComboSettingCard receives the configuration object and item from the
 caller, so it does not depend on process-wide settings:
