@@ -12,7 +12,7 @@ reusable widgets, and helpers for composing UIs.
 | `model/` | Validators and helpers for Fluent configuration |
 | `widgets/` | Cards, dialogs, inputs, progress indicators, and text elements |
 | `util/` | Helpers for layouts and UI operations |
-| `ui/` | Component demos |
+| `ui/` | Reusable Fluent forms, selectors, confirmations, notifications, and demos |
 
 ## Dependencies and tests
 
