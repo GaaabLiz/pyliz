@@ -119,7 +119,7 @@ class SnapshotRemovalService:
         logger.info("Published association-removal backup snapshot=%s archive=%s paths=%s", storage.snapshot.id, archive, len(targets))
 
         entries = [{"folder_id": association.folder_id, "destination": str(path)} for association, path in targets]
-        journal = SnapshotTransactionJournal.begin(storage.path_snapshot, "remove_associations", {"entries": entries})
+        journal = SnapshotTransactionJournal.begin(storage.path_snapshot, "remove_associations", {"entries": entries, "retain_displaced": verify_backup})
         try:
             report_phase(SnapshotOperationPhase.PUBLISHING)
             displaced = self._move_associations_to_holding_paths(journal, targets)

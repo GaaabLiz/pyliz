@@ -3,6 +3,7 @@
 import stat
 from pathlib import Path
 
+from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.durability import rename_and_sync
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
@@ -21,7 +22,9 @@ def removal_displacement(journal: SnapshotTransactionJournal, destination: Path,
     Returns:
         Path: Generated sibling used to retain the original directory before commit.
     """
-    return destination.with_name(f".pyliz_removing_{journal.workspace.name}_{index}")
+    retain = journal.payload["payload"].get("retain_displaced", False)
+    prefix = ".pyliz-removal-recovery-" if retain else ".pyliz_removing_"
+    return destination.with_name(f"{prefix}{journal.workspace.name}_{index}")
 
 
 def recover_association_removal(journal: SnapshotTransactionJournal, storage: SnapshotStorage) -> None:
@@ -40,6 +43,9 @@ def recover_association_removal(journal: SnapshotTransactionJournal, storage: Sn
     if journal.workspace.parent.parent != storage.path_snapshot.resolve():
         raise TransactionRecoveryError("Removal journal is outside its snapshot scope.")
     associations = {item.folder_id: Path(item.original_path).absolute() for item in storage.snapshot.directories}
+    retain = journal.payload["payload"].get("retain_displaced", False)
+    if type(retain) is not bool:
+        raise TransactionRecoveryError("Removal journal has an invalid recovery retention flag.")
     entries = journal.payload["payload"].get("entries")
     if not isinstance(entries, list) or not entries:
         raise TransactionRecoveryError("Removal journal is missing its directory entries.")
@@ -72,7 +78,11 @@ def recover_association_removal(journal: SnapshotTransactionJournal, storage: Sn
     if journal.payload["state"] in {"commit_decided", "committed"}:
         if journal.payload["state"] == "commit_decided":
             journal.set_state("committed")
-        journal.finalize((holding_path for _, holding_path in displaced), "Associated folder removal")
+        if retain:
+            for path, holding_path in displaced:
+                logger.warning("Retained removed directory '%s' for recovery at '%s'.", path, holding_path)
+        cleanup_paths = () if retain else tuple(holding_path for _, holding_path in displaced)
+        journal.finalize(cleanup_paths, "Associated folder removal")
         return
 
     for path, holding_path in reversed(displaced):
