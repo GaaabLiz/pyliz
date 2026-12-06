@@ -120,3 +120,20 @@ caller, so it does not depend on process-wide settings:
 StatisticCard displays a configurable title, value, and subtitle. HelpTopicCard
 emits its topic identifier when clicked, and HelpDetailsDialog displays the
 corresponding long-form text. Both are independent of any application's help data.
+
+AlignedTextDiffDialog displays two versions of text in synchronized panes. Pass rows that are
+already aligned; use ``None`` for a blank side and set the second tuple value to highlight a
+changed line. The dialog displays the comparison but leaves diff calculation to the caller:
+
+    from pylizlib.qtfw.ui import AlignedTextDiffDialog
+
+    dialog = AlignedTextDiffDialog(
+        "notes.txt",
+        parent,
+        left_heading="Saved version",
+        right_heading="Current version",
+        left_lines=(("old line", True), ("same line", False)),
+        right_lines=(("new line", True), ("same line", False)),
+        translate=translate,
+    )
+    dialog.exec()
