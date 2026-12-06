@@ -1,6 +1,6 @@
 ; Script di esempio Inno Setup per l'installer PySide6
 
-#define MyAppVersion "1.0.32"
+#define MyAppVersion "1.0.33"
 
 
 [Setup]
