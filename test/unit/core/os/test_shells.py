@@ -3,7 +3,16 @@ from pathlib import PurePosixPath
 import pytest
 
 from pylizlib.core.os import shells
-from pylizlib.core.os.shells import DiscoveredShell, ShellFamily
+from pylizlib.core.os.shells import DiscoveredShell, ShellFamily, ShellProfile
+
+
+def test_shell_profile_keeps_its_name_executable_and_family():
+    profile = ShellProfile("Bash", "/usr/bin/bash", ShellFamily.POSIX)
+    assert (profile.name, profile.executable, profile.family) == (
+        "Bash",
+        "/usr/bin/bash",
+        ShellFamily.POSIX,
+    )
 
 
 @pytest.mark.parametrize(("system", "homebrew"), [("Linux", False), ("Darwin", True)])
