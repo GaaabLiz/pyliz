@@ -88,6 +88,7 @@ class StatefulScrollFrame(QFrame):
         self.__scroll_area = SingleDirectionScrollArea(orient=Qt.Orientation.Vertical, parent=self.__main_content_widget)
         self.__scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.__scroll_area.setWidgetResizable(True)
+        self.__scroll_area.hide()
         self.__scroll_view = QWidget(self.__scroll_area)
         self.scroll_layout = QVBoxLayout(self.__scroll_view)
 
@@ -102,6 +103,7 @@ class StatefulScrollFrame(QFrame):
         self.__scroll_area.setWidget(self.__scroll_view)
         self.__scroll_area.enableTransparentBackground()
         layout.addWidget(self.__scroll_area)
+        self.__scroll_area.show()
 
     def set_state(self, mode: UiWidgetMode) -> None:
         """Show either page content or the updating view."""

@@ -36,7 +36,7 @@ class FluentTableOptions:
     minimum_section_size: int | None = None
     sorting_enabled: bool = False
     alternating_row_colors: bool = False
-    show_grid: bool = True
+    show_grid: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "column_weights", tuple(self.column_weights))

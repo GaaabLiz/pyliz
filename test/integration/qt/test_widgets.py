@@ -165,3 +165,34 @@ class QtWidgetsAndUtilsTestCase(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_fluent_tables_keep_the_grid_hidden_unless_requested():
+    """Both shared tables match the Fluent appearance by default."""
+    ui = pytest.importorskip("pylizlib.qtfw.ui")
+    for table in (ui.FluentColumnWeightedTableView, ui.FluentColumnWeightedTableWidget):
+        widget = table()
+        assert not widget.showGrid()
+        widget.set_table_options(ui.FluentTableOptions(show_grid=True))
+        assert widget.showGrid()
+
+
+def test_fluent_frame_shows_scroll_area_only_after_installation():
+    """A frame with direct layout content has no floating scroll area."""
+    ui = pytest.importorskip("pylizlib.qtfw.ui")
+    fluent = pytest.importorskip("qfluentwidgets")
+    frame = ui.StatefulScrollFrame("Test")
+    frame.show()
+    app.processEvents()
+    scroll = frame.findChild(fluent.SingleDirectionScrollArea)
+    assert scroll is not None
+    assert not scroll.isVisible()
+
+    frame.install_scroll_on(frame.master_layout)
+    app.processEvents()
+    assert scroll.isVisible()
+    frame.set_state(UiWidgetMode.UPDATING)
+    assert not scroll.isVisible()
+    frame.set_state(UiWidgetMode.DISPLAYING)
+    assert scroll.isVisible()
+    frame.close()
