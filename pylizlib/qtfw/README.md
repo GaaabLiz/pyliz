@@ -137,3 +137,24 @@ changed line. The dialog displays the comparison but leaves diff calculation to 
         translate=translate,
     )
     dialog.exec()
+
+SnapshotComparisonDialog displays a ``SnapshotComparisonReport`` and emits a
+``file_diff_requested`` signal for the selected modified file. The application
+loads the detailed comparison and passes it back to ``show_file_diff``; the
+dialog does not perform snapshot operations itself:
+
+    from pylizlib.qtfw.ui import SnapshotComparisonDialog
+
+    dialog = SnapshotComparisonDialog(
+        report,
+        parent,
+        snapshot_path=snapshot_path,
+        translate=translate,
+    )
+    dialog.file_diff_requested.connect(load_file_diff)
+    if dialog.exec():
+        apply_local_changes()
+
+Pass ``table_options`` and ``table_widget_type`` when an application needs its
+own Fluent table defaults. The default table and action labels can also be
+translated through the ``translate`` callback.

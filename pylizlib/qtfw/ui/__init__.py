@@ -4,6 +4,7 @@ from .cards import CardChoices, CardOption, ChoiceCard
 from .frame import StatefulScrollFrame
 from .help import HelpDetailsDialog, HelpTopicCard
 from .settings import OptionsComboSettingCard
+from .snapshot_comparison import SnapshotComparisonDialog
 from .statistics import StatisticCard
 from .tables import (
     FluentColumnWeightedTableView,
@@ -25,6 +26,7 @@ __all__ = [
     "HelpDetailsDialog",
     "HelpTopicCard",
     "OptionsComboSettingCard",
+    "SnapshotComparisonDialog",
     "StatefulScrollFrame",
     "StatisticCard",
     "WizardDialog",
