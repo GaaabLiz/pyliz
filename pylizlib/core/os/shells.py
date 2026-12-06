@@ -9,12 +9,25 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from pylizlib.core.os.commands import is_software_installed
 
 
-class ShellFamily(StrEnum):
+class Shell(StrEnum):
     """Command-line conventions for the supported interpreters."""
 
     POSIX = "sh"
     POWERSHELL = "powershell"
     CMD = "cmd"
+
+
+# Retain the name used by the Qt runner and existing callers.
+ShellFamily = Shell
+
+
+@dataclass(frozen=True)
+class ShellProfile:
+    """A named interpreter configuration."""
+
+    name: str
+    executable: str
+    family: Shell
 
 
 @dataclass(frozen=True)
