@@ -10,9 +10,12 @@ from .tables import (
     FluentColumnWeightedTableWidget,
     FluentTableOptions,
 )
+from .text_diff import AlignedTextDiffDialog, AlignedTextDiffLine
 from .wizard import WizardDialog
 
 __all__ = [
+    "AlignedTextDiffDialog",
+    "AlignedTextDiffLine",
     "CardChoices",
     "CardOption",
     "ChoiceCard",
