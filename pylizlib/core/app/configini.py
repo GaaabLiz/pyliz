@@ -9,15 +9,11 @@ from pathlib import Path
 
 import rich
 
+from pylizlib.core.data.ini import new_ini_parser
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.atomic import _write_text_atomically
 
 _ini_write_lock = threading.RLock()
-
-
-def _new_config_parser() -> configparser.ConfigParser:
-    """Create a parser that treats percent signs as literal INI data."""
-    return configparser.ConfigParser(interpolation=None)
 
 
 @dataclass(slots=True)
@@ -60,7 +56,7 @@ class IniManager:
     def create(self, items: list[IniItem] | None = None) -> None:
         """Create the INI file and optionally write initial items."""
 
-        self.config = _new_config_parser()
+        self.config = new_ini_parser()
         items = items or []
         list_of_sections = {item.section for item in items}
 
@@ -89,7 +85,7 @@ class IniManager:
             logger.warning(f"INI file '{self.path}' does not exist.")
             return None
 
-        self.config = _new_config_parser()
+        self.config = new_ini_parser()
         try:
             self.config.read(self.path, encoding="utf-8")
         except (OSError, configparser.Error) as exc:
@@ -118,7 +114,7 @@ class IniManager:
         """Write or update a value in the INI file."""
 
         with _ini_write_lock:
-            config = _new_config_parser()
+            config = new_ini_parser()
             if self.exists():
                 config.read(self.path, encoding="utf-8")
             if not config.has_section(section):
@@ -142,7 +138,7 @@ class CfgPath:
     ) -> None:
         """Print sections and keys found in a single INI file."""
 
-        config = _new_config_parser()
+        config = new_ini_parser()
         config.read(path, encoding="utf-8")
         if sections:
             rich.print(f"Sections in {path}:")
