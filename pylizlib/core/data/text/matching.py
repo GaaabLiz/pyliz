@@ -91,6 +91,14 @@ class _CasefoldTextIndex:
     """Search case-folded text while translating matches back to original offsets."""
 
     def __init__(self, text: str):
+        """Build a folded view and maps between original and folded boundaries.
+
+        Args:
+            text (str): Original text whose case-folded form should be indexed.
+
+        Returns:
+            None: The folded text and coordinate maps are stored on this index.
+        """
         self._text = "".join(character.casefold() for character in text)
         self._original_to_folded = [0]
         self._folded_to_original = {0: 0}
@@ -101,7 +109,15 @@ class _CasefoldTextIndex:
             self._folded_to_original[folded_offset] = original_offset
 
     def find(self, query: str, start: int) -> int:
-        """Return the first case-insensitive match at an original-character boundary."""
+        """Find a case-insensitive match whose endpoints map to original characters.
+
+        Args:
+            query (str): Literal text to compare using Unicode case folding.
+            start (int): Original-text character offset where searching begins.
+
+        Returns:
+            int: Original-text offset of the first match, or -1 when none exists.
+        """
         folded_query = query.casefold()
         original_start = min(max(start, 0), len(self._original_to_folded) - 1)
         folded_start = self._original_to_folded[original_start]
