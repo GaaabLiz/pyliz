@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
@@ -15,13 +15,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from qfluentwidgets import (
+    BodyLabel,
     CaptionLabel,
     FluentIcon,
     FluentIconBase,
     SimpleCardWidget,
     StrongBodyLabel,
     TitleLabel,
-    ToolButton,
+    TransparentToolButton,
     isDarkTheme,
     qconfig,
     setFont,
@@ -150,8 +151,32 @@ class DashboardMetricCard(DashboardCard):
         self.metric_content.set_value(value)
 
 
+class _ServerRackIcon(QWidget):
+    """Paint the small Fluent-style server glyph used by endpoint status cards."""
+
+    def __init__(self, parent: QWidget, colors: ThemeColors | None = None):
+        super().__init__(parent)
+        self._colors = colors
+        self.setFixedSize(20, 20)
+        qconfig.themeChanged.connect(self.update)
+        qconfig.themeColorChanged.connect(self.update)
+
+    def paintEvent(self, event):
+        color = self._colors[isDarkTheme()] if self._colors else themeColor()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(color, 1.5))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(QRectF(1.5, 2.0, 17.0, 6.5), 1.5, 1.5)
+        painter.drawRoundedRect(QRectF(1.5, 11.5, 17.0, 6.5), 1.5, 1.5)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        painter.drawEllipse(QRectF(4.0, 4.5, 1.5, 1.5))
+        painter.drawEllipse(QRectF(4.0, 14.0, 1.5, 1.5))
+
+
 class EndpointStatusCard(SimpleCardWidget):
-    """Show a service status and a copyable endpoint in a responsive card."""
+    """Show a compact service status and a copyable endpoint in Fluent style."""
 
     endpoint_copied = Signal(str)
 
@@ -161,52 +186,65 @@ class EndpointStatusCard(SimpleCardWidget):
         endpoint_caption: str,
         parent: QWidget | None = None,
         *,
-        icon: FluentIconBase = FluentIcon.LINK,
+        icon: FluentIconBase | None = None,
         icon_colors: ThemeColors | None = None,
         copy_label: str = "Copy endpoint",
-        compact_breakpoint: int = 720,
+        compact_breakpoint: int = 360,
     ):
-        """Create a service and endpoint card.
+        """Create a centered, content-sized service and endpoint card.
 
         Args:
             service_name: Name shown beside the service icon.
             endpoint_caption: Caption above the endpoint URL.
             parent: Optional Qt parent widget.
-            icon: Fluent icon for the service.
+            icon: Optional Fluent icon replacing the built-in server glyph.
             icon_colors: Optional light and dark icon colors.
             copy_label: Tooltip and accessible name for the copy button.
             compact_breakpoint: Width below which the card stacks vertically.
         """
         super().__init__(parent)
         self.setBorderRadius(12)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         self._endpoint = ""
         self._compact_breakpoint = compact_breakpoint
         self._compact: bool | None = None
 
         self.content_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
-        self.content_layout.setContentsMargins(16, 14, 16, 14)
+        self.content_layout.setContentsMargins(16, 12, 16, 12)
         self.content_layout.setSpacing(14)
 
         self.service_section = QWidget(self)
         service_layout = QHBoxLayout(self.service_section)
         service_layout.setContentsMargins(0, 0, 0, 0)
-        service_layout.setSpacing(12)
-        service_layout.addWidget(AccentIcon(icon, self.service_section, colors=icon_colors, size=24))
+        service_layout.setSpacing(10)
+        service_icon = (
+            AccentIcon(icon, self.service_section, colors=icon_colors, size=20)
+            if icon is not None
+            else _ServerRackIcon(self.service_section, colors=icon_colors)
+        )
+        service_layout.addWidget(service_icon, alignment=Qt.AlignmentFlag.AlignVCenter)
         service_labels = QVBoxLayout()
         service_labels.setContentsMargins(0, 0, 0, 0)
-        service_labels.setSpacing(4)
-        self.service_label = StrongBodyLabel(service_name, self.service_section)
+        service_labels.setSpacing(2)
+        self.service_label = BodyLabel(service_name, self.service_section)
         self.service_label.setWordWrap(True)
         self.service_label.setMinimumWidth(0)
-        self.service_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.status_label = StrongBodyLabel(self.service_section)
+        service_labels.addWidget(self.service_label)
+
+        status_row = QHBoxLayout()
+        status_row.setContentsMargins(0, 0, 0, 0)
+        status_row.setSpacing(5)
+        self.status_indicator = CaptionLabel("●", self.service_section)
+        setFont(self.status_indicator, 8)
+        self.status_indicator.setVisible(False)
+        self.status_label = BodyLabel(self.service_section)
         self.status_label.setWordWrap(True)
         self.status_label.setMinimumWidth(0)
-        self.status_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        service_labels.addWidget(self.service_label)
-        service_labels.addWidget(self.status_label)
-        service_layout.addLayout(service_labels, 1)
+        self.status_label.setVisible(False)
+        status_row.addWidget(self.status_indicator, alignment=Qt.AlignmentFlag.AlignVCenter)
+        status_row.addWidget(self.status_label)
+        service_labels.addLayout(status_row)
+        service_layout.addLayout(service_labels)
         self.content_layout.addWidget(self.service_section)
 
         self.separator = QFrame(self)
@@ -217,20 +255,21 @@ class EndpointStatusCard(SimpleCardWidget):
         self.endpoint_section = QWidget(self)
         endpoint_layout = QHBoxLayout(self.endpoint_section)
         endpoint_layout.setContentsMargins(0, 0, 0, 0)
-        endpoint_layout.setSpacing(20)
+        endpoint_layout.setSpacing(18)
         endpoint_labels = QVBoxLayout()
         endpoint_labels.setContentsMargins(0, 0, 0, 0)
-        endpoint_labels.setSpacing(4)
-        self.endpoint_caption = CaptionLabel(endpoint_caption, self.endpoint_section)
-        self.endpoint_label = StrongBodyLabel(self.endpoint_section)
+        endpoint_labels.setSpacing(2)
+        self.endpoint_caption = BodyLabel(endpoint_caption, self.endpoint_section)
+        self.endpoint_caption.setTextColor(QColor(105, 105, 105), QColor(185, 181, 176))
+        self.endpoint_caption.setWordWrap(True)
+        self.endpoint_label = BodyLabel(self.endpoint_section)
         self.endpoint_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.endpoint_label.setWordWrap(True)
         self.endpoint_label.setMinimumWidth(0)
-        self.endpoint_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         endpoint_labels.addWidget(self.endpoint_caption)
         endpoint_labels.addWidget(self.endpoint_label)
         endpoint_layout.addLayout(endpoint_labels, 1)
-        self.copy_button = ToolButton(FluentIcon.COPY, self.endpoint_section)
+        self.copy_button = TransparentToolButton(FluentIcon.COPY, self.endpoint_section)
         self.copy_button.setFixedSize(32, 32)
         self.copy_button.setToolTip(copy_label)
         self.copy_button.setAccessibleName(copy_label)
@@ -241,13 +280,21 @@ class EndpointStatusCard(SimpleCardWidget):
 
     def set_status(self, status: str, colors: ThemeColors) -> None:
         """Set the status text and its light and dark theme colors."""
-        self.status_label.setText(f"● {status}" if status else "")
+        self.status_label.setText(status)
+        self.status_indicator.setTextColor(*colors)
         self.status_label.setTextColor(*colors)
+        self.status_indicator.setVisible(bool(status))
+        self.status_label.setVisible(bool(status))
 
-    def set_endpoint(self, endpoint: str) -> None:
-        """Set the endpoint text and the exact value copied to the clipboard."""
+    def set_endpoint(self, endpoint: str, *, display_endpoint: str | None = None) -> None:
+        """Set the endpoint text and the exact value copied to the clipboard.
+
+        Args:
+            endpoint: Full endpoint copied by the card's action.
+            display_endpoint: Optional shorter text shown in the card.
+        """
         self._endpoint = endpoint
-        self.endpoint_label.setText(endpoint)
+        self.endpoint_label.setText(display_endpoint if display_endpoint is not None else endpoint)
         self.endpoint_label.setToolTip(endpoint)
 
     def _copy_endpoint(self) -> None:
@@ -268,13 +315,12 @@ class EndpointStatusCard(SimpleCardWidget):
         else:
             self.content_layout.setDirection(QBoxLayout.Direction.LeftToRight)
             self.separator.setFrameShape(QFrame.Shape.VLine)
-            self.separator.setFixedSize(1, 58)
+            self.separator.setFixedSize(1, 50)
             self.separator.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._set_compact(event.size().width() < self._compact_breakpoint)
-
 
 class ResponsiveGrid(QWidget):
     """Reflow a stable sequence of widgets at explicit width breakpoints."""
