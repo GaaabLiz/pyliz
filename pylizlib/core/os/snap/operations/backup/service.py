@@ -208,9 +208,9 @@ class CatalogueBackupService:
         Raises:
             SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
             ValueError: If the path is absent or is not recognized as a valid ZIP archive.
-            OSError: If unlinking the existing archive fails.
+            OSError: If moving the archive to Trash or unlinking it fails.
         """
-        delete_backup_archive(backup_zip_path)
+        delete_backup_archive(backup_zip_path, send_to_trash=self.settings.backup_delete_to_trash)
 
     def _read_archive_metadata(self, backup_zip_path: Path) -> _ArchiveMetadata:
         """Inspect embedded identity and format without extracting the archive.

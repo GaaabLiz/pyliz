@@ -145,8 +145,10 @@ sources and the staged replacements.
 For interactive backup cleanup, call the catalogue's get_backup_cleanup_plan()
 and display its paths. Pass the confirmed selection as expected_plan to
 clear_managed_backups(). The library checks the selected file identities under
-the catalogue lock before deleting anything. Backups published after the
-selection remain available.
+the catalogue lock before removing anything. With
+``SnapshotSettings.backup_delete_to_trash=True``, approved archives move to the
+system Trash; otherwise they are permanently deleted (the default). Backups
+published after the selection remain available.
 
 ## Compare a snapshot with local files
 

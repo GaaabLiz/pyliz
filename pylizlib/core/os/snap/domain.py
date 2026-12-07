@@ -763,6 +763,7 @@ class SnapshotSettings:
         backup_pre_install (bool): Whether to create a backup before installing a snapshot.
         backup_pre_modify (bool): Whether to create a backup before modifying a snapshot.
         backup_pre_delete (bool): Whether to create a backup before deleting a snapshot.
+        backup_delete_to_trash (bool): Whether deleted backup archives are moved to the system Trash.
         install_with_everyone_full_control (bool): If on Windows, whether to grant 'Everyone' full control over
             installed directories (default False).
         snap_id_length (int): The character length for new snapshot IDs.
@@ -784,7 +785,8 @@ class SnapshotSettings:
 
     Notes:
         This is mutable live configuration. Changing metadata mode can replace copy_strategy with a wrapper or its
-        original delegate. Backup-before flags take effect only when backup_path is configured. Public
+        original delegate. Backup-before flags take effect only when backup_path is configured. Backup deletion uses
+        the system Trash only when backup_delete_to_trash is True; its default preserves permanent deletion. Public
         manager/catalogue constructors retain their historical shared default settings objects unless a fresh
         settings instance is supplied.
     """
@@ -794,6 +796,7 @@ class SnapshotSettings:
     backup_pre_install: bool = False
     backup_pre_modify: bool = False
     backup_pre_delete: bool = False
+    backup_delete_to_trash: bool = False
     install_with_everyone_full_control: bool = False
     snap_id_length: int = 20
     folder_id_length: int = 6
@@ -880,6 +883,8 @@ class SnapshotSettings:
             Construction and later mutations therefore use the same wrapper policy.
         """
         require_copy_strategy(self.copy_strategy)
+        if type(self.backup_delete_to_trash) is not bool:
+            raise TypeError("backup_delete_to_trash must be a boolean.")
         if type(self.allow_unverified_legacy_snapshots) is not bool:
             raise TypeError("allow_unverified_legacy_snapshots must be a boolean.")
         require_metadata_mode(self.copy_metadata_mode)

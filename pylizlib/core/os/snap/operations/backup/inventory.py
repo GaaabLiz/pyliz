@@ -6,6 +6,8 @@ from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
 
+from send2trash import send2trash
+
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.snap.domain import BackupType, SnapshotBackupCleanupPlan, SnapshotBackupInfo, SnapshotSettings
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, report_progress
@@ -180,7 +182,7 @@ def apply_backup_cleanup_plan(
             logger.warning("Confirmed backup changed or disappeared before cleanup: %s", path)
             raise ValueError(f"Backup '{path.name}' changed or is missing. Review the backup list and try again.")
 
-    logger.info("Deleting confirmed managed backups catalogue=%s directory=%s archives=%s", plan.catalogue_path, plan.directory or "-", len(plan.archives))
+    logger.info("Removing confirmed managed backups catalogue=%s directory=%s archives=%s", plan.catalogue_path, plan.directory or "-", len(plan.archives))
     report_phase(SnapshotOperationPhase.PUBLISHING)
     for index, (path, _) in enumerate(plan.archives, start=1):
         report_detail(path.name)
@@ -189,27 +191,35 @@ def apply_backup_cleanup_plan(
         except Exception:
             logger.exception("Failed to delete confirmed snapshot backup '%s'.", path)
             raise
-        logger.info("Deleted managed snapshot backup '%s'.", path)
+        logger.info("Removed managed snapshot backup '%s'.", path)
         report_progress(100 * index // len(plan.archives))
-    logger.info("Completed confirmed backup cleanup catalogue=%s deleted=%s", plan.catalogue_path, len(plan.archives))
+    logger.info("Completed confirmed backup cleanup catalogue=%s removed=%s", plan.catalogue_path, len(plan.archives))
     return len(plan.archives)
 
 
-def delete_backup_archive(path: Path) -> None:
+def delete_backup_archive(path: Path, *, send_to_trash: bool = False) -> None:
     """Remove an individual file recognized as a ZIP under catalogue access.
 
     Args:
         path (Path): Explicit archive path selected for deletion.
+        send_to_trash (bool): Move the archive to the system Trash instead of permanently deleting it.
 
     Returns:
-        None: The archive was unlinked.
+        None: The archive was moved to Trash or permanently unlinked.
 
     Raises:
+        TypeError: ``send_to_trash`` is not a boolean.
         ValueError: The path is absent or does not identify a ZIP file.
-        OSError: The file could not be unlinked.
+        OSError: The archive could not be moved to Trash or unlinked.
     """
+    if type(send_to_trash) is not bool:
+        raise TypeError("send_to_trash must be a boolean.")
     if not is_backup_archive(path):
         logger.warning("Refusing to delete path that is not a valid snapshot backup ZIP: %s", path)
         raise ValueError(f"Provided path '{path}' is not a valid backup file.")
-    path.unlink()
-    logger.debug("Deleted snapshot backup archive '%s'.", path)
+    if send_to_trash:
+        send2trash(str(path))
+        logger.debug("Moved snapshot backup archive to Trash '%s'.", path)
+    else:
+        path.unlink()
+        logger.debug("Deleted snapshot backup archive '%s'.", path)

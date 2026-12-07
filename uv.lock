@@ -1679,6 +1679,7 @@ dependencies = [
     { name = "regex" },
     { name = "requests" },
     { name = "rich" },
+    { name = "send2trash" },
     { name = "typer" },
 ]
 
@@ -1812,6 +1813,7 @@ requires-dist = [
     { name = "sd-parsers", marker = "extra == 'ai'", specifier = ">=0.6" },
     { name = "sd-parsers", marker = "extra == 'ai-linux-nvidia'", specifier = ">=0.6" },
     { name = "sd-parsers", marker = "extra == 'media'", specifier = ">=0.6" },
+    { name = "send2trash", specifier = ">=2.2.0" },
     { name = "torch", marker = "extra == 'ai'", specifier = ">=2.13.0" },
     { name = "torch", marker = "extra == 'ai-linux-nvidia'", specifier = ">=2.13.0" },
     { name = "torchvision", marker = "extra == 'ai'", specifier = ">=0.28.0" },
@@ -5124,6 +5126,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/2c/3a/ca5ca165909a6906d7d5accfa425fe521e2d9186b552b82b3efbc6ad0a43/sd_parsers-0.6.tar.gz", hash = "sha256:c8ce15162ebed6bc9aaa292960b6815e6a57ea42a0c4ecd9309eee48fb0d7d83", size = 119770, upload-time = "2025-03-31T12:12:59.594Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a6/18/429ab8225af8d9aa23fd6cc5a9f7a82ecf98497af509049f49dc5fa3610b/sd_parsers-0.6-py3-none-any.whl", hash = "sha256:1c025ab1c5f61ad816777a0515d56cfb08166e002ab706b34e4dc42433ce8026", size = 28709, upload-time = "2025-03-31T12:12:57.769Z" },
+]
+
+[[package]]
+name = "send2trash"
+version = "2.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/aa/9c/41c11853a5fb67b4639993a628182d326ffe4327eb28a125d202fb49950f/send2trash-2.2.0.tar.gz", hash = "sha256:e0ac412073f7984288908d9d8b8d13c82be69a615bb513d948fa2f053447970a", size = 19703, upload-time = "2026-11-12T00:35:19.813Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b2/de/7a9e77bd4c5f6eb11d90eb75807c1e1f0ea54997b05ae86d6fc5fa080c04/send2trash-2.2.0-py3-none-any.whl", hash = "sha256:7f540296d59744fbf2f88b0d6f3a484af78c94d3c20e0875a4d5eed61aef037c", size = 17436, upload-time = "2026-11-12T00:35:18.674Z" },
 ]
 
 [[package]]
