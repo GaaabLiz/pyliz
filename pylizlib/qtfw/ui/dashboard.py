@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
@@ -208,6 +208,7 @@ class EndpointStatusCard(SimpleCardWidget):
         self._endpoint = ""
         self._compact_breakpoint = compact_breakpoint
         self._compact: bool | None = None
+        self._responsive_update = False
 
         self.content_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
         self.content_layout.setContentsMargins(14, 12, 30, 12)
@@ -276,6 +277,8 @@ class EndpointStatusCard(SimpleCardWidget):
         self.copy_button.clicked.connect(lambda: self._copy_endpoint())
         endpoint_layout.addWidget(self.copy_button, alignment=Qt.AlignmentFlag.AlignVCenter)
         self.content_layout.addWidget(self.endpoint_section, 1)
+        if parent is not None:
+            parent.installEventFilter(self)
         self._set_compact(False)
 
     def set_status(self, status: str, colors: ThemeColors) -> None:
@@ -285,6 +288,7 @@ class EndpointStatusCard(SimpleCardWidget):
         self.status_label.setTextColor(*colors)
         self.status_indicator.setVisible(bool(status))
         self.status_label.setVisible(bool(status))
+        self.updateGeometry()
 
     def set_endpoint(self, endpoint: str, *, display_endpoint: str | None = None) -> None:
         """Set the endpoint text and the exact value copied to the clipboard.
@@ -296,10 +300,31 @@ class EndpointStatusCard(SimpleCardWidget):
         self._endpoint = endpoint
         self.endpoint_label.setText(display_endpoint if display_endpoint is not None else endpoint)
         self.endpoint_label.setToolTip(endpoint)
+        self.updateGeometry()
+        self._update_responsive_layout()
 
     def _copy_endpoint(self) -> None:
         QApplication.clipboard().setText(self._endpoint)
         self.endpoint_copied.emit(self._endpoint)
+
+    def _update_responsive_layout(self) -> None:
+        if self._responsive_update:
+            return
+        parent = self.parentWidget()
+        if parent is None or parent.contentsRect().width() <= 0:
+            return
+
+        self._responsive_update = True
+        try:
+            available_width = max(0, parent.contentsRect().width() - 32)
+            self._set_compact(False)
+            self.endpoint_label.setWordWrap(False)
+            natural_width = self.sizeHint().width()
+            self.setMaximumWidth(available_width)
+            self._set_compact(available_width < self._compact_breakpoint)
+            self.endpoint_label.setWordWrap(available_width < natural_width)
+        finally:
+            self._responsive_update = False
 
     def _set_compact(self, compact: bool) -> None:
         if self._compact == compact:
@@ -318,9 +343,14 @@ class EndpointStatusCard(SimpleCardWidget):
             self.separator.setFixedSize(1, 50)
             self.separator.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
+    def eventFilter(self, watched, event):
+        if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
+            self._update_responsive_layout()
+        return super().eventFilter(watched, event)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._set_compact(event.size().width() < self._compact_breakpoint)
+        self._update_responsive_layout()
 
 class ResponsiveGrid(QWidget):
     """Reflow a stable sequence of widgets at explicit width breakpoints."""
