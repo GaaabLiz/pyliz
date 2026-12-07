@@ -782,6 +782,7 @@ class SnapshotSettings:
             None disables the bound.
         max_archive_entries (int | None): Maximum ZIP members including directories/manifests, default 1000000;
             None disables the bound.
+        backup_compression_level (int): DEFLATE compression level from 0 to 9, default 6.
 
     Notes:
         This is mutable live configuration. Changing metadata mode can replace copy_strategy with a wrapper or its
@@ -807,6 +808,7 @@ class SnapshotSettings:
     archive_temp_directory: Path | None = None
     max_archive_uncompressed_bytes: int | None = DEFAULT_MAX_ARCHIVE_UNCOMPRESSED_BYTES
     max_archive_entries: int | None = DEFAULT_MAX_ARCHIVE_ENTRIES
+    backup_compression_level: int = 6
 
     def __setattr__(self, name, value):
         """Assign a setting while keeping copy strategy and metadata mode synchronized.
@@ -819,7 +821,8 @@ class SnapshotSettings:
             None: The setting is assigned after any required strategy wrapping.
 
         Raises:
-            TypeError: If copy_strategy or copy_metadata_mode has an invalid type.
+            TypeError: If a strategy, metadata mode, or compression level has an invalid type.
+            ValueError: If a compression level is outside the supported range.
 
         Notes:
             Switching away from EXTENDED unwraps its delegate. Assigning an explicit extended strategy while BASIC is
@@ -829,6 +832,11 @@ class SnapshotSettings:
             value = self._copy_strategy_for_assignment(value)
         elif name == "copy_metadata_mode":
             self._update_strategy_for_mode(value)
+        elif name == "backup_compression_level":
+            if type(value) is not int:
+                raise TypeError("backup_compression_level must be an integer from 0 to 9.")
+            if not 0 <= value <= 9:
+                raise ValueError("backup_compression_level must be between 0 and 9.")
         object.__setattr__(self, name, value)
 
     def _copy_strategy_for_assignment(self, value: object) -> DirectoryCopyStrategy:

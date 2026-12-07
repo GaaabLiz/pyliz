@@ -122,6 +122,12 @@ contents still undergo the usual extraction and integrity checks at execution.
 
 ## Automatic backup results
 
+Snapshot backups and exports use ZIP DEFLATE compression. Set
+`SnapshotSettings.backup_compression_level` from 0 to 9 to trade archive size
+for creation time; the default is 6, matching Python's usual DEFLATE default.
+Already-compressed media such as images and videos may shrink very little at a
+higher level.
+
 `SnapshotCatalogue.install_with_result()`, `delete_with_result()`,
 `sync_with_result()`, and `remove_installed_copies_with_result()` return a
 `SnapshotOperationResult`. `update_snapshot_with_result()` also returns

@@ -51,13 +51,19 @@ def test_creator_injected_clock_and_concurrent_collision(tmp_path, monkeypatch, 
     write = creation._write_verified_zip_exclusive
     collisions = []
 
-    def concurrent_writer(path, entries, message_callback, *, validate):
+    def concurrent_writer(path, entries, message_callback, *, compresslevel=None, validate):
         """Publish the first candidate just before the exclusive hard link."""
         if not collisions:
             path.write_bytes(b"concurrent backup")
             collisions.append(path)
             raise FileExistsError(str(path))
-        return write(path, entries, message_callback, validate=validate)
+        return write(
+            path,
+            entries,
+            message_callback,
+            compresslevel=compresslevel,
+            validate=validate,
+        )
 
     monkeypatch.setattr(creation, "_write_verified_zip_exclusive", concurrent_writer)
     with caplog.at_level("INFO", logger="PylizLib"):
@@ -66,6 +72,32 @@ def test_creator_injected_clock_and_concurrent_collision(tmp_path, monkeypatch, 
     assert collisions[0].read_bytes() == b"concurrent backup"
     assert zipfile.is_zipfile(result)
     assert "Created snapshot backup snapshot=snapshot" in caplog.text
+
+
+def test_creator_passes_configured_compression_level_to_zip_writer(tmp_path, monkeypatch):
+    settings = SnapshotSettings(backup_path=tmp_path / "backups", backup_compression_level=1)
+    manager = SnapshotManager(Snapshot("snapshot", "name", ""), tmp_path / "catalogue", settings)
+    manager.create()
+    actual_write = creation._write_verified_zip_exclusive
+    recorded_levels = []
+
+    def record_level(path, entries, message_callback, *, compresslevel=None, validate=None):
+        recorded_levels.append(compresslevel)
+        return actual_write(
+            path,
+            entries,
+            message_callback,
+            compresslevel=compresslevel,
+            validate=validate,
+        )
+
+    monkeypatch.setattr(creation, "_write_verified_zip_exclusive", record_level)
+    archive = manager.create_backup(
+        tmp_path / "backups", "test", BackupType.SNAPSHOT_DIRECTORY
+    )
+
+    assert recorded_levels == [1]
+    assert zipfile.is_zipfile(archive)
 
 
 def test_restore_stages_every_copy_before_modifying_targets(tmp_path, monkeypatch):

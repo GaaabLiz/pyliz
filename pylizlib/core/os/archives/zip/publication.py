@@ -13,6 +13,7 @@ def write_verified_zip(
     files: Iterable[tuple[Path, Path]],
     message_callback=None,
     *,
+    compresslevel: int | None = None,
     validate: Callable[[Path], None] | None = None,
 ) -> Path:
     """Publish a ZIP after complete enumeration, close and CRC verification.
@@ -23,6 +24,7 @@ def write_verified_zip(
             consumed before the temporary ZIP is created.
         message_callback (Callable[[str], None] | None): Optional observer called before each member is archived;
             its exceptions propagate.
+        compresslevel (int | None): DEFLATE compression level from 0 to 9, or None for the ZIP module default.
         validate (Callable[[Path], None] | None): Optional validation of the closed archive before replacement.
 
     Returns:
@@ -36,7 +38,14 @@ def write_verified_zip(
         Member-name policy belongs to the caller; use validation before extracting. CRC verification is not
         authentication or a guarantee of storage durability.
     """
-    return _write_verified_zip(zip_path, files, message_callback, replace_existing=True, validate=validate)
+    return _write_verified_zip(
+        zip_path,
+        files,
+        message_callback,
+        replace_existing=True,
+        compresslevel=compresslevel,
+        validate=validate,
+    )
 
 
 def write_verified_zip_exclusive(
@@ -44,6 +53,7 @@ def write_verified_zip_exclusive(
     files: Iterable[tuple[Path, Path]],
     message_callback=None,
     *,
+    compresslevel: int | None = None,
     validate: Callable[[Path], None] | None = None,
 ) -> Path:
     """Publish a verified ZIP using an exclusive same-filesystem hard link.
@@ -52,6 +62,7 @@ def write_verified_zip_exclusive(
         zip_path (Path): Final path, which must not already exist.
         files (Iterable[tuple[Path, Path]]): Source entries and relative archive names.
         message_callback (Callable[[str], None] | None): Optional per-member observer.
+        compresslevel (int | None): DEFLATE compression level from 0 to 9, or None for the ZIP module default.
         validate (Callable[[Path], None] | None): Optional validation of the closed archive before publication.
 
     Returns:
@@ -62,10 +73,25 @@ def write_verified_zip_exclusive(
         OSError: If writing or hard-link publication fails.
         zipfile.BadZipFile: If CRC verification fails.
     """
-    return _write_verified_zip(zip_path, files, message_callback, replace_existing=False, validate=validate)
+    return _write_verified_zip(
+        zip_path,
+        files,
+        message_callback,
+        replace_existing=False,
+        compresslevel=compresslevel,
+        validate=validate,
+    )
 
 
-def _write_verified_zip(zip_path: Path, files: Iterable[tuple[Path, Path]], message_callback, *, replace_existing: bool, validate: Callable[[Path], None] | None = None) -> Path:
+def _write_verified_zip(
+    zip_path: Path,
+    files: Iterable[tuple[Path, Path]],
+    message_callback,
+    *,
+    replace_existing: bool,
+    compresslevel: int | None = None,
+    validate: Callable[[Path], None] | None = None,
+) -> Path:
     """Write one sibling temporary ZIP and publish it with the selected policy.
 
     Args:
@@ -74,6 +100,7 @@ def _write_verified_zip(zip_path: Path, files: Iterable[tuple[Path, Path]], mess
         message_callback (Callable[[str], None] | None): Per-member observer.
         replace_existing (bool): Replace the final entry when True, otherwise link exclusively. Cleanup errors are
             logged without hiding the main result.
+        compresslevel (int | None): DEFLATE compression level from 0 to 9, or None for the ZIP module default.
         validate (Callable[[Path], None] | None): Optional checks to run before CRC verification and publication.
 
     Returns:
@@ -91,7 +118,13 @@ def _write_verified_zip(zip_path: Path, files: Iterable[tuple[Path, Path]], mess
         entries = files if isinstance(files, list) else list(files)
         with tempfile.NamedTemporaryFile(dir=zip_path.parent, prefix=".backup_", suffix=".partial", delete=False) as temporary_file:
             temporary_path = Path(temporary_file.name)
-        with zipfile.ZipFile(temporary_path, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
+        with zipfile.ZipFile(
+            temporary_path,
+            "w",
+            zipfile.ZIP_DEFLATED,
+            compresslevel=compresslevel,
+            strict_timestamps=False,
+        ) as archive:
             for source, archive_name in entries:
                 if message_callback:
                     message_callback(f"Archiviazione: {source.name}")

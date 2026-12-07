@@ -6,6 +6,7 @@ import zipfile
 
 import pytest
 
+from pylizlib.core.os.archives.zip import publication
 from pylizlib.core.os.archives.zip.extraction import extract_zip
 from pylizlib.core.os.archives.zip.publication import write_verified_zip_exclusive
 from pylizlib.core.os.archives.zip.validation import validate_zip_archive
@@ -37,6 +38,26 @@ def test_preflight_rejects_traversal_before_creating_destination(tmp_path):
     with pytest.raises(ValueError, match="escapes"):
         extract_zip(archive, destination)
     assert not destination.exists()
+
+
+def test_verified_zip_accepts_a_deflate_compression_level(tmp_path, monkeypatch):
+    source = tmp_path / "payload.txt"
+    source.write_text("compression level", encoding="utf-8")
+    archive = tmp_path / "configured.zip"
+    original_zip_file = publication.zipfile.ZipFile
+    written_levels = []
+
+    def recording_zip_file(*args, **kwargs):
+        if len(args) > 1 and args[1] == "w":
+            written_levels.append(kwargs.get("compresslevel"))
+        return original_zip_file(*args, **kwargs)
+
+    monkeypatch.setattr(publication.zipfile, "ZipFile", recording_zip_file)
+    write_verified_zip_exclusive(archive, [(source, source.name)], compresslevel=1)
+
+    assert written_levels == [1]
+    with original_zip_file(archive) as written_archive:
+        assert written_archive.read("payload.txt") == b"compression level"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Unix executable bits require POSIX permissions")

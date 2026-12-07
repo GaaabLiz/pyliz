@@ -267,6 +267,7 @@ class TestSnapshotSettings(unittest.TestCase):
         self.assertIsNone(s.archive_temp_directory)
         self.assertEqual(s.max_archive_uncompressed_bytes, 100 * 1024 * 1024 * 1024)
         self.assertEqual(s.max_archive_entries, 1_000_000)
+        self.assertEqual(s.backup_compression_level, 6)
 
     def test_extended_metadata_setting_decorates_the_selected_copy_strategy(self):
         settings = SnapshotSettings(copy_metadata_mode=CopyMetadataMode.EXTENDED)
@@ -303,6 +304,19 @@ class TestSnapshotSettings(unittest.TestCase):
         settings = SnapshotSettings(archive_temp_directory=Path("/archive-staging"), max_archive_entries=None)
         self.assertEqual(settings.archive_temp_directory, Path("/archive-staging"))
         self.assertIsNone(settings.max_archive_entries)
+
+    def test_backup_compression_level_is_validated(self):
+        self.assertEqual(SnapshotSettings(backup_compression_level=1).backup_compression_level, 1)
+        self.assertEqual(SnapshotSettings(backup_compression_level=9).backup_compression_level, 9)
+        with self.assertRaises(TypeError):
+            SnapshotSettings(backup_compression_level=True)
+        with self.assertRaises(ValueError):
+            SnapshotSettings(backup_compression_level=10)
+
+        settings = SnapshotSettings()
+        with self.assertRaises(ValueError):
+            settings.backup_compression_level = 10
+        self.assertEqual(settings.backup_compression_level, 6)
 
     def test_backup_enabled_requires_both_flag_and_path(self):
         self.assertFalse(SnapshotSettings(backup_pre_install=True, backup_path=None).bck_before_install_enabled)

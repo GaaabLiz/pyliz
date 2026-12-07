@@ -346,7 +346,13 @@ class SnapshotArchiveService:
                 collision_index += 1
                 continue
             try:
-                return _write_verified_zip_exclusive(zip_path, entries, message_callback, validate=partial(self._validate_written_archive, backup_type=backup_type))
+                return _write_verified_zip_exclusive(
+                    zip_path,
+                    entries,
+                    message_callback,
+                    compresslevel=self.storage.settings.backup_compression_level,
+                    validate=partial(self._validate_written_archive, backup_type=backup_type),
+                )
             except FileExistsError:
                 if not (zip_path.exists() or zip_path.is_symlink()):
                     raise
