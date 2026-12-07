@@ -193,7 +193,10 @@ Windows-1252. Files identified as binary by the initial sample are skipped; a
 text decoding error is not reported as a binary file. Set `encoding` explicitly
 to use another encoding.
 
-Text and regex queries can span lines. Content is read in chunks of
+Literal text searches are case-sensitive by default. Set
+`SnapshotSearchParams(ignore_case=True)` to use Unicode case folding for both
+file names and content; the option does not change regex matching. Text and
+regex queries can span lines. Content is read in chunks of
 `chunk_size` (default 65,536 **decoded characters**); the initial encoding
 sample is 8,192 bytes. Regexes have a timeout for each match operation
 (`regex_timeout_seconds`, default 0.1 seconds), not a global search deadline.

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import regex as regex_engine
 
+from pylizlib.core.data.text.matching import _CasefoldTextIndex
 from pylizlib.core.data.text.models import TimedPattern
 from pylizlib.core.data.text.results import ResultPage
 from pylizlib.core.data.text.search import TextFileSearcher, TextMatch
@@ -58,6 +59,15 @@ class SnapshotTextOptions:
         from pylizlib.core.os.snap.searcher import QueryType
 
         return self.params.query_type == QueryType.TEXT
+
+    @property
+    def ignore_case(self) -> bool:
+        """Return bool: whether literal matching should ignore letter case.
+
+        Returns:
+            bool: Whether literal matching should apply Unicode case folding.
+        """
+        return self.params.ignore_case
 
     @property
     def encoding(self) -> str | None:
@@ -218,6 +228,8 @@ def matches_snapshot_filename(
     from pylizlib.core.os.snap.searcher import QueryType
 
     if params.query_type == QueryType.TEXT:
+        if params.ignore_case:
+            return _CasefoldTextIndex(text).find(params.query, 0) >= 0
         return params.query in text
     if compiled_regex is None:
         return False

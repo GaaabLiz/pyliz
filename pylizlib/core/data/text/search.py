@@ -277,7 +277,8 @@ class TextScanSession:
             bool: True if regex matching timed out, otherwise False after updating committed/deferred coordinates.
         """
         if self.params.literal:
-            safe_until = self.total_chars - max(0, len(self.params.query) - 1)
+            query_length = len(self.params.query.casefold()) if getattr(self.params, "ignore_case", False) else len(self.params.query)
+            safe_until = self.total_chars - max(0, query_length - 1)
         else:
             safe_until = self.total_chars - self.context_limit + 1
         safe_until = max(self.scanned_until, safe_until)

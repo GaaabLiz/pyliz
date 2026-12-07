@@ -87,6 +87,34 @@ class _LineMatchCollector:
         return BufferScanOutcome(self.last_result_line, deferred_match, regex_timed_out, regex_match_end)
 
 
+class _CasefoldTextIndex:
+    """Search case-folded text while translating matches back to original offsets."""
+
+    def __init__(self, text: str):
+        self._text = "".join(character.casefold() for character in text)
+        self._original_to_folded = [0]
+        self._folded_to_original = {0: 0}
+        folded_offset = 0
+        for original_offset, character in enumerate(text, 1):
+            folded_offset += len(character.casefold())
+            self._original_to_folded.append(folded_offset)
+            self._folded_to_original[folded_offset] = original_offset
+
+    def find(self, query: str, start: int) -> int:
+        """Return the first case-insensitive match at an original-character boundary."""
+        folded_query = query.casefold()
+        original_start = min(max(start, 0), len(self._original_to_folded) - 1)
+        folded_start = self._original_to_folded[original_start]
+        candidate = self._text.find(folded_query, folded_start)
+        while candidate >= 0:
+            match_start = self._folded_to_original.get(candidate)
+            match_end = self._folded_to_original.get(candidate + len(folded_query))
+            if match_start is not None and match_end is not None and match_start >= original_start:
+                return match_start
+            candidate = self._text.find(folded_query, candidate + 1)
+        return -1
+
+
 class BufferMatcher:
     """Separate literal and regex algorithms from stream/window ownership.
 
@@ -158,8 +186,13 @@ class BufferMatcher:
         """
         position = scan_start
         text = window.text
+        casefold_index = _CasefoldTextIndex(text) if getattr(self.params, "ignore_case", False) else None
         while not self.page.full:
-            match_start = text.find(self.params.query, position)
+            match_start = (
+                casefold_index.find(self.params.query, position)
+                if casefold_index is not None
+                else text.find(self.params.query, position)
+            )
             if match_start < 0 or match_start >= scan_until:
                 break
 

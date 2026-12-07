@@ -37,7 +37,7 @@ class QueryType(Enum):
     """Select literal text or timed regular-expression matching.
 
     Attributes:
-        TEXT (QueryType): Case-sensitive literal substring search.
+        TEXT (QueryType): Literal substring search, case-sensitive unless ``ignore_case`` is enabled.
         REGEX (QueryType): regex-engine matching with the configured per-call timeout.
     """
 
@@ -114,6 +114,7 @@ class SnapshotSearchParams:
         query (str): Query text or regex source; regex syntax is compiled at search time.
         search_target (SearchTarget): FILE_NAME for basename matching or FILE_CONTENT for decoded text.
         query_type (QueryType): TEXT for literal substring matching or REGEX for timed regex matching.
+        ignore_case (bool): Match literal text without case sensitivity using Unicode case folding. Ignored for regex.
         extensions (list[str]): Case-insensitive suffix filters, with optional leading dots and compound suffixes;
             empty accepts all files.
         encoding (str | None): Explicit text codec, or None for the current BOM/UTF/Windows-1252 detection policy.
@@ -140,6 +141,7 @@ class SnapshotSearchParams:
     max_context_chars: int = 1024 * 1024
     max_line_preview_chars: int = 4_096
     regex_timeout_seconds: float = 0.1
+    ignore_case: bool = False
 
     def __post_init__(self) -> None:
         """Reject invalid limits before any filesystem work begins.

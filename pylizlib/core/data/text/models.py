@@ -74,6 +74,7 @@ class TextSearchConfiguration(Protocol):
     Attributes:
         query (str): Literal text or compiled-regex source.
         literal (bool): True for literal matching, False for the supplied regex.
+        ignore_case (bool): Apply Unicode case folding to literal matches. Regex matching is controlled by its pattern.
         encoding (str | None): Explicit codec, or None for automatic detection.
         chunk_size (int): Decoded characters requested per stream read, rather than a raw-byte limit.
         max_context_chars (int): Maximum context retained for regex windows.
@@ -84,6 +85,7 @@ class TextSearchConfiguration(Protocol):
 
     query: str
     literal: bool
+    ignore_case: bool
     encoding: str | None
     chunk_size: int
     max_context_chars: int
@@ -98,6 +100,7 @@ class TextSearchOptions:
     Attributes:
         query (str): Text to find, or the source of the supplied compiled regex.
         literal (bool): Select literal matching when True; regex otherwise.
+        ignore_case (bool): Apply Unicode case folding to literal matching; ignored for regex queries.
         encoding (str | None): Explicit codec or None for BOM/UTF/Windows-1252 detection.
         chunk_size (int): Decoded characters requested per stream read; default 65536, rather than a byte limit.
         max_context_chars (int): Regex context bound, default 1048576 characters.
@@ -113,6 +116,7 @@ class TextSearchOptions:
     max_context_chars: int = 1024 * 1024
     max_line_preview_chars: int = 4096
     regex_timeout_seconds: float = 0.1
+    ignore_case: bool = False
 
 
 @dataclass
