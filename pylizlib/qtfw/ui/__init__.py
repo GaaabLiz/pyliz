@@ -1,6 +1,7 @@
 """Reusable Fluent dialogs, forms, and choice widgets."""
 
 from .cards import CardChoices, CardOption, ChoiceCard
+from .dashboard import EndpointStatusCard
 from .frame import StatefulScrollFrame
 from .help import HelpDetailsDialog, HelpTopicCard
 from .settings import OptionsComboSettingCard
@@ -19,6 +20,7 @@ __all__ = [
     "CardChoices",
     "CardOption",
     "ChoiceCard",
+    "EndpointStatusCard",
     "FluentColumnWeightedTableView",
     "FluentColumnWeightedTableWidget",
     "FluentTableOptions",
