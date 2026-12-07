@@ -276,7 +276,7 @@ class EndpointStatusCard(SimpleCardWidget):
         self.copy_button.clicked.connect(lambda: self._copy_endpoint())
         endpoint_layout.addWidget(self.copy_button, alignment=Qt.AlignmentFlag.AlignVCenter)
         self.content_layout.addWidget(self.endpoint_section, 1)
-        self._set_compact(self.width() < self._compact_breakpoint)
+        self._set_compact(False)
 
     def set_status(self, status: str, colors: ThemeColors) -> None:
         """Set the status text and its light and dark theme colors."""
