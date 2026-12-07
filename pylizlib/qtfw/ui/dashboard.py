@@ -190,7 +190,7 @@ class EndpointStatusCard(SimpleCardWidget):
         icon: FluentIconBase | None = None,
         icon_colors: ThemeColors | None = None,
         copy_label: str = "Copy endpoint",
-        compact_breakpoint: int = 360,
+        compact_breakpoint: int = 440,
     ):
         """Create a centered, content-sized service and endpoint card.
 
@@ -293,6 +293,8 @@ class EndpointStatusCard(SimpleCardWidget):
         self.status_indicator.setVisible(bool(status))
         self.status_label.setVisible(bool(status))
         self.updateGeometry()
+        self._update_responsive_layout()
+        self._refresh_parent_layout()
 
     def set_endpoint(self, endpoint: str, *, display_endpoint: str | None = None) -> None:
         """Set the endpoint text and the exact value copied to the clipboard.
@@ -306,21 +308,25 @@ class EndpointStatusCard(SimpleCardWidget):
         self.endpoint_label.setToolTip(endpoint)
         self.updateGeometry()
         self._update_responsive_layout()
+        self._refresh_parent_layout()
 
     def _copy_endpoint(self) -> None:
         QApplication.clipboard().setText(self._endpoint)
         self.endpoint_copied.emit(self._endpoint)
 
-    def _update_responsive_layout(self) -> None:
+    def _update_responsive_layout(self, parent_width: int | None = None) -> None:
         if self._responsive_update:
             return
         parent = self.parentWidget()
-        if parent is None or parent.contentsRect().width() <= 0:
+        if parent is None:
+            return
+        parent_width = parent.contentsRect().width() if parent_width is None else parent_width
+        if parent_width <= 0:
             return
 
         self._responsive_update = True
         try:
-            available_width = max(0, parent.contentsRect().width() - 32)
+            available_width = max(0, parent_width - 32)
             self._set_compact(False)
             self.endpoint_label.setWordWrap(False)
             natural_width = self.sizeHint().width()
@@ -329,6 +335,13 @@ class EndpointStatusCard(SimpleCardWidget):
             self.endpoint_label.setWordWrap(available_width < natural_width)
         finally:
             self._responsive_update = False
+
+    def _refresh_parent_layout(self) -> None:
+        parent = self.parentWidget()
+        layout = parent.layout() if parent is not None else None
+        if layout is not None:
+            layout.invalidate()
+            layout.activate()
 
     def _set_compact(self, compact: bool) -> None:
         if self._compact == compact:
@@ -349,7 +362,7 @@ class EndpointStatusCard(SimpleCardWidget):
 
     def eventFilter(self, watched, event):
         if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
-            self._update_responsive_layout()
+            self._update_responsive_layout(event.size().width())
         return super().eventFilter(watched, event)
 
     def resizeEvent(self, event):
