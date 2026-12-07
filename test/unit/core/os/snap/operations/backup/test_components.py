@@ -92,9 +92,7 @@ def test_creator_passes_configured_compression_level_to_zip_writer(tmp_path, mon
         )
 
     monkeypatch.setattr(creation, "_write_verified_zip_exclusive", record_level)
-    archive = manager.create_backup(
-        tmp_path / "backups", "test", BackupType.SNAPSHOT_DIRECTORY
-    )
+    archive = manager.create_backup(tmp_path / "backups", "test", BackupType.SNAPSHOT_DIRECTORY)
 
     assert recorded_levels == [1]
     assert zipfile.is_zipfile(archive)
