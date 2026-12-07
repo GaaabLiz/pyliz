@@ -188,11 +188,7 @@ class BufferMatcher:
         text = window.text
         casefold_index = _CasefoldTextIndex(text) if getattr(self.params, "ignore_case", False) else None
         while not self.page.full:
-            match_start = (
-                casefold_index.find(self.params.query, position)
-                if casefold_index is not None
-                else text.find(self.params.query, position)
-            )
+            match_start = casefold_index.find(self.params.query, position) if casefold_index is not None else text.find(self.params.query, position)
             if match_start < 0 or match_start >= scan_until:
                 break
 
