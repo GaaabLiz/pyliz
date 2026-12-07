@@ -210,7 +210,7 @@ class EndpointStatusCard(SimpleCardWidget):
         self._compact: bool | None = None
 
         self.content_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
-        self.content_layout.setContentsMargins(16, 12, 16, 12)
+        self.content_layout.setContentsMargins(14, 12, 30, 12)
         self.content_layout.setSpacing(14)
 
         self.service_section = QWidget(self)
@@ -255,7 +255,7 @@ class EndpointStatusCard(SimpleCardWidget):
         self.endpoint_section = QWidget(self)
         endpoint_layout = QHBoxLayout(self.endpoint_section)
         endpoint_layout.setContentsMargins(0, 0, 0, 0)
-        endpoint_layout.setSpacing(18)
+        endpoint_layout.setSpacing(70)
         endpoint_labels = QVBoxLayout()
         endpoint_labels.setContentsMargins(0, 0, 0, 0)
         endpoint_labels.setSpacing(2)
