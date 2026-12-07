@@ -21,6 +21,40 @@ def test_chunk_boundaries_do_not_change_literal_matches(tmp_path, chunk_size):
     assert [(match.line_number, match.line_content) for match in page.results] == [(1, "first needle needle"), (3, "last needle")]
 
 
+@pytest.mark.parametrize("chunk_size", [1, 3, 8])
+def test_literal_search_can_ignore_case_across_chunks_and_casefold_expansions(tmp_path, chunk_size):
+    """Case-insensitive literal matches preserve original offsets across chunks."""
+    path = tmp_path / "text"
+    path.write_text("Config\nconfig\nStraße\nsTrAsSe\n", encoding="utf-8")
+    params = TextSearchOptions(
+        "STRASSE",
+        ignore_case=True,
+        chunk_size=chunk_size,
+        max_context_chars=100,
+        max_line_preview_chars=30,
+    )
+    page = ResultPage(0, 10)
+
+    TextFileSearcher().search_file(path, params, None, page, None)
+
+    assert [(match.line_number, match.line_content) for match in page.results] == [
+        (3, "Straße"),
+        (4, "sTrAsSe"),
+    ]
+
+
+def test_literal_search_remains_case_sensitive_by_default(tmp_path):
+    """Case-sensitive literal matching remains the default behavior."""
+    path = tmp_path / "text"
+    path.write_text("Config\nconfig\n", encoding="utf-8")
+    params = TextSearchOptions("Config", max_context_chars=100)
+    page = ResultPage(0, 10)
+
+    TextFileSearcher().search_file(path, params, None, page, None)
+
+    assert [match.line_number for match in page.results] == [1]
+
+
 def test_rolling_window_retains_legacy_preview_truncation(tmp_path):
     """Preserve the characterized preview when a small rolling window advances."""
     path = tmp_path / "text"

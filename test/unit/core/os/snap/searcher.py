@@ -501,6 +501,36 @@ class TestSnapshotSearchParamsDefaults(unittest.TestCase):
         params = SnapshotSearchParams(query="test")
         self.assertEqual(params.extensions, [])
 
+    def test_default_ignore_case_is_false(self):
+        params = SnapshotSearchParams(query="test")
+        self.assertFalse(params.ignore_case)
+
+
+def test_snapshot_search_can_ignore_case_for_content_and_filename(tmp_path):
+    """The snapshot adapter applies optional Unicode case-insensitive matching."""
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "Config.TXT").write_text("CONFIG", encoding="utf-8")
+    snapshot = Snapshot(
+        id="casefold-test",
+        name="Casefold test",
+        desc="",
+        directories=[SnapDirAssociation(index=1, original_path=str(source), folder_id="folder")],
+    )
+    catalogue = SnapshotCatalogue(tmp_path / "catalogue")
+    catalogue.add(snapshot)
+    searcher = SnapshotSearcher(catalogue)
+
+    sensitive_content = SnapshotSearchParams(query="config")
+    insensitive_content = SnapshotSearchParams(query="config", ignore_case=True)
+    sensitive_name = SnapshotSearchParams(query="config", search_target=SearchTarget.FILE_NAME)
+    insensitive_name = SnapshotSearchParams(query="config", search_target=SearchTarget.FILE_NAME, ignore_case=True)
+
+    assert searcher.search(snapshot, sensitive_content) == []
+    assert [result.file_path.name for result in searcher.search(snapshot, insensitive_content)] == ["Config.TXT"]
+    assert searcher.search(snapshot, sensitive_name) == []
+    assert [result.file_path.name for result in searcher.search(snapshot, insensitive_name)] == ["Config.TXT"]
+
 
 if __name__ == "__main__":
     unittest.main()
