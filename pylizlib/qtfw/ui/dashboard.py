@@ -213,7 +213,7 @@ class EndpointStatusCard(SimpleCardWidget):
         self._layout_refresh_scheduled = False
 
         self.content_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
-        self.content_layout.setContentsMargins(14, 12, 30, 12)
+        self.content_layout.setContentsMargins(14, 8, 30, 8)
         self.content_layout.setSpacing(14)
 
         self.service_section = QWidget(self)
