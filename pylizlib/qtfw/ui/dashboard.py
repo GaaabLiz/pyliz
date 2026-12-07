@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
@@ -210,6 +210,7 @@ class EndpointStatusCard(SimpleCardWidget):
         self._compact_breakpoint = compact_breakpoint
         self._compact: bool | None = None
         self._responsive_update = False
+        self._layout_refresh_scheduled = False
 
         self.content_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
         self.content_layout.setContentsMargins(14, 12, 30, 12)
@@ -294,7 +295,7 @@ class EndpointStatusCard(SimpleCardWidget):
         self.status_label.setVisible(bool(status))
         self.updateGeometry()
         self._update_responsive_layout()
-        self._refresh_parent_layout()
+        self._schedule_parent_layout_refresh()
 
     def set_endpoint(self, endpoint: str, *, display_endpoint: str | None = None) -> None:
         """Set the endpoint text and the exact value copied to the clipboard.
@@ -308,7 +309,7 @@ class EndpointStatusCard(SimpleCardWidget):
         self.endpoint_label.setToolTip(endpoint)
         self.updateGeometry()
         self._update_responsive_layout()
-        self._refresh_parent_layout()
+        self._schedule_parent_layout_refresh()
 
     def _copy_endpoint(self) -> None:
         QApplication.clipboard().setText(self._endpoint)
@@ -336,7 +337,14 @@ class EndpointStatusCard(SimpleCardWidget):
         finally:
             self._responsive_update = False
 
+    def _schedule_parent_layout_refresh(self) -> None:
+        if self._layout_refresh_scheduled:
+            return
+        self._layout_refresh_scheduled = True
+        QTimer.singleShot(0, self._refresh_parent_layout)
+
     def _refresh_parent_layout(self) -> None:
+        self._layout_refresh_scheduled = False
         parent = self.parentWidget()
         layout = parent.layout() if parent is not None else None
         if layout is not None:
