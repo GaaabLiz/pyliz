@@ -93,8 +93,9 @@ class ShellRunner:
         on_state: Callable[[int, CommandState], None] | None = None,
         open_stream: Callable[[int], AbstractContextManager[StreamSink]] | None = None,
         is_cancelled: StopRequested | None = None,
+        continue_on_error: bool = False,
     ) -> tuple[CommandResult, ...]:
-        """Run commands in order and stop at the first error or cancellation."""
+        """Continue after failures when enabled; failed commands are omitted from results."""
         results = []
         for index, command in enumerate(commands):
             if is_cancelled is not None and is_cancelled():
@@ -107,7 +108,14 @@ class ShellRunner:
                 except Exception as error:
                     if on_state is not None:
                         on_state(index, _failure_state(error))
-                    raise
+                    if not continue_on_error or isinstance(error, CommandCancelled):
+                        raise
+                    logger.warning(
+                        "Command {} failed; continuing sequence ({})",
+                        index + 1,
+                        type(error).__name__,
+                    )
+                    continue
                 if on_state is not None:
                     on_state(index, CommandState.COMPLETED)
                 results.append(result)
