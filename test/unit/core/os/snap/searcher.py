@@ -14,10 +14,12 @@ Covers:
 
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from pylizlib.core.os.snap.catalogue import SnapshotCatalogue
 from pylizlib.core.os.snap.domain import SnapDirAssociation, Snapshot
+from pylizlib.core.os.snap.operations.search.scanner import _is_hidden_entry
 from pylizlib.core.os.snap.searcher import (
     QueryType,
     SearchTarget,
@@ -505,6 +507,10 @@ class TestSnapshotSearchParamsDefaults(unittest.TestCase):
         params = SnapshotSearchParams(query="test")
         self.assertFalse(params.ignore_case)
 
+    def test_default_include_hidden_is_false(self):
+        params = SnapshotSearchParams(query="test")
+        self.assertFalse(params.include_hidden)
+
 
 def test_snapshot_search_can_ignore_case_for_content_and_filename(tmp_path):
     """The snapshot adapter applies optional Unicode case-insensitive matching."""
@@ -530,6 +536,86 @@ def test_snapshot_search_can_ignore_case_for_content_and_filename(tmp_path):
     assert [result.file_path.name for result in searcher.search(snapshot, insensitive_content)] == ["Config.TXT"]
     assert searcher.search(snapshot, sensitive_name) == []
     assert [result.file_path.name for result in searcher.search(snapshot, insensitive_name)] == ["Config.TXT"]
+
+
+def test_snapshot_search_excludes_hidden_entries_by_default(tmp_path):
+    """Both search modes prune hidden files, folders and hidden association roots by default."""
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "visible.txt").write_text("needle", encoding="utf-8")
+    (source / ".secret.txt").write_text("needle", encoding="utf-8")
+    hidden_directory = source / ".config"
+    hidden_directory.mkdir()
+    (hidden_directory / "settings.json").write_text("needle", encoding="utf-8")
+    nested_directory = source / "nested"
+    nested_directory.mkdir()
+    (nested_directory / ".secret-credentials").write_text("needle", encoding="utf-8")
+
+    hidden_root = tmp_path / ".top-config"
+    hidden_root.mkdir()
+    (hidden_root / "top-secret.ini").write_text("needle", encoding="utf-8")
+
+    snapshot = Snapshot(
+        id="hidden-search-test",
+        name="Hidden search test",
+        desc="",
+        directories=[
+            SnapDirAssociation(index=1, original_path=str(source), folder_id="visible"),
+            SnapDirAssociation(index=2, original_path=str(hidden_root), folder_id="hidden-root"),
+        ],
+    )
+    catalogue = SnapshotCatalogue(tmp_path / "catalogue")
+    catalogue.add(snapshot)
+    searcher = SnapshotSearcher(catalogue)
+
+    def result_names(results):
+        return {result.file_path.name for result in results}
+
+    content_params = SnapshotSearchParams(query="needle")
+    hidden_content_params = SnapshotSearchParams(query="needle", include_hidden=True)
+    filename_params = SnapshotSearchParams(query="secret", search_target=SearchTarget.FILE_NAME)
+    hidden_filename_params = SnapshotSearchParams(query="secret", search_target=SearchTarget.FILE_NAME, include_hidden=True)
+
+    assert result_names(searcher.search(snapshot, content_params)) == {"visible.txt"}
+    assert result_names(searcher.search(snapshot, hidden_content_params)) == {
+        "visible.txt",
+        ".secret.txt",
+        "settings.json",
+        ".secret-credentials",
+        "top-secret.ini",
+    }
+    assert result_names(searcher.search(snapshot, filename_params)) == set()
+    assert result_names(searcher.search(snapshot, hidden_filename_params)) == {
+        ".secret.txt",
+        ".secret-credentials",
+        "top-secret.ini",
+    }
+
+    detailed_content = searcher.search_with_report(snapshot.id, content_params)
+    detailed_hidden_content = searcher.search_with_report(snapshot.id, hidden_content_params)
+    detailed_filename = searcher.search_with_report(snapshot.id, filename_params)
+    detailed_hidden_filename = searcher.search_with_report(snapshot.id, hidden_filename_params)
+
+    assert result_names(detailed_content.results) == {"visible.txt"}
+    assert result_names(detailed_hidden_content.results) == {
+        "visible.txt",
+        ".secret.txt",
+        "settings.json",
+        ".secret-credentials",
+        "top-secret.ini",
+    }
+    assert result_names(detailed_filename.results) == set()
+    assert result_names(detailed_hidden_filename.results) == {
+        ".secret.txt",
+        ".secret-credentials",
+        "top-secret.ini",
+    }
+
+
+def test_hidden_entry_detector_recognizes_platform_attributes():
+    """Native hidden flags are honored alongside dot-prefixed names."""
+    windows_hidden = SimpleNamespace(st_file_attributes=0x2, st_flags=0)
+    assert _is_hidden_entry(Path("platform-hidden"), windows_hidden)
 
 
 if __name__ == "__main__":

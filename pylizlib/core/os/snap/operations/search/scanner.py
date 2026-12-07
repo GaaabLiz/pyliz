@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import stat
+from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -79,6 +82,7 @@ def scan_snapshot_path(
         params.max_files + int(detailed),
         strict=detailed,
         on_progress=on_progress if detailed else None,
+        include_hidden=params.include_hidden,
     )
     if cancelled:
         logger.info("Snapshot search cancelled during discovery snapshot=%s", snapshot.id)
@@ -155,6 +159,72 @@ def _matches_extension(file_path: Path, extensions: list[str]) -> bool:
     return any(name.endswith(extension) for extension in normalized if extension != ".")
 
 
+def _is_hidden_entry(path: Path, info: os.stat_result | None = None) -> bool:
+    """Detect dot-prefixed and platform-hidden entries without following links.
+
+    Args:
+        path (Path): Entry being considered for snapshot search.
+        info (os.stat_result | None): Non-following metadata already collected by strict traversal.
+
+    Returns:
+        bool: Whether the entry uses a platform convention for hidden files or folders.
+    """
+    if path.name.startswith("."):
+        return True
+    if info is None:
+        if not hasattr(stat, "UF_HIDDEN") and not hasattr(stat, "FILE_ATTRIBUTE_HIDDEN"):
+            return False
+        try:
+            info = path.lstat()
+        except OSError:
+            return False
+
+    hidden_attribute = getattr(stat, "FILE_ATTRIBUTE_HIDDEN", 0x2)
+    if getattr(info, "st_file_attributes", 0) & hidden_attribute:
+        return True
+    hidden_flag = getattr(stat, "UF_HIDDEN", 0)
+    return bool(hidden_flag and getattr(info, "st_flags", 0) & hidden_flag)
+
+
+def _include_search_entry(
+    path: Path,
+    info: os.stat_result,
+    *,
+    hidden_root: bool = False,
+) -> bool:
+    """Keep entries that are visible under the default search policy.
+
+    Args:
+        path (Path): Candidate path being filtered.
+        info (os.stat_result): Non-following metadata for the candidate path.
+        hidden_root (bool): Whether the source association itself is hidden.
+
+    Returns:
+        bool: Whether this entry and, for directories, its descendants should be scanned.
+    """
+    return not hidden_root and not _is_hidden_entry(path, info)
+
+
+def _iter_path_entries(root: Path, *, include_hidden: bool) -> Iterator[tuple[Path, bool]]:
+    """Yield non-strict recursive entries while pruning excluded hidden folders.
+
+    Args:
+        root (Path): Stored association directory being scanned.
+        include_hidden (bool): Whether hidden descendants should be yielded and traversed.
+
+    Yields:
+        tuple[Path, bool]: Entry path and whether it is a regular file.
+    """
+    for parent, directories, filenames in root.walk():
+        if not include_hidden:
+            directories[:] = [name for name in directories if not _is_hidden_entry(parent / name)]
+            filenames = [name for name in filenames if not _is_hidden_entry(parent / name)]
+        yield from ((parent / name, False) for name in directories)
+        for name in filenames:
+            path = parent / name
+            yield path, path.is_file()
+
+
 def collect_snapshot_files(
     snapshot: Snapshot,
     snapshot_path: Path,
@@ -163,6 +233,7 @@ def collect_snapshot_files(
     *,
     strict: bool = False,
     on_progress: SnapshotProgressCallback | None = None,
+    include_hidden: bool = False,
 ) -> tuple[list[Path], bool]:
     """Collect no more than the configured number of searchable file paths.
 
@@ -175,6 +246,7 @@ def collect_snapshot_files(
         max_files (int): Maximum candidate paths retained for one snapshot; later candidates are not visited after
             the limit.
         strict (bool): Propagate discovery errors and reject links in the stored tree.
+        include_hidden (bool): Include dot-prefixed and platform-hidden entries when True; otherwise prune them.
         on_progress (SnapshotProgressCallback | None): Optional observer notified before each association and
             periodically during its traversal. Both counters are zero until the candidate total is known.
 
@@ -185,14 +257,18 @@ def collect_snapshot_files(
     files_to_search: list[Path] = []
     for dir_assoc in snapshot.directories:
         copied_dir_path = snapshot_path.joinpath(dir_assoc.directory_name)
+        hidden_original_root = not include_hidden and _is_hidden_entry(Path(dir_assoc.original_path))
+        if not include_hidden and not strict and (hidden_original_root or _is_hidden_entry(copied_dir_path)):
+            continue
         if on_progress and on_progress(copied_dir_path.name, 0, 0) is False:
             return files_to_search, True
         if strict:
-            entries = ((path, stat.S_ISREG(info.st_mode)) for path, info in iter_tree_entry_stats_strict(copied_dir_path))
+            entry_filter = None if include_hidden else partial(_include_search_entry, hidden_root=hidden_original_root)
+            entries = ((path, stat.S_ISREG(info.st_mode)) for path, info in iter_tree_entry_stats_strict(copied_dir_path, entry_filter=entry_filter))
         else:
             if not copied_dir_path.is_dir():
                 continue
-            entries = ((path, path.is_file()) for path in copied_dir_path.rglob("*"))
+            entries = _iter_path_entries(copied_dir_path, include_hidden=include_hidden)
         for index, (file_path, is_file) in enumerate(entries, 1):
             if on_progress and index % 128 == 0 and on_progress(file_path.name, 0, 0) is False:
                 return files_to_search, True

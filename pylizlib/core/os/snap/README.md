@@ -186,6 +186,11 @@ per line to `max_line_preview_chars` (default 4,096). Pagination uses
 Extensions are compared case-insensitively and can be compound, such as
 `.TAR.GZ`.
 
+Dot-prefixed files and directories, plus entries marked hidden by the
+platform, are skipped by default. Set
+`SnapshotSearchParams(include_hidden=True)` to include them. Hidden directories
+are pruned from recursive scanning when the option is disabled.
+
 If `encoding` is not specified, search detects BOMs and UTF-16 without a BOM
 when the text is ASCII, tries UTF-8, and uses Windows-1252 if the text is not
 valid UTF-8. If decoding fails later in the file, the file is read again using

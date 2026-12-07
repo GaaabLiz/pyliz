@@ -115,6 +115,7 @@ class SnapshotSearchParams:
         search_target (SearchTarget): FILE_NAME for basename matching or FILE_CONTENT for decoded text.
         query_type (QueryType): TEXT for literal substring matching or REGEX for timed regex matching.
         ignore_case (bool): Match literal text without case sensitivity using Unicode case folding. Ignored for regex.
+        include_hidden (bool): Search dot-prefixed and platform-hidden files/directories when True; default False.
         extensions (list[str]): Case-insensitive suffix filters, with optional leading dots and compound suffixes;
             empty accepts all files.
         encoding (str | None): Explicit text codec, or None for the current BOM/UTF/Windows-1252 detection policy.
@@ -142,6 +143,7 @@ class SnapshotSearchParams:
     max_line_preview_chars: int = 4_096
     regex_timeout_seconds: float = 0.1
     ignore_case: bool = False
+    include_hidden: bool = False
 
     def __post_init__(self) -> None:
         """Reject invalid limits before any filesystem work begins.

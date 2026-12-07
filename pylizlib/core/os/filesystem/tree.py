@@ -2,7 +2,7 @@
 
 import os
 import stat
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -154,11 +154,17 @@ def iter_tree_entries_strict(root: Path) -> Iterator[Path]:
         yield path
 
 
-def iter_tree_entry_stats_strict(root: Path) -> Iterator[tuple[Path, os.stat_result]]:
+def iter_tree_entry_stats_strict(
+    root: Path,
+    *,
+    entry_filter: Callable[[Path, os.stat_result], bool] | None = None,
+) -> Iterator[tuple[Path, os.stat_result]]:
     """Yield child entries with the metadata already collected by the strict scan.
 
     Args:
         root (Path): Existing real directory to traverse without following links.
+        entry_filter (Callable | None): Optional predicate applied to the validated root and before a child entry is
+            yielded or a directory is traversed. Returning False prunes that path and its descendants.
 
     Yields:
         tuple[Path, os.stat_result]: Regular files and child directories with their non-following stat data. The
@@ -169,7 +175,7 @@ def iter_tree_entry_stats_strict(root: Path) -> Iterator[tuple[Path, os.stat_res
         ValueError: If a link or junction is encountered.
         OSError: If stat or enumeration fails, including a missing root.
     """
-    yield from _iter_entries_strict(root, include_directories=True)
+    yield from _iter_entries_strict(root, include_directories=True, entry_filter=entry_filter)
 
 
 def assert_no_symlinks(root: Path) -> None:
@@ -214,13 +220,20 @@ def assert_no_symlinks(root: Path) -> None:
                     pending.append(Path(entry.path))
 
 
-def _iter_entries_strict(root: Path, *, include_directories: bool) -> Iterator[tuple[Path, os.stat_result]]:
+def _iter_entries_strict(
+    root: Path,
+    *,
+    include_directories: bool,
+    entry_filter: Callable[[Path, os.stat_result], bool] | None = None,
+) -> Iterator[tuple[Path, os.stat_result]]:
     """Apply one traversal/link policy for both public entry enumerators.
 
     Args:
         root (Path): Existing real directory checked lazily on first iteration.
         include_directories (bool): Yield child directories before descent when True; otherwise retain only
             regular files. Special entries remain omitted.
+        entry_filter (Callable | None): Optional predicate applied to the validated root and before a child entry is
+            yielded or a directory is traversed. Returning False prunes that path and its descendants.
 
     Yields:
         tuple[Path, os.stat_result]: Accepted entries and their stat data in filesystem/stack traversal order.
@@ -231,9 +244,12 @@ def _iter_entries_strict(root: Path, *, include_directories: bool) -> Iterator[t
         OSError: If stat or enumeration fails.
     """
     root = Path(root)
-    root_mode = root.lstat().st_mode
+    root_info = root.lstat()
+    root_mode = root_info.st_mode
     if is_link_or_junction(root) or not stat.S_ISDIR(root_mode):
         raise NotADirectoryError(f"Archive source '{root}' is not a directory.")
+    if entry_filter is not None and not entry_filter(root, root_info):
+        return
     pending = [root]
     while pending:
         with os.scandir(pending.pop()) as entries:
@@ -245,6 +261,8 @@ def _iter_entries_strict(root: Path, *, include_directories: bool) -> Iterator[t
                     continue
                 if stat.S_ISLNK(mode) or is_link_or_junction(path):
                     raise ValueError(f"Directory tree contains symbolic link '{path}'.")
+                if entry_filter is not None and not entry_filter(path, entry_stat):
+                    continue
                 if stat.S_ISDIR(mode):
                     if include_directories:
                         yield path, entry_stat
