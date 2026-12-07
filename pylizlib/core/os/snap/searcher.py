@@ -7,7 +7,7 @@ and a configurable maximum context window.
 
 Classes:
     QueryType            – Enum: TEXT | REGEX.
-    SearchTarget         – Enum: FILE_NAME | FILE_CONTENT.
+    SearchTarget         – Enum: FILE_NAME | FILE_NAME_OR_PATH | FILE_CONTENT.
     SnapshotSearchParams – Parameters for a search operation.
     SnapshotSearchResult – A single match found during a search.
     SnapshotSearcher     – Executes searches across snapshot directories.
@@ -50,10 +50,12 @@ class SearchTarget(Enum):
 
     Attributes:
         FILE_NAME (SearchTarget): Match the basename without decoding file contents.
+        FILE_NAME_OR_PATH (SearchTarget): Match the basename or a path prefixed by its original association folder.
         FILE_CONTENT (SearchTarget): Decode content and retain at most one result per starting line.
     """
 
     FILE_NAME = "name"
+    FILE_NAME_OR_PATH = "name_or_path"
     FILE_CONTENT = "content"
 
 
@@ -112,7 +114,8 @@ class SnapshotSearchParams:
 
     Attributes:
         query (str): Query text or regex source; regex syntax is compiled at search time.
-        search_target (SearchTarget): FILE_NAME for basename matching or FILE_CONTENT for decoded text.
+        search_target (SearchTarget): FILE_NAME for basename matching, FILE_NAME_OR_PATH for basename or
+            original-association-relative path matching, or FILE_CONTENT for decoded text.
         query_type (QueryType): TEXT for literal substring matching or REGEX for timed regex matching.
         ignore_case (bool): Match literal text without case sensitivity using Unicode case folding. Ignored for regex.
         include_hidden (bool): Search dot-prefixed and platform-hidden files/directories when True; default False.

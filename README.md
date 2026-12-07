@@ -86,6 +86,8 @@ available for existing imports. New code should prefer the focused
 The following searches the contents of snapshots already present in a catalogue.
 It searches text files by default; pass `query_type=QueryType.REGEX` to use a
 regular expression, or `search_target=SearchTarget.FILE_NAME` to search names.
+Use `SearchTarget.FILE_NAME_OR_PATH` to match either a file's basename or its
+path relative to the original associated folder name in the snapshot.
 
 ```python
 from pathlib import Path

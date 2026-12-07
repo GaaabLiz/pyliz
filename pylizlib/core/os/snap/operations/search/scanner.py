@@ -114,6 +114,19 @@ def scan_snapshot_path(
                         snapshot_name=snapshot.name,
                     )
                 )
+        elif params.search_target == SearchTarget.FILE_NAME_OR_PATH:
+            matches = matches_snapshot_filename(file_path.name, params, compiled_regex, strict=detailed)
+            if not matches:
+                relative_path = _snapshot_relative_path(snapshot, snapshot_path, file_path)
+                matches = matches_snapshot_filename(relative_path, params, compiled_regex, strict=detailed)
+            if matches:
+                page.add(
+                    SnapshotSearchResult(
+                        file_path=file_path,
+                        searched_text=params.query,
+                        snapshot_name=snapshot.name,
+                    )
+                )
         elif params.search_target == SearchTarget.FILE_CONTENT:
             file_page = page.fork()
             cancelled = search_snapshot_file(
@@ -139,6 +152,26 @@ def scan_snapshot_path(
             snapshot.id,
         )
     return SnapshotScanStatus(file_limit_exceeded=file_limit_exceeded)
+
+
+def _snapshot_relative_path(snapshot: Snapshot, snapshot_path: Path, file_path: Path) -> str:
+    """Return a file's path relative to its original top-level folder in the snapshot.
+
+    Stored association directories use private physical names, so expose the source folder's
+    basename followed by the file's path within that association.
+    """
+    for association in snapshot.directories:
+        association_path = snapshot_path / association.directory_name
+        try:
+            path_within_association = file_path.relative_to(association_path)
+        except ValueError:
+            continue
+
+        original_path = str(association.original_path).replace("\\", "/").rstrip("/")
+        source_root_name = original_path.rsplit("/", 1)[-1] or association_path.name
+        return (Path(source_root_name) / path_within_association).as_posix()
+
+    return file_path.relative_to(snapshot_path).as_posix()
 
 
 def _matches_extension(file_path: Path, extensions: list[str]) -> bool:

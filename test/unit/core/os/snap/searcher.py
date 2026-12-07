@@ -538,6 +538,60 @@ def test_snapshot_search_can_ignore_case_for_content_and_filename(tmp_path):
     assert [result.file_path.name for result in searcher.search(snapshot, insensitive_name)] == ["Config.TXT"]
 
 
+def test_snapshot_search_matches_name_or_snapshot_relative_path(tmp_path):
+    config = tmp_path / "config"
+    other = tmp_path / "other"
+    config.mkdir()
+    other.mkdir()
+    (config / "prod.ini").write_text("production", encoding="utf-8")
+    (config / "dev.ini").write_text("development", encoding="utf-8")
+    (other / "prod.ini").write_text("other production", encoding="utf-8")
+
+    snapshot = Snapshot(
+        id="path-search-test",
+        name="Path search test",
+        desc="",
+        directories=[
+            SnapDirAssociation(index=1, original_path=str(config), folder_id="config"),
+            SnapDirAssociation(index=2, original_path=str(other), folder_id="other"),
+        ],
+    )
+    catalogue = SnapshotCatalogue(tmp_path / "catalogue")
+    catalogue.add(snapshot)
+    searcher = SnapshotSearcher(catalogue)
+    snapshot_path = catalogue.get_snap_directory_path(snapshot)
+
+    def relative_paths(results):
+        paths = set()
+        for result in results:
+            association = next(item for item in snapshot.directories if result.file_path.is_relative_to(snapshot_path / item.directory_name))
+            path_within_association = result.file_path.relative_to(snapshot_path / association.directory_name)
+            paths.add(f"{Path(association.original_path).name}/{path_within_association.as_posix()}")
+        return paths
+
+    filename_only = SnapshotSearchParams(query="config", search_target=SearchTarget.FILE_NAME)
+    path_target = SearchTarget.FILE_NAME_OR_PATH
+    assert searcher.search(snapshot, filename_only) == []
+    assert relative_paths(searcher.search(snapshot, SnapshotSearchParams(query="config", search_target=path_target))) == {"config/prod.ini", "config/dev.ini"}
+    assert relative_paths(searcher.search(snapshot, SnapshotSearchParams(query="config/prod.ini", search_target=path_target))) == {"config/prod.ini"}
+    assert relative_paths(searcher.search(snapshot, SnapshotSearchParams(query="prod.ini", search_target=path_target))) == {"config/prod.ini", "other/prod.ini"}
+
+    basename_regex = SnapshotSearchParams(
+        query=r"^prod\.ini$",
+        query_type=QueryType.REGEX,
+        search_target=path_target,
+    )
+    assert len(searcher.search(snapshot, basename_regex)) == 2
+
+    regex_params = SnapshotSearchParams(
+        query=r"^config/prod\.ini$",
+        query_type=QueryType.REGEX,
+        search_target=path_target,
+    )
+    assert relative_paths(searcher.search(snapshot, regex_params)) == {"config/prod.ini"}
+    assert relative_paths(searcher.search_with_report(snapshot.id, regex_params).results) == {"config/prod.ini"}
+
+
 def test_snapshot_search_excludes_hidden_entries_by_default(tmp_path):
     """Both search modes prune hidden files, folders and hidden association roots by default."""
     source = tmp_path / "source"
