@@ -220,11 +220,7 @@ class EndpointStatusCard(SimpleCardWidget):
         service_layout = QHBoxLayout(self.service_section)
         service_layout.setContentsMargins(0, 0, 0, 0)
         service_layout.setSpacing(10)
-        service_icon = (
-            AccentIcon(icon, self.service_section, colors=icon_colors, size=20)
-            if icon is not None
-            else _ServerRackIcon(self.service_section, colors=icon_colors)
-        )
+        service_icon = AccentIcon(icon, self.service_section, colors=icon_colors, size=20) if icon is not None else _ServerRackIcon(self.service_section, colors=icon_colors)
         service_layout.addWidget(service_icon, alignment=Qt.AlignmentFlag.AlignVCenter)
         service_labels = QVBoxLayout()
         service_labels.setContentsMargins(0, 0, 0, 0)
@@ -272,9 +268,7 @@ class EndpointStatusCard(SimpleCardWidget):
         endpoint_labels.addWidget(self.endpoint_caption)
         endpoint_labels.addWidget(self.endpoint_label)
         endpoint_layout.addLayout(endpoint_labels, 1)
-        endpoint_layout.addItem(
-            QSpacerItem(52, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        )
+        endpoint_layout.addItem(QSpacerItem(52, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed))
         self.copy_button = TransparentToolButton(FluentIcon.COPY, self.endpoint_section)
         self.copy_button.setFixedSize(32, 32)
         self.copy_button.setToolTip(copy_label)
@@ -376,6 +370,7 @@ class EndpointStatusCard(SimpleCardWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._update_responsive_layout()
+
 
 class ResponsiveGrid(QWidget):
     """Reflow a stable sequence of widgets at explicit width breakpoints."""
