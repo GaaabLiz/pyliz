@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QSizePolicy,
+    QSpacerItem,
     QVBoxLayout,
     QWidget,
 )
@@ -256,7 +257,7 @@ class EndpointStatusCard(SimpleCardWidget):
         self.endpoint_section = QWidget(self)
         endpoint_layout = QHBoxLayout(self.endpoint_section)
         endpoint_layout.setContentsMargins(0, 0, 0, 0)
-        endpoint_layout.setSpacing(70)
+        endpoint_layout.setSpacing(14)
         endpoint_labels = QVBoxLayout()
         endpoint_labels.setContentsMargins(0, 0, 0, 0)
         endpoint_labels.setSpacing(2)
@@ -270,6 +271,9 @@ class EndpointStatusCard(SimpleCardWidget):
         endpoint_labels.addWidget(self.endpoint_caption)
         endpoint_labels.addWidget(self.endpoint_label)
         endpoint_layout.addLayout(endpoint_labels, 1)
+        endpoint_layout.addItem(
+            QSpacerItem(52, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        )
         self.copy_button = TransparentToolButton(FluentIcon.COPY, self.endpoint_section)
         self.copy_button.setFixedSize(32, 32)
         self.copy_button.setToolTip(copy_label)
