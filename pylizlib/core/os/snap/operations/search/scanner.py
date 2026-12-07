@@ -159,6 +159,14 @@ def _snapshot_relative_path(snapshot: Snapshot, snapshot_path: Path, file_path: 
 
     Stored association directories use private physical names, so expose the source folder's
     basename followed by the file's path within that association.
+
+    Args:
+        snapshot (Snapshot): Snapshot metadata containing the original association paths.
+        snapshot_path (Path): Physical directory containing the stored snapshot associations.
+        file_path (Path): Physical file path below one of the stored association directories.
+
+    Returns:
+        str: POSIX-style path prefixed by the original association folder name.
     """
     for association in snapshot.directories:
         association_path = snapshot_path / association.directory_name
