@@ -9,8 +9,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
 from math import isfinite
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from time import monotonic
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QCoreApplication, QEventLoop, QProcess, QProcessEnvironment, QTimer
 
@@ -18,6 +19,10 @@ from pylizlib.core.data.text.stream import StreamTextDecoder
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.shells import ShellFamily
 
+if TYPE_CHECKING:
+    from pylizlib.qt.terminal import TerminalSession
+
+type TerminalStarted = Callable[["TerminalSession"], None]
 type StreamSink = Callable[[str, bytes], None]
 type StopRequested = Callable[[], bool]
 
@@ -33,6 +38,8 @@ class ShellCommand:
     timeout_seconds: float = 60
     output_encoding: str = ""
     environment: Mapping[str, str] | None = None
+    load_profile: bool = False
+    interactive: bool = False
 
 
 @dataclass(frozen=True)
@@ -108,12 +115,19 @@ class ShellRunner:
         *,
         stream_output: StreamSink | None = None,
         is_cancelled: StopRequested | None = None,
+        on_terminal: TerminalStarted | None = None,
     ) -> CommandResult:
         """Stream output and return the exit code, or raise a command error."""
         if QCoreApplication.instance() is None:
             raise RuntimeError("The Qt application must be initialized before running a command.")
         if is_cancelled is not None and is_cancelled():
             raise CommandCancelled("Script cancelled.")
+        if command.interactive:
+            from pylizlib.qt.terminal import run_terminal
+
+            if on_terminal is None:
+                raise CommandError("Interactive commands require a terminal window.")
+            return run_terminal(command, on_terminal, stream_output, output, is_cancelled)
         return _CommandExecution(
             command,
             output,
@@ -131,6 +145,7 @@ class ShellRunner:
         open_stream: Callable[[int], AbstractContextManager[StreamSink]] | None = None,
         is_cancelled: StopRequested | None = None,
         continue_on_error: bool = False,
+        on_terminal: TerminalStarted | None = None,
     ) -> tuple[CommandResult, ...]:
         """Continue after failures when enabled; failed commands are omitted from results."""
         results = []
@@ -141,7 +156,8 @@ class ShellRunner:
                 if on_state is not None:
                     on_state(index, CommandState.RUNNING)
                 try:
-                    result = self.run(command, output, stream_output=sink, is_cancelled=is_cancelled)
+                    options = {"on_terminal": on_terminal} if command.interactive else {}
+                    result = self.run(command, output, stream_output=sink, is_cancelled=is_cancelled, **options)
                 except Exception as error:
                     if on_state is not None:
                         on_state(index, _failure_state(error))
@@ -167,7 +183,31 @@ def _failure_state(error: Exception) -> CommandState:
     return CommandState.FAILED
 
 
+def supports_shell_profile(executable: str, family: ShellFamily) -> bool:
+    """Return whether the interpreter has a supported startup profile convention."""
+    if family is ShellFamily.POWERSHELL:
+        return True
+    name = PureWindowsPath(executable).stem.casefold() if os.name == "nt" else Path(executable).name
+    return family is ShellFamily.POSIX and name in {"bash", "zsh", "sh", "dash", "ksh", "fish"}
+
+
+def _shell_arguments(command: ShellCommand) -> list[str]:
+    if command.load_profile and not supports_shell_profile(command.executable, command.family):
+        raise CommandError("The selected shell does not support loading a startup profile.")
+    if command.family is ShellFamily.CMD:
+        if os.name != "nt":
+            raise CommandError("Command Prompt is available on Windows only.")
+        return ["/D", "/S", "/C", command.text]
+    if command.family is ShellFamily.POWERSHELL:
+        profile = [] if command.load_profile else ["-NoProfile"]
+        mode = [] if command.interactive else ["-NonInteractive"]
+        return ["-NoLogo", *profile, *mode, "-Command", command.text]
+    profile = ["-l"] if command.load_profile else []
+    return [*profile, "-c", command.text]
+
+
 def _configure_process(process: QProcess, command: ShellCommand) -> list[str]:
+    arguments = _shell_arguments(command)
     process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
     if os.name == "posix":
         process.setUnixProcessParameters(QProcess.UnixProcessFlag.CreateNewSession)
@@ -178,13 +218,9 @@ def _configure_process(process: QProcess, command: ShellCommand) -> list[str]:
             environment.insert(name, value)
         process.setProcessEnvironment(environment)
     if command.family is ShellFamily.CMD:
-        if os.name != "nt":
-            raise CommandError("Command Prompt is available on Windows only.")
         process.setNativeArguments(f'/D /S /C "{command.text}"')
         return []
-    if command.family is ShellFamily.POWERSHELL:
-        return ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command.text]
-    return ["-c", command.text]
+    return arguments
 
 
 class _CommandExecution:

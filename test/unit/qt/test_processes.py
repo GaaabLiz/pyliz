@@ -109,3 +109,115 @@ def test_windows_native_command_keeps_quoted_arguments(tmp_path):
     output = []
     assert ShellRunner().run(spec, output.append).exit_code == 0
     assert "".join(output).strip() == '"two words"'
+
+
+def test_profile_flags_are_opt_in(tmp_path):
+    from PySide6.QtCore import QProcess
+
+    from pylizlib.qt.processes import _configure_process
+
+    bash = ShellCommand("bash", ShellFamily.POSIX, "echo hello", tmp_path, load_profile=True)
+    assert _configure_process(QProcess(), bash) == ["-l", "-c", "echo hello"]
+    powershell = ShellCommand("pwsh", ShellFamily.POWERSHELL, "Write-Output hello", tmp_path, load_profile=True)
+    assert _configure_process(QProcess(), powershell) == [
+        "-NoLogo",
+        "-NonInteractive",
+        "-Command",
+        "Write-Output hello",
+    ]
+    ordinary = ShellCommand("pwsh", ShellFamily.POWERSHELL, "exit", tmp_path)
+    assert "-NoProfile" in _configure_process(QProcess(), ordinary)
+    unsupported = ShellCommand("cmd.exe", ShellFamily.CMD, "exit", tmp_path, load_profile=True)
+    with pytest.raises(CommandError, match="startup profile"):
+        _configure_process(QProcess(), unsupported)
+
+
+def test_interactive_terminal_reads_input_and_records_output(tmp_path):
+    import os
+    import shutil
+
+    if os.name == "nt":
+        executable = shutil.which("powershell.exe")
+        family = ShellFamily.POWERSHELL
+        text = '$answer = Read-Host "Prompt"; Write-Output "answer=$answer"'
+    else:
+        executable = shutil.which("sh")
+        family = ShellFamily.POSIX
+        text = 'test -t 0 && read -r answer && printf "answer=%s\\n" "$answer"'
+    if executable is None:
+        pytest.skip("The platform shell is unavailable.")
+    command = ShellCommand(executable, family, text, tmp_path, interactive=True)
+    captured = []
+    result = ShellRunner().run(command, captured.append, on_terminal=lambda terminal: terminal.send("test-value\r"))
+    assert result.exit_code == 0
+    assert "answer=test-value" in "".join(captured)
+
+
+def test_interactive_terminal_cancellation(tmp_path):
+    import os
+    import shutil
+
+    if os.name == "nt":
+        executable = shutil.which("cmd.exe")
+        family = ShellFamily.CMD
+        text = "set /p answer="
+    else:
+        executable = shutil.which("sh")
+        family = ShellFamily.POSIX
+        text = "read answer"
+    if executable is None:
+        pytest.skip("The platform shell is unavailable.")
+    command = ShellCommand(executable, family, text, tmp_path, interactive=True)
+    with pytest.raises(CommandCancelled):
+        ShellRunner().run(command, on_terminal=lambda terminal: terminal.stop())
+
+
+def test_interactive_terminal_password_is_not_echoed(tmp_path):
+    import os
+    from shlex import quote
+
+    if os.name == "nt":
+        pytest.skip("This test exercises POSIX controlling-terminal password prompts.")
+    executable = str(Path("/bin/sh"))
+    secret = "local-test-password"
+    prompt = "Password: "
+    python = quote(sys.executable)
+    code = quote(f"import getpass; assert getpass.getpass({prompt!r}) == {secret!r}; print('accepted')")
+    command = ShellCommand(executable, ShellFamily.POSIX, f"{python} -c {code}", tmp_path, interactive=True)
+    captured = []
+    sessions = []
+    sent = False
+
+    def receive(text):
+        nonlocal sent
+        captured.append(text)
+        if not sent and prompt in "".join(captured):
+            sent = True
+            sessions[0].send(secret + "\r")
+
+    assert ShellRunner().run(command, receive, on_terminal=sessions.append).exit_code == 0
+    assert "accepted" in "".join(captured)
+    assert secret not in "".join(captured)
+
+
+@pytest.mark.parametrize("name", ["Command Prompt", "Git Bash", "Windows PowerShell", "Zsh", "Bash"])
+def test_discovered_interpreters_support_background_and_terminal(tmp_path, name):
+    from pylizlib.core.os.shells import discover_shells
+
+    profile = next((shell for shell in discover_shells() if shell.name == name), None)
+    if profile is None:
+        pytest.skip(f"{name} is unavailable on this machine.")
+    text = "echo pyliz-interactive-check"
+    for interactive in (False, True):
+        captured = []
+        command = ShellCommand(
+            str(profile.executable),
+            profile.family,
+            text,
+            tmp_path,
+            timeout_seconds=10,
+            interactive=interactive,
+        )
+        result = ShellRunner().run(command, captured.append, on_terminal=lambda _: None)
+        assert result.exit_code == 0
+        assert "pyliz-interactive-check" in "".join(captured)

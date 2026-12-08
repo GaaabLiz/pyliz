@@ -28,6 +28,7 @@ dependencies = [
 [project.optional-dependencies]
 qt = [
     "pyside6>=6.9.2",
+    "pywinpty>=3; sys_platform == 'win32'",
 ]
 media = [
     "ffmpeg-python>=0.2.0",
