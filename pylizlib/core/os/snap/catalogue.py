@@ -46,6 +46,7 @@ from pylizlib.core.os.snap.storage.catalogue import find_snapshot_directory
 from pylizlib.core.os.snap.storage.client_paths import ClientPaths, mapped_paths_for
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
+from pylizlib.core.os.snap.storage.remote import RemoteCatalogueIdentity
 
 if TYPE_CHECKING:
     from pylizlib.core.os.snap.searcher import SnapshotSearchParams, SnapshotSearchReport
@@ -67,7 +68,7 @@ class SnapshotCatalogue:
         settings (SnapshotSettings): Mutable snapshot settings retained by reference; no defensive copy is made.
     """
 
-    def __init__(self, path_catalogue: Path, settings: SnapshotSettings = SnapshotSettings()):
+    def __init__(self, path_catalogue: Path, settings: SnapshotSettings = SnapshotSettings(), *, remote_identity: RemoteCatalogueIdentity | None = None):
         """Initializes the catalogue manager for a collection of snapshots.
 
         Args:
@@ -84,7 +85,11 @@ class SnapshotCatalogue:
         self.path_catalogue = path_catalogue
         self.settings = settings
         validate_directory_component(self.settings.json_filename, "Snapshot JSON filename")
-        self.path_catalogue.mkdir(parents=True, exist_ok=True)
+        self.remote_identity = remote_identity
+        if remote_identity is None:
+            self.path_catalogue.mkdir(parents=True, exist_ok=True)
+        else:
+            remote_identity.verify(self.path_catalogue)
 
     @staticmethod
     def _parse_backup_info(backup_path: Path) -> SnapshotBackupInfo:
@@ -269,7 +274,10 @@ class SnapshotCatalogue:
             OSError: The new directory cannot be initialized; the previous path is retained.
         """
         with self._access(allow_unavailable=True):
-            new_path.mkdir(parents=True, exist_ok=True)
+            if self.remote_identity is None:
+                new_path.mkdir(parents=True, exist_ok=True)
+            else:
+                self.remote_identity.verify(new_path)
             self.path_catalogue = new_path
 
     def add(self, snap: Snapshot, progress_callback=None, message_callback=None):
@@ -1240,7 +1248,8 @@ class SnapshotCatalogue:
             ValueError: This instance switched catalogues while waiting.
         """
         path = self.path_catalogue
-        with catalogue_access(path, write=write, allow_unavailable=allow_unavailable):
+        verifier = self.remote_identity.verify if self.remote_identity is not None else None
+        with catalogue_access(path, write=write, allow_unavailable=allow_unavailable, verify_root=verifier):
             if self.path_catalogue != path:
                 raise ValueError("The catalogue changed while waiting. Review the selection and try again.")
             yield

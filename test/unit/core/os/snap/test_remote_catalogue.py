@@ -1,0 +1,37 @@
+from uuid import uuid4
+
+import pytest
+
+from pylizlib.core.os.filesystem.mounts import MountIdentity, _linux_entries
+from pylizlib.core.os.snap import RemoteCatalogueIdentity, RemoteCatalogueMismatch, RemoteCatalogueUnavailable, RemoteShareMismatch, SnapshotCatalogue
+
+
+def test_remote_catalogue_never_creates_missing_directory(tmp_path):
+    root = tmp_path / "disconnected"
+    with pytest.raises(RemoteCatalogueUnavailable):
+        SnapshotCatalogue(root, remote_identity=RemoteCatalogueIdentity("smb", "//host/share", uuid4()))
+    assert not root.exists()
+
+
+def test_remote_catalogue_rechecks_mount_and_catalogue_identity(monkeypatch, tmp_path):
+    from pylizlib.core.os.snap.storage import remote
+
+    observed = MountIdentity("smbfs", "//user@HOST/share")
+    monkeypatch.setattr(remote, "get_mount_identity", lambda _: observed)
+    identity = RemoteCatalogueIdentity("smb", "//host/share", uuid4())
+    marker = tmp_path / ".pyliz_catalogue_id"
+    with pytest.raises(RemoteCatalogueMismatch):
+        SnapshotCatalogue(tmp_path, remote_identity=identity)
+    assert not marker.exists()
+    marker.write_text(identity.catalogue_id.hex)
+    catalogue = SnapshotCatalogue(tmp_path, remote_identity=identity)
+    observed = MountIdentity("apfs", "/dev/disk1")
+    with pytest.raises(RemoteShareMismatch):
+        catalogue.get_all()
+    assert not (tmp_path / ".pyliz_catalogue_lock").exists()
+
+
+def test_mountinfo_decodes_escaped_mountpoints():
+    point, source = next(_linux_entries(r"4 2 0:12 / /media/my\040share rw - cifs //server/share rw"))
+    assert point.as_posix() == "/media/my share"
+    assert source == MountIdentity("cifs", "//server/share")

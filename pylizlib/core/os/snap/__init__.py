@@ -60,9 +60,23 @@ from pylizlib.core.os.snap.searcher import (
 )
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.coordination import SnapshotBusyError
+from pylizlib.core.os.snap.storage.remote import (
+    RemoteCatalogueError,
+    RemoteCatalogueIdentity,
+    RemoteCatalogueMismatch,
+    RemoteCatalogueUnavailable,
+    RemoteIdentityUnavailable,
+    RemoteShareMismatch,
+)
 from pylizlib.core.os.snap.utils import SnapshotUtils
 
 __all__ = [
+    "RemoteCatalogueError",
+    "RemoteCatalogueIdentity",
+    "RemoteCatalogueMismatch",
+    "RemoteCatalogueUnavailable",
+    "RemoteIdentityUnavailable",
+    "RemoteShareMismatch",
     # domain
     "BackupType",
     "SnapDirAssociation",

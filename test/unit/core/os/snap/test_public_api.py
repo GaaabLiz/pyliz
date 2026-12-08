@@ -27,6 +27,12 @@ def _ast_dump(node):
 def test_original_exports_and_class_locations_are_preserved():
     """Old exports remain stable while documented features extend the package API."""
     assert snap.__all__ == [
+        "RemoteCatalogueError",
+        "RemoteCatalogueIdentity",
+        "RemoteCatalogueMismatch",
+        "RemoteCatalogueUnavailable",
+        "RemoteIdentityUnavailable",
+        "RemoteShareMismatch",
         *FIXTURE["exports"],
         "SnapshotInstallMetadataError",
         "SnapshotIncompleteError",
@@ -74,6 +80,11 @@ def test_original_method_signatures_fields_and_enum_values_are_preserved():
         methods = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)}
         for name, declaration in expected["methods"].items():
             method = methods[name]
+            if (qualified_name, name) == ("catalogue.SnapshotCatalogue", "__init__"):
+                assert [arg.arg for arg in method.args.kwonlyargs] == ["remote_identity"]
+                assert _ast_dump(method.args.kw_defaults[0]) == "Constant(value=None)"
+                method.args.kwonlyargs.clear()
+                method.args.kw_defaults.clear()
             actual = {
                 "args": _ast_dump(method.args),
                 "returns": _ast_dump(method.returns) if method.returns else None,

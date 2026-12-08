@@ -86,7 +86,7 @@ if hasattr(os, "register_at_fork"):
 
 
 @contextmanager
-def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavailable: bool = False) -> Iterator[None]:
+def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavailable: bool = False, verify_root: Callable[[Path], None] | None = None) -> Iterator[None]:
     """Hold one catalogue gate across recovery, preflight, publication and cleanup.
 
     Internal calls on the owning thread reuse the gate. Metadata queries from
@@ -149,9 +149,13 @@ def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavaila
         check_wait_cancelled()
         with ExitStack() as resources:
             try:
-                if not allow_unavailable:
+                if verify_root is not None:
+                    verify_root(root)
+                elif not allow_unavailable:
                     root.mkdir(parents=True, exist_ok=True)
-                resources.enter_context(_native_catalogue_access(root, wait=wait))
+                resources.enter_context(_native_catalogue_access(root, wait=wait, verify_root=verify_root))
+                if verify_root is not None:
+                    verify_root(root)
                 logger.debug("Acquired snapshot catalogue gate at '%s'.", root)
             except SnapshotBusyError as error:
                 logger.warning("Snapshot catalogue is busy path=%s mode=%s: %s", root, "write" if write else "read", error)
@@ -219,7 +223,7 @@ def _acquire_thread_lease(lease: _CatalogueLease, *, wait: bool) -> None:
 
 
 @contextmanager
-def _native_catalogue_access(root: Path, *, wait: bool) -> Iterator[None]:
+def _native_catalogue_access(root: Path, *, wait: bool, verify_root: Callable[[Path], None] | None = None) -> Iterator[None]:
     """Acquire both the compatibility lock and the interoperable byte-range lock.
 
     Args:
@@ -238,6 +242,8 @@ def _native_catalogue_access(root: Path, *, wait: bool) -> Iterator[None]:
         while True:
             check_wait_cancelled()
             try:
+                if verify_root is not None:
+                    verify_root(root)
                 held.enter_context(FileLock(root / CATALOGUE_LOCK_FILENAME))
                 held.enter_context(FileLock(root / CATALOGUE_RANGE_LOCK_FILENAME, byte_range=True))
             except FileLockBusyError as error:
