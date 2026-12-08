@@ -14,9 +14,11 @@ from pylizlib.core.os.snap.operations.backup.planning import AssociationRestoreT
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.archives.contents import validate_staged_restore_paths
 from pylizlib.core.os.snap.storage.archives.manifest import association_identities
+from pylizlib.core.os.snap.storage.client_state import client_identity, local_restore_scope
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.destinations import validate_associations_outside_backups, validate_backup_separation, validate_destructive_destinations
 from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry
+from pylizlib.core.os.snap.storage.journal.recovery import SnapshotRecoveryService
 from pylizlib.core.os.snap.storage.journal.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage, get_snapshot_path
 from pylizlib.core.os.snap.storage.publication import publish_snapshot_tree, validate_staged_snapshot_tree
@@ -98,7 +100,18 @@ class AssociationRestorer:
             Every owned path is journaled before copying. All copies finish before the first destination swap. Failure
             follows the existing rollback decision, while final cleanup runs only after committed state.
         """
-        journal = SnapshotTransactionJournal.begin(self.path_catalogue, "restore_associations_manifest", {"entries": []})
+        scope = local_restore_scope(self.path_catalogue, self.settings)
+        context = (self.path_catalogue, self.settings) if scope is not None else None
+        if scope is not None:
+            scope.mkdir(parents=True, exist_ok=True)
+            SnapshotRecoveryService.recover_pending_transactions(scope, client_context=context)
+        journal = SnapshotTransactionJournal.begin(
+            scope or self.path_catalogue,
+            "restore_associations_manifest",
+            {"entries": []},
+            client_id=client_identity(self.path_catalogue, self.settings),
+            catalogue=self.path_catalogue,
+        )
 
         # Journal all owned paths before creating the first staging copy.
         try:
@@ -141,7 +154,7 @@ class AssociationRestorer:
         except Exception as e:
             logger.exception("Failed to restore associated directories archive=%s journal=%s; rolling back", archive_path or "-", journal.path)
             try:
-                journal.decide_rollback()
+                journal.decide_rollback(client_context=context)
             except Exception as rollback_error:
                 logger.exception("Associated-directory restore rollback is incomplete; journal retained at '%s'.", journal.path)
                 e.add_note(f"Persistent recovery journal retained at '{journal.path}': {rollback_error}")

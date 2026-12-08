@@ -56,3 +56,14 @@ def local_transaction_scope(path_catalogue: Path, settings: SnapshotSettings, sn
     if scope.resolve() != scope:
         raise ValueError("The client transaction directory cannot be redirected.")
     return scope
+
+
+def local_restore_scope(path_catalogue: Path, settings: SnapshotSettings) -> Path | None:
+    """Return a separate private scope for archive restores affecting only local folders."""
+    scope = local_transaction_scope(path_catalogue, settings, "restore")
+    if scope is None:
+        return None
+    restores = scope.parent.parent / "associated-restores"
+    if restores.resolve() != restores:
+        raise ValueError("The client restore directory cannot be redirected.")
+    return restores

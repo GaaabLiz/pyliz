@@ -7,9 +7,10 @@ from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.entries import remove_entry as _remove_path
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_journal_check, report_phase
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
-from pylizlib.core.os.snap.storage.client_state import client_identity, local_transaction_scope
+from pylizlib.core.os.snap.storage.client_state import client_identity, local_restore_scope, local_transaction_scope
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, is_active_journal, register_active_journal
+from pylizlib.core.os.snap.storage.destinations import validate_backup_separation, validate_destructive_destinations
 from pylizlib.core.os.snap.storage.journal.edits import _recover_edit
 from pylizlib.core.os.snap.storage.journal.metadata import _refresh_snapshot_model
 from pylizlib.core.os.snap.storage.journal.models import JOURNAL_FILENAME, LOCAL_DESTINATION_OPERATIONS, PORTABLE_JOURNAL_VERSION, TRANSACTION_DIRECTORY, JournalCodec
@@ -31,7 +32,7 @@ class SnapshotRecoveryService:
     """Resolve pending journal records under the existing catalogue gate."""
 
     @classmethod
-    def recover_pending_transactions(cls, scope_root: Path, storage=None) -> list[str]:
+    def recover_pending_transactions(cls, scope_root: Path, storage=None, *, client_context=None) -> list[str]:
         """Recover every journal in one storage scope before new work begins.
 
         A ``prepared`` transaction rolls back; a ``commit_decided`` transaction
@@ -56,7 +57,8 @@ class SnapshotRecoveryService:
             TransactionRecoveryError: The journal is invalid, ambiguous or cannot be recovered safely; unresolved work
                 is retained.
         """
-        with catalogue_access(storage.path_catalogue if storage is not None else scope_root, write=False):
+        catalogue = storage.path_catalogue if storage is not None else client_context[0] if client_context is not None else scope_root
+        with catalogue_access(catalogue, write=False):
             scope_root = Path(scope_root).resolve(strict=False)
             report_journal_check()
             transactions_path = scope_root / TRANSACTION_DIRECTORY
@@ -89,10 +91,10 @@ class SnapshotRecoveryService:
                     payload = JournalCodec.decode(json.loads(SnapshotSerializer.read_text(journal_path)), scope_root)
                     operation = payload["operation"]
                     journal = SnapshotTransactionJournal(workspace, payload)
-                    register_active_journal(workspace, catalogue=storage.path_catalogue if storage is not None else None)
+                    register_active_journal(workspace, catalogue=catalogue)
                     logger.info("Recovering snapshot operation=%s journal=%s state=%s", payload["operation"], workspace.name, payload["state"])
                     report_phase(SnapshotOperationPhase.RECOVERING, detail=payload["operation"])
-                    cls.recover_one(journal, storage)
+                    cls.recover_one(journal, storage, client_context=client_context)
                     logger.info("Recovered snapshot operation=%s journal=%s", payload["operation"], workspace.name)
                 except Exception as error:
                     logger.exception("Snapshot transaction recovery failed operation=%s journal=%s", operation, workspace)
@@ -150,7 +152,7 @@ class SnapshotRecoveryService:
         return cls.recover_pending_transactions(storage.path_snapshot, storage)
 
     @staticmethod
-    def recover_one(journal: SnapshotTransactionJournal, storage) -> None:
+    def recover_one(journal: SnapshotTransactionJournal, storage, *, client_context=None) -> None:
         """Dispatch one journal to rollback, commit completion or cleanup.
 
         Args:
@@ -180,6 +182,17 @@ class SnapshotRecoveryService:
             _recover_snapshot_tree(journal, state)
             return
         if operation == "restore_associations_manifest":
+            if journal.payload.get("client_id") is not None:
+                if client_context is None:
+                    raise ForeignLocalTransactionError("Local restore recovery requires its original catalogue and profile.")
+                catalogue, settings = client_context
+                if journal.payload["client_id"] != client_identity(catalogue, settings) or journal.scope_root != local_restore_scope(catalogue, settings):
+                    raise ForeignLocalTransactionError("Local restore journal belongs to another profile.")
+                targets = [(entry["folder_id"], entry["destination"]) for entry in data["entries"]]
+                if any(not Path(path).is_absolute() for _, path in targets):
+                    raise TransactionRecoveryError("Local restore contains a relative destination.")
+                validate_destructive_destinations(targets, catalogue_path=catalogue, origin_os=None, operation="recover local restore", backup_path=settings.backup_path)
+                validate_backup_separation((path for _, path in targets), settings.client_state_directory)
             recover_manifest_restore(journal, state, data)
             return
         if storage is None:

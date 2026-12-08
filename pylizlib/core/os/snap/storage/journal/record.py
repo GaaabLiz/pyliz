@@ -241,7 +241,7 @@ class SnapshotTransactionJournal:
         except OSError:
             pass
 
-    def recover(self, storage=None) -> None:
+    def recover(self, storage=None, *, client_context=None) -> None:
         """Run the same idempotent recovery used after a process restart.
 
         Args:
@@ -253,9 +253,9 @@ class SnapshotTransactionJournal:
         """
         from pylizlib.core.os.snap.storage.journal.recovery import SnapshotRecoveryService
 
-        SnapshotRecoveryService.recover_one(self, storage)
+        SnapshotRecoveryService.recover_one(self, storage, client_context=client_context)
 
-    def decide_rollback(self, storage=None) -> None:
+    def decide_rollback(self, storage=None, *, client_context=None) -> None:
         """Persist rollback intent before restoring entries and removing staging.
 
         Args:
@@ -267,7 +267,7 @@ class SnapshotTransactionJournal:
         """
         report_phase(SnapshotOperationPhase.ROLLING_BACK)
         self.set_state("rollback_decided")
-        self.recover(storage)
+        self.recover(storage, client_context=client_context)
 
     def _write(self) -> None:
         """Encode and atomically replace this journal file.
