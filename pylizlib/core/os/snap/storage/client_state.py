@@ -41,3 +41,18 @@ def client_identity(path_catalogue: Path, settings: SnapshotSettings) -> str | N
         return None
     with catalogue_access(state):
         return stable_identity(state / ".pyliz_client_id")
+
+
+def local_transaction_scope(path_catalogue: Path, settings: SnapshotSettings, snapshot_id: str) -> Path | None:
+    """Return a private journal scope for the snapshot within this catalogue."""
+    from pylizlib.core.os.snap.domain import validate_directory_component
+    from pylizlib.core.os.snap.storage.paths import CATALOGUE_ID_FILENAME
+
+    root = client_state_root(path_catalogue, settings)
+    if root is None:
+        return None
+    catalogue_id = stable_identity(path_catalogue.resolve() / CATALOGUE_ID_FILENAME)
+    scope = root / "catalogues" / catalogue_id / "transactions" / validate_directory_component(snapshot_id, "Snapshot ID")
+    if scope.resolve() != scope:
+        raise ValueError("The client transaction directory cannot be redirected.")
+    return scope

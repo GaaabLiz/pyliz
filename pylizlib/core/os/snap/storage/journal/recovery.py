@@ -7,7 +7,7 @@ from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.entries import remove_entry as _remove_path
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_journal_check, report_phase
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
-from pylizlib.core.os.snap.storage.client_state import client_identity
+from pylizlib.core.os.snap.storage.client_state import client_identity, local_transaction_scope
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, is_active_journal, register_active_journal
 from pylizlib.core.os.snap.storage.journal.edits import _recover_edit
@@ -85,7 +85,7 @@ class SnapshotRecoveryService:
                     payload = JournalCodec.decode(json.loads(SnapshotSerializer.read_text(journal_path)), scope_root)
                     operation = payload["operation"]
                     journal = SnapshotTransactionJournal(workspace, payload)
-                    register_active_journal(workspace)
+                    register_active_journal(workspace, catalogue=storage.path_catalogue if storage is not None else None)
                     logger.info("Recovering snapshot operation=%s journal=%s state=%s", payload["operation"], workspace.name, payload["state"])
                     report_phase(SnapshotOperationPhase.RECOVERING, detail=payload["operation"])
                     cls.recover_one(journal, storage)
@@ -126,6 +126,9 @@ class SnapshotRecoveryService:
         with catalogue_access(storage.path_catalogue, write=False):
             recovered = cls.recover_pending_transactions(storage.path_catalogue, storage)
             recovered.extend(cls.recover_snapshot_transactions(storage))
+            local_scope = local_transaction_scope(storage.path_catalogue, storage.settings, storage.snapshot.id)
+            if local_scope is not None and local_scope.is_dir():
+                recovered.extend(cls.recover_pending_transactions(local_scope, storage))
             return recovered
 
     @classmethod

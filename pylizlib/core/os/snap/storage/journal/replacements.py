@@ -9,6 +9,7 @@ from pylizlib.core.os.filesystem.entries import remove_entry as _remove_path
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.domain import validate_directory_component
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, InstalledCopyRegistry
+from pylizlib.core.os.snap.storage.journal.install_completion import complete_local_install
 from pylizlib.core.os.snap.storage.journal.metadata import _publish_new_metadata, _restore_old_metadata, _validate_metadata_paths
 from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
 from pylizlib.core.os.snap.storage.journal.swaps import ReplacementSwap, rollback_replacements
@@ -162,14 +163,35 @@ def _validate_replacement_entries(operation: str, data: dict, storage, workspace
     """
     if not isinstance(data.get("entries"), list):
         raise TransactionRecoveryError("Replacement journal has no entry list.")
-    validator = ReplacementValidator(operation, storage, workspace)
+    local_paths = None
+    if operation == "install" and data.get("local_install") is True:
+        from pylizlib.core.os.snap.storage.client_state import client_state_root
+        from pylizlib.core.os.snap.storage.destinations import validate_backup_separation, validate_destructive_destinations
+
+        records = data.get("installed_destinations")
+        if not isinstance(records, list) or any(
+            not isinstance(item, dict) or not isinstance(item.get("folder_id"), str) or not isinstance(item.get("path"), str) or not Path(item["path"]).is_absolute() for item in records
+        ):
+            raise TransactionRecoveryError("Invalid local installation destinations.")
+        local_paths = {item["folder_id"]: Path(item["path"]) for item in records}
+        if len(local_paths) != len(records):
+            raise TransactionRecoveryError("Duplicate local installation destinations.")
+        validate_destructive_destinations(
+            local_paths.items(),
+            catalogue_path=storage.path_catalogue,
+            origin_os=None,
+            operation="recover installation",
+            backup_path=storage.settings.backup_path,
+        )
+        validate_backup_separation(local_paths.values(), client_state_root(storage.path_catalogue, storage.settings))
+    validator = ReplacementValidator(operation, storage, workspace, local_paths=local_paths)
     for entry in data["entries"]:
         validator.validate_entry(entry)
     if operation == "install" and "installed_destinations" in data:
         installed_destinations = data["installed_destinations"]
         if not isinstance(installed_destinations, list):
             raise TransactionRecoveryError("Install journal has an invalid installed destination list.")
-        expected = {association.folder_id: Path(association.original_path).absolute() for association in storage.snapshot.directories}
+        expected = local_paths if local_paths is not None else {association.folder_id: Path(association.original_path).absolute() for association in storage.snapshot.directories}
         seen = set()
         for record in installed_destinations:
             if not isinstance(record, dict) or not isinstance(record.get("folder_id"), str) or not isinstance(record.get("path"), str):
@@ -246,7 +268,7 @@ class ReplacementValidator:
         validation side effects; this validator does not mutate the journal dictionary.
     """
 
-    def __init__(self, operation: str, storage, workspace: Path):
+    def __init__(self, operation: str, storage, workspace: Path, *, local_paths: dict[str, Path] | None = None):
         """Capture the current association map and resolved stored-snapshot root.
 
         Args:
@@ -262,6 +284,7 @@ class ReplacementValidator:
         self.workspace = workspace
         self.associations = {association.folder_id: association for association in storage.snapshot.directories}
         self.root = storage.path_snapshot.resolve(strict=False)
+        self.live_paths = local_paths if local_paths is not None else {folder_id: Path(association.original_path).absolute() for folder_id, association in self.associations.items()}
 
     def validate_entry(self, entry: dict) -> None:
         """Validate identity and field shape before dispatching operation path checks.
@@ -282,7 +305,7 @@ class ReplacementValidator:
 
         # A commit-decided edit does not use this handler; other replacement
         # operations must still match the persisted association set.
-        if association is None:
+        if association is None and (self.operation != "install" or entry["folder_id"] not in self.live_paths):
             raise TransactionRecoveryError(f"Unknown association in transaction: {entry['folder_id']!r}.")
         for key in ("stage", "destination", "backup"):
             if not isinstance(entry.get(key), str) or not entry[key]:
@@ -307,14 +330,14 @@ class ReplacementValidator:
                 raise TransactionRecoveryError("Install merge original name does not match its destination.")
         paths = ReplacementPaths(stage, destination, backup)
         if self.operation in {"install", "restore_associations"}:
-            self._validate_external_paths(entry, association, paths)
+            self._validate_external_paths(entry, paths)
         elif self.operation == "sync":
             self._validate_sync_paths(association, paths)
         for path in (stage, destination, backup):
             if path.name in {"", ".", ".."}:
                 raise TransactionRecoveryError("Transaction journal contains an invalid path.")
 
-    def _validate_external_paths(self, entry: dict, association, paths: ReplacementPaths) -> None:
+    def _validate_external_paths(self, entry: dict, paths: ReplacementPaths) -> None:
         """Constrain install/restore targets and their distinct staging ownership.
 
         Args:
@@ -331,7 +354,7 @@ class ReplacementValidator:
                 is retained.
         """
         stage, destination, backup = paths.stage, paths.destination, paths.backup
-        live = Path(association.original_path).absolute()
+        live = self.live_paths[entry["folder_id"]]
         _assert_recovery_parents(live, stage, destination, backup)
         if self.operation == "install" and entry.get("merge_child"):
             if not _same_recovery_entry(destination.parent, live) or stage.parent != Path(entry.get("stage_root", stage.parent)):
@@ -397,10 +420,7 @@ class ReplacementValidator:
             if self.operation == "sync":
                 allowed = path.parent == self.root and any(path.name.startswith(f"{association.directory_name}_staging_") for association in self.associations.values())
             elif self.operation == "install":
-                allowed = any(
-                    _same_recovery_parent(path, live) and path.name.startswith(f"{live.name}_staging_")
-                    for live in (Path(association.original_path).absolute() for association in self.associations.values())
-                )
+                allowed = any(_same_recovery_parent(path, live) and path.name.startswith(f"{live.name}_staging_") for live in self.live_paths.values())
             else:
                 allowed = False
             if not allowed:
@@ -467,8 +487,11 @@ def recover_replacements(journal: SnapshotTransactionJournal, state: str, data: 
     if state in {"commit_decided", "committed"}:
         _complete_replacements(journal, data, committed=state == "committed")
         if state == "commit_decided":
-            _publish_new_metadata(journal, data, storage)
-            if operation == "install" and "installed_destinations" in data:
+            if operation == "install" and data.get("local_install") is True:
+                complete_local_install(storage, data)
+            else:
+                _publish_new_metadata(journal, data, storage)
+            if operation == "install" and not data.get("local_install") and "installed_destinations" in data:
                 records = [InstalledCopy(item["folder_id"], Path(item["path"])) for item in data["installed_destinations"]]
                 InstalledCopyRegistry.for_catalogue(storage.path_catalogue, storage.settings).register(storage.snapshot.id, records)
             journal.set_state("committed")

@@ -176,3 +176,36 @@ run_snapshot_operation(lambda: catalogue.set_client_paths("example", {sys.argv[2
     b = SnapshotCatalogue(share, SnapshotSettings(client_state_directory=root / "profile-b"))
     assert a.get_client_paths(snapshot.id) == {folder_id: target_a}
     assert b.get_client_paths(snapshot.id) == {folder_id: target_b}
+
+
+def test_interrupted_client_install_does_not_block_other_profiles(monkeypatch, snapshot_workspace):
+    from pylizlib.core.os.snap.operations import install
+    from pylizlib.core.os.snap.storage.context import SnapshotStorage
+    from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
+
+    root = snapshot_workspace
+    source = root / "source"
+    source.mkdir()
+    (source / "file.txt").write_text("captured")
+    share = root / "share"
+    a = SnapshotCatalogue(share, SnapshotSettings(client_state_directory=root / "profile-a"))
+    b = SnapshotCatalogue(share, SnapshotSettings(client_state_directory=root / "profile-b"))
+    snapshot = a.create_snapshot(snap_id="example", name="Example", directory_paths=[source])
+    target = root / "installed"
+    a.set_client_paths(snapshot.id, {snapshot.directories[0].folder_id: target})
+
+    def interrupt(*_):
+        raise OSError("Interruption before shared metadata update")
+
+    with monkeypatch.context() as patches:
+        patches.setattr(install, "complete_local_install", interrupt)
+        with pytest.raises(install.SnapshotInstallMetadataError):
+            a.install_with_result(snapshot.id)
+    assert (target / "file.txt").read_text() == "captured"
+    assert not (share / snapshot.id / ".pyliz_transactions").exists()
+    assert [entry.id for entry in b.get_all()] == [snapshot.id]
+    assert b.get_by_id(snapshot.id).date_last_used is None
+    recovered = recover_storage_transactions(SnapshotStorage.for_snapshot(a.get_by_id(snapshot.id), share, a.settings))
+    assert recovered == ["install"]
+    assert b.get_by_id(snapshot.id).date_last_used is not None
+    assert a.get_removable_paths(snapshot.id) == [target]

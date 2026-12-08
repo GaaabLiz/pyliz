@@ -62,7 +62,7 @@ class SnapshotTransactionJournal:
         self.payload = payload
 
     @classmethod
-    def begin(cls, scope_root: Path, operation: str, payload: dict | None = None, *, client_id: str | None = None):
+    def begin(cls, scope_root: Path, operation: str, payload: dict | None = None, *, client_id: str | None = None, catalogue: Path | None = None):
         """Create and atomically publish a prepared journal in ``scope_root``.
 
         Args:
@@ -111,7 +111,7 @@ class SnapshotTransactionJournal:
             logger.warning(f"Directory-entry durability is unavailable for transaction scope '{scope_root}'.")
         workspace = transactions_path / uuid.uuid4().hex
         workspace.mkdir()
-        register_active_journal(workspace)
+        register_active_journal(workspace, catalogue=catalogue)
         journal = cls(workspace, data)
         try:
             if not _sync_directory(transactions_path):

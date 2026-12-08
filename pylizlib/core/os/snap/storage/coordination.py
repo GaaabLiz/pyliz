@@ -261,7 +261,7 @@ def _native_catalogue_access(root: Path, *, wait: bool, verify_root: Callable[[P
         yield
 
 
-def register_active_journal(workspace: Path) -> None:
+def register_active_journal(workspace: Path, *, catalogue: Path | None = None) -> None:
     """Protect a local workspace from implicit recovery for the current operation's lifetime.
 
     Args:
@@ -272,8 +272,9 @@ def register_active_journal(workspace: Path) -> None:
             Standalone journal fixtures outside an operation remain recoverable immediately.
     """
     workspace = Path(workspace).resolve(strict=False)
+    owner = catalogue.resolve() if catalogue is not None else None
     with _leases_gate:
-        candidates = [lease for lease in list(_leases.values()) if lease.owner == threading.get_ident() and workspace.is_relative_to(lease.root)]
+        candidates = [lease for lease in list(_leases.values()) if lease.owner == threading.get_ident() and (workspace.is_relative_to(lease.root) if owner is None else owner == lease.root)]
         if candidates:
             max(candidates, key=lambda lease: len(lease.root.parts)).active_journals.add(workspace)
 
