@@ -10,10 +10,11 @@ from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, Instal
 
 
 def installation_revision(storage: SnapshotStorage) -> str:
-    """Hash persisted metadata independently of the catalogue-wide installation date."""
+    """Identify the captured generation independently of editable descriptions and installation dates."""
     metadata = json.loads(storage.metadata.read_bytes(storage.path_snapshot_json))
-    metadata.pop("date_last_used", None)
-    return hashlib.sha256(json.dumps(metadata, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    generation = {key: metadata.get(key) for key in ("id", "date_created", "capture_started_at", "capture_completed_at")}
+    generation["directories"] = metadata.get("directories", [])
+    return hashlib.sha256(json.dumps(generation, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 def complete_local_install(storage: SnapshotStorage, data: dict) -> None:

@@ -1252,6 +1252,8 @@ class SnapshotCatalogue:
         """
         path = self.path_catalogue
         verifier = self.remote_identity.verify if self.remote_identity is not None else None
+        if verifier is not None and client_state_root(path, self.settings) is None:
+            raise ValueError("Remote catalogues require a private client state directory.")
         with catalogue_access(path, write=write, allow_unavailable=allow_unavailable, verify_root=verifier):
             if self.path_catalogue != path:
                 raise ValueError("The catalogue changed while waiting. Review the selection and try again.")

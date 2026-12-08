@@ -205,7 +205,32 @@ def test_interrupted_client_install_does_not_block_other_profiles(monkeypatch, s
     assert not (share / snapshot.id / ".pyliz_transactions").exists()
     assert [entry.id for entry in b.get_all()] == [snapshot.id]
     assert b.get_by_id(snapshot.id).date_last_used is None
+    from pylizlib.core.os.snap.serializer import SnapshotSerializer
+    from pylizlib.core.os.snap.storage.coordination import catalogue_access
+
+    with catalogue_access(share):
+        SnapshotSerializer.update_field(share / snapshot.id / "snapshot.json", "name", "Renamed during interruption")
     recovered = recover_storage_transactions(SnapshotStorage.for_snapshot(a.get_by_id(snapshot.id), share, a.settings))
     assert recovered == ["install"]
     assert b.get_by_id(snapshot.id).date_last_used is not None
+    assert b.get_by_id(snapshot.id).name == "Renamed during interruption"
     assert a.get_removable_paths(snapshot.id) == [target]
+
+
+def test_foreign_legacy_install_reports_only_affected_snapshot(snapshot_workspace):
+    from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
+
+    root = snapshot_workspace
+    source = root / "source"
+    source.mkdir()
+    share = root / "share"
+    catalogue = SnapshotCatalogue(share, SnapshotSettings(client_state_directory=root / "client"))
+    catalogue.create_snapshot(snap_id="blocked", name="Blocked", directory_paths=[source])
+    catalogue.create_snapshot(snap_id="healthy", name="Healthy", directory_paths=[source])
+    journal = SnapshotTransactionJournal.begin(share / "blocked", "install", client_id="different-client")
+    view = catalogue.get_overview()
+    assert [entry.id for entry in view.snapshots] == ["healthy"]
+    assert view.unreadable_snapshots[0][0].name == "blocked"
+    assert journal.path.is_file()
+    with pytest.raises(TransactionRecoveryError):
+        catalogue.get_by_id("blocked")

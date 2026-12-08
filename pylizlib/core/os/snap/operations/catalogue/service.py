@@ -62,7 +62,7 @@ class CatalogueReadService:
                     raise
                 if unreadable_snapshots is not None:
                     unreadable_snapshots.append((storage.path_snapshot, str(error)))
-                logger.warning("Snapshot {} requires recovery by its original client.", snapshot.id)
+                logger.warning("Snapshot %s requires recovery by its original client.", snapshot.id)
             else:
                 readable.append(snapshot)
         logger.debug("Loaded snapshot catalogue path=%s snapshots=%s", self.path_catalogue, len(readable))

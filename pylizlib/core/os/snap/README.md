@@ -714,3 +714,55 @@ Use `SnapshotSettings.local_source_excluded_directory_prefixes` to omit
 application-owned directories when capturing or synchronizing local association
 sources. Matching files and links are still subject to the normal validation
 rules. Safety backups used for replacement and removal retain these directories.
+
+## Remote catalogue integration
+
+1. Snappy determines the native share using
+   `pylizlib.core.os.filesystem.mounts.get_mount_identity`. On an explicitly
+   selected, existing share, an administrator or the first configuring client
+   calls `RemoteCatalogueIdentity.provision(path, filesystem=..., source=...)`.
+   Store the returned filesystem, source and catalogue UUID in the local Snappy
+   configuration. Provisioning is distinct from startup and retry.
+2. Open via `SnapshotCatalogue(path, settings, remote_identity=identity)`, with
+   an absolute `settings.client_state_directory` private to the profile.
+   Before constructing the catalogue, Splash can call `identity.verify(path)`.
+   Startup, catalogue switching and Retry should share this configuration.
+3. Map `RemoteCatalogueUnavailable` to reconnect/remount instructions,
+   `RemoteShareMismatch` to the expected server/share, `RemoteCatalogueMismatch`
+   to the wrong or unprovisioned catalogue and `RemoteIdentityUnavailable`
+   to mount inspection or marker access failure. Show permission errors
+   separately from `SnapshotBusyError`. Retain the chosen configuration on error.
+4. Use `get_overview().unreadable_snapshots` for partial legacy recovery
+   diagnostics. Show a completed installation with a pending shared update as
+   locally installed. The original profile retries that update when recovering
+   snapshot storage. Keep the catalogue-wide last-installation date separate
+   from the local installed-copy registry.
+
+### Validate the real share with two accounts
+
+Provision a disposable test catalogue on the actual share using the real
+permissions and client mount options. As each account, create a file, let
+the other account read and modify it, then rename and delete it. Exercise
+snapshot creation, metadata edits and deletion from opposite accounts as well.
+Repeat against the native client combinations you intend to deploy.
+
+On the test catalogue, repeat the following for both persistent sidecars
+(`.pyliz_snapshot.lock` with `byte_range=False`, then `.pyliz_catalogue.lock`
+with `byte_range=True`). Use the path seen by each client.
+
+```python
+from pathlib import Path
+from pylizlib.core.os.filesystem.locking import FileLock
+
+with FileLock(Path("<test catalogue>/<sidecar>"), byte_range=True, create_mode=None):
+    input("Lock held. Press Enter to release.")
+```
+
+While A holds a sidecar, B must get `FileLockBusyError`, then acquire the same
+sidecar after A releases it. Repeat with the roles reversed. Finally disconnect
+one client during an operation and check that the other client cannot enter
+while the first still owns the gate and that recovery preserves committed
+data. Keep sidecar ACLs writable by the intended group. Provisioning requests
+`0660` on POSIX subject to umask; it never replaces or chmods existing sidecars.
+A permission failure requires fixing ACLs on the server. Lock exclusion on a
+local filesystem does not establish exclusion over SMB or NFS.
