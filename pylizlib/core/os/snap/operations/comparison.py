@@ -5,7 +5,6 @@ import os
 import platform
 import stat
 from difflib import SequenceMatcher, unified_diff
-from itertools import zip_longest
 from pathlib import Path
 
 from pylizlib.core.data.text.encoding import EncodingDetector
@@ -25,10 +24,6 @@ from pylizlib.core.os.snap.domain import (
 )
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, report_progress
 from pylizlib.core.os.snap.storage.paths import get_snapshot_child_path
-
-_PREVIEW_FILE_BYTES = 128 * 1024
-_PREVIEW_FILE_LINES = 2_000
-_PREVIEW_REPORT_CHARS = 1_000_000
 
 
 class SnapshotComparisonService:
@@ -52,13 +47,12 @@ class SnapshotComparisonService:
 
         report_phase(SnapshotOperationPhase.READING)
         results = []
-        preview_budget = _PREVIEW_REPORT_CHARS
         for index, association in enumerate(snapshot.directories, 1):
             local = Path(association.original_path)
             report_detail(str(local))
             try:
                 captured, local = self._folder_paths(snapshot, catalogue_path, association)
-                changes, preview_budget = self._compare_folder(association.folder_id, captured, local, preview_budget, include_text_previews)
+                changes = self._compare_folder(association.folder_id, captured, local, include_text_previews)
             except (OSError, ValueError) as error:
                 changes = SnapshotAssociationComparison(association.folder_id, local, error=str(error) or type(error).__name__)
             results.append(changes)
@@ -75,7 +69,7 @@ class SnapshotComparisonService:
             relative_path (str): POSIX relative path below the associated folder.
 
         Returns:
-            SnapshotFileComparison: Full aligned lines for bounded text, or a status explaining their absence.
+            SnapshotFileComparison: Full aligned lines for text, or a status explaining their absence.
 
         Raises:
             ValueError: The association is absent or a path is unsafe.
@@ -91,30 +85,29 @@ class SnapshotComparisonService:
             raise ValueError(f"Expected a relative file path below the associated folder: {relative_path!r}.")
         captured, local = self._folder_paths(snapshot, catalogue_path, association)
         report_phase(SnapshotOperationPhase.READING)
-        old_bytes = self._read_preview_file(captured.joinpath(*parts))
-        new_bytes = self._read_preview_file(local.joinpath(*parts))
-        if old_bytes is None or new_bytes is None:
-            return SnapshotFileComparison(relative_path, SnapshotDiffStatus.TOO_LARGE)
-        if old_bytes == new_bytes:
+        old_digest, previous = self._read_text_version(captured.joinpath(*parts))
+        new_digest, current = self._read_text_version(local.joinpath(*parts))
+        if old_digest == new_digest:
             return SnapshotFileComparison(relative_path, SnapshotDiffStatus.UNCHANGED)
-
-        previous = self._decode_text(old_bytes)
-        current = self._decode_text(new_bytes)
         if previous is None or current is None:
             return SnapshotFileComparison(relative_path, SnapshotDiffStatus.BINARY)
 
         old_lines, new_lines = previous.splitlines(), current.splitlines()
+        del previous, current
         if old_lines == new_lines:
             return SnapshotFileComparison(relative_path, SnapshotDiffStatus.ENCODING_ONLY)
-        if max(len(old_lines), len(new_lines)) > _PREVIEW_FILE_LINES:
-            return SnapshotFileComparison(relative_path, SnapshotDiffStatus.TOO_LARGE)
 
-        matcher = SequenceMatcher(None, old_lines, new_lines, autojunk=False)
+        matcher = SequenceMatcher(None, old_lines, new_lines)
         rows = tuple(
-            SnapshotTextDiffRow(old, new, tag != "equal")
+            SnapshotTextDiffRow(
+                old_lines[old_start + offset] if old_start + offset < old_end else None,
+                new_lines[new_start + offset] if new_start + offset < new_end else None,
+                tag != "equal",
+            )
             for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes()
-            for old, new in zip_longest(old_lines[old_start:old_end], new_lines[new_start:new_end])
+            for offset in range(max(old_end - old_start, new_end - new_start))
         )
+        del matcher, old_lines, new_lines
         return SnapshotFileComparison(relative_path, SnapshotDiffStatus.TEXT, rows)
 
     @staticmethod
@@ -152,18 +145,17 @@ class SnapshotComparisonService:
         assert_no_link_components(local)
         return get_snapshot_child_path(snapshot.folder_name, catalogue_path, association.directory_name), local
 
-    def _compare_folder(self, folder_id: str, captured: Path, local: Path, preview_budget: int, include_text_previews: bool) -> tuple[SnapshotAssociationComparison, int]:
-        """Classify byte-level changes and add bounded previews for modified files.
+    def _compare_folder(self, folder_id: str, captured: Path, local: Path, include_text_previews: bool) -> SnapshotAssociationComparison:
+        """Classify byte-level changes and optionally add complete text diffs.
 
         Args:
             folder_id (str): Stable ID of the folder association.
             captured (Path): Stored tree.
             local (Path): Original local tree.
-            preview_budget (int): Remaining text characters for the whole report.
             include_text_previews (bool): Whether the caller needs unified previews in this scan.
 
         Returns:
-            tuple[SnapshotAssociationComparison, int]: This folder's changes and updated preview budget.
+            SnapshotAssociationComparison: This folder's file changes.
         """
         previous = {path: (digest, int(size)) for path, (digest, size) in fingerprint_tree(captured).items() if digest != "directory"}
         current = {path: (digest, int(size)) for path, (digest, size) in fingerprint_tree(local).items() if digest != "directory"}
@@ -177,23 +169,13 @@ class SnapshotComparisonService:
                 continue
             if not include_text_previews:
                 status, diff = SnapshotDiffStatus.NOT_REQUESTED, None
-            elif max(old_size, new_size) > _PREVIEW_FILE_BYTES:
-                status, diff = SnapshotDiffStatus.TOO_LARGE, None
-            elif preview_budget <= 0:
-                status, diff = SnapshotDiffStatus.BUDGET_EXHAUSTED, None
             else:
                 status, diff = self._text_diff(captured / path, local / path, old_digest, new_digest)
-                if diff is not None:
-                    if len(diff) > preview_budget:
-                        status, diff = SnapshotDiffStatus.BUDGET_EXHAUSTED, None
-                        preview_budget = 0
-                    else:
-                        preview_budget -= len(diff)
             modified.append(SnapshotModifiedFile(path, old_size, new_size, status, diff))
-        return SnapshotAssociationComparison(folder_id, local, added, tuple(modified), removed), preview_budget
+        return SnapshotAssociationComparison(folder_id, local, added, tuple(modified), removed)
 
     def _text_diff(self, captured: Path, local: Path, captured_digest: str, local_digest: str) -> tuple[SnapshotDiffStatus, str | None]:
-        """Generate an archived-to-local unified diff for two small text files.
+        """Generate an archived-to-local unified diff for two text files.
 
         Args:
             captured (Path): Stored file.
@@ -212,14 +194,29 @@ class SnapshotComparisonService:
             return SnapshotDiffStatus.ENCODING_ONLY, None
         old_lines = previous.splitlines(keepends=True)
         new_lines = current.splitlines(keepends=True)
-        if max(len(old_lines), len(new_lines)) > _PREVIEW_FILE_LINES:
-            return SnapshotDiffStatus.TOO_LARGE, None
-
+        del previous, current
         diff = unified_diff(old_lines, new_lines, fromfile="snapshot", tofile="local")
-        return SnapshotDiffStatus.TEXT, "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in diff)
+        text_diff = "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in diff)
+        del diff, old_lines, new_lines
+        return SnapshotDiffStatus.TEXT, text_diff
+
+    def _read_text_version(self, path: Path) -> tuple[str, str | None]:
+        """Read and decode one complete regular file, returning its byte digest.
+
+        The byte buffer is local to this method and is released before the other
+        version is read. Callers retain only the digest and decoded text.
+
+        Args:
+            path (Path): A regular file below a validated association root.
+
+        Returns:
+            tuple[str, str | None]: SHA-256 digest and decoded text, or None for binary data.
+        """
+        contents = self._read_comparison_file(path)
+        return hashlib.sha256(contents).hexdigest(), self._decode_text(contents)
 
     def _read_text(self, path: Path, digest: str) -> str | None:
-        """Decode a preview after checking that it matches the scanned file.
+        """Decode a diff input after checking that it matches the scanned file.
 
         Args:
             path (Path): Regular file previously observed in a tree scan.
@@ -231,20 +228,20 @@ class SnapshotComparisonService:
         Raises:
             OSError: The file could not be read or changed since it was scanned.
         """
-        contents = self._read_preview_file(path)
-        if contents is None or hashlib.sha256(contents).hexdigest() != digest:
+        contents = self._read_comparison_file(path)
+        if hashlib.sha256(contents).hexdigest() != digest:
             raise OSError(f"File '{path}' changed during comparison.")
         return self._decode_text(contents)
 
     @staticmethod
-    def _read_preview_file(path: Path) -> bytes | None:
-        """Read a bounded amount from a checked regular file.
+    def _read_comparison_file(path: Path) -> bytes:
+        """Read a complete checked regular file without following links.
 
         Args:
             path (Path): File below a validated association root.
 
         Returns:
-            bytes | None: Complete file bytes, or None if over the preview size limit.
+            bytes: Complete file contents.
 
         Raises:
             ValueError: The path is linked or is not a regular file.
@@ -256,20 +253,20 @@ class SnapshotComparisonService:
             before = os.fstat(stream.fileno())
             if not stat.S_ISREG(before.st_mode):
                 raise ValueError(f"File '{path}' is not a regular file.")
-            if before.st_size > _PREVIEW_FILE_BYTES:
-                return None
-            contents = stream.read(_PREVIEW_FILE_BYTES + 1)
+            contents = stream.read()
             after = os.fstat(stream.fileno())
-            if (before.st_mtime_ns, before.st_size) != (after.st_mtime_ns, after.st_size) or len(contents) != after.st_size:
+            before_state = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+            after_state = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+            if before_state != after_state or len(contents) != after.st_size:
                 raise OSError(f"File '{path}' changed during comparison.")
-        return contents if len(contents) <= _PREVIEW_FILE_BYTES else None
+        return contents
 
     @staticmethod
     def _decode_text(contents: bytes) -> str | None:
         """Decode plain text using the same binary detection as snapshot search.
 
         Args:
-            contents (bytes): Complete, size-bounded file bytes.
+            contents (bytes): Complete file bytes.
 
         Returns:
             str | None: Decoded text, or None when a text interpretation is unsafe.

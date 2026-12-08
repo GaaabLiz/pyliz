@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 
 from pylizlib.core.os.snap import SnapshotCatalogue, SnapshotDiffStatus, SnapshotSettings
-from pylizlib.core.os.snap.operations import comparison
 
 
 def test_comparison_groups_file_changes_and_formats_text_diffs(snapshot_workspace: Path) -> None:
@@ -45,7 +44,10 @@ def test_comparison_groups_file_changes_and_formats_text_diffs(snapshot_workspac
     assert list(modified) == [".hidden", "binary.dat", "large.txt", "notes/changed.txt"]
     assert modified["binary.dat"].diff_status is SnapshotDiffStatus.BINARY
     assert modified["binary.dat"].text_diff is None
-    assert modified["large.txt"].diff_status is SnapshotDiffStatus.TOO_LARGE
+    assert modified["large.txt"].diff_status is SnapshotDiffStatus.TEXT
+    assert modified["large.txt"].text_diff is not None
+    assert "-" + "a" * 32 in modified["large.txt"].text_diff
+    assert "+" + "b" * 32 in modified["large.txt"].text_diff
     note = modified["notes/changed.txt"]
     assert note.snapshot_size_bytes == note.local_size_bytes == len(b"first\nold\nlast")
     assert note.diff_status is SnapshotDiffStatus.TEXT
@@ -79,8 +81,8 @@ def test_comparison_does_not_count_an_unavailable_folder_as_removed(snapshot_wor
         catalogue.compare_snapshot_with_local("unknown")
 
 
-def test_comparison_preserves_binary_and_budget_limited_changes(snapshot_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The preview resource cap does not truncate the change lists."""
+def test_comparison_returns_complete_changes(snapshot_workspace: Path) -> None:
+    """Return every textual change without a report-wide preview budget."""
     local = snapshot_workspace / "local"
     local.mkdir()
     (local / "small.txt").write_bytes(b"old")
@@ -89,12 +91,13 @@ def test_comparison_preserves_binary_and_budget_limited_changes(snapshot_workspa
     catalogue.create_snapshot(snap_id="example", name="Example", directory_paths=[local])
     (local / "small.txt").write_bytes(b"new")
     (local / "encoded.txt").write_bytes(b"\xef\xbb\xbfline")
-    monkeypatch.setattr(comparison, "_PREVIEW_REPORT_CHARS", 3)
     (folder,) = catalogue.compare_snapshot_with_local("example").associations
-    assert [(entry.relative_path, entry.diff_status, entry.text_diff) for entry in folder.modified] == [
-        ("encoded.txt", SnapshotDiffStatus.ENCODING_ONLY, None),
-        ("small.txt", SnapshotDiffStatus.BUDGET_EXHAUSTED, None),
-    ]
+    modified = {entry.relative_path: entry for entry in folder.modified}
+    assert modified["encoded.txt"].diff_status is SnapshotDiffStatus.ENCODING_ONLY
+    assert modified["encoded.txt"].text_diff is None
+    assert modified["small.txt"].diff_status is SnapshotDiffStatus.TEXT
+    assert "-old" in modified["small.txt"].text_diff
+    assert "+new" in modified["small.txt"].text_diff
 
 
 def test_comparison_does_not_follow_links(snapshot_workspace: Path) -> None:
@@ -149,12 +152,16 @@ def test_file_comparison_aligns_complete_versions_without_changing_files(snapsho
         (b"\x00\x01", b"\x00\x02", SnapshotDiffStatus.BINARY),
         (b"one\n", b"\xef\xbb\xbfone\r\n", SnapshotDiffStatus.ENCODING_ONLY),
         (b"same text", b"same text", SnapshotDiffStatus.UNCHANGED),
-        (b"old", b"b" * (128 * 1024 + 1), SnapshotDiffStatus.TOO_LARGE),
+        (
+            b"old",
+            b"b" * (128 * 1024) + b"\n" + b"line\n" * 2_001,
+            SnapshotDiffStatus.TEXT,
+        ),
     ],
-    ids=("binary", "encoding", "identical", "size-limit"),
+    ids=("binary", "encoding", "identical", "complete-file"),
 )
 def test_file_comparison_reports_unavailable_or_identical_text(snapshot_workspace: Path, before: bytes, after: bytes, status: SnapshotDiffStatus) -> None:
-    """Do not generate editor rows for binary, oversized or text-identical versions."""
+    """Keep binary and identical statuses, while aligning every large-file line."""
     local = snapshot_workspace / "local"
     local.mkdir()
     target = local / "example.txt"
@@ -164,7 +171,12 @@ def test_file_comparison_reports_unavailable_or_identical_text(snapshot_workspac
     target.write_bytes(after)
     result = catalogue.compare_snapshot_file_with_local(snapshot.id, snapshot.directories[0].folder_id, target.name)
     assert result.status is status
-    assert result.rows == ()
+    if status is SnapshotDiffStatus.TEXT:
+        assert len(result.rows) > 2_000
+        assert result.rows[0].snapshot_line == "old"
+        assert result.rows[-1].local_line == "line"
+    else:
+        assert result.rows == ()
 
 
 def test_file_comparison_rejects_paths_outside_the_association(snapshot_workspace: Path) -> None:
