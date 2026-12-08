@@ -13,11 +13,11 @@ from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveServi
 from pylizlib.core.os.snap.operations.removal.installed import InstalledCopyRemover
 from pylizlib.core.os.snap.storage.archives.contents import verify_displaced_sources
 from pylizlib.core.os.snap.storage.client_paths import mapped_paths_for
-from pylizlib.core.os.snap.storage.client_state import client_identity
+from pylizlib.core.os.snap.storage.client_state import client_identity, local_transaction_scope
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.storage.journal.removal import removal_displacement
-from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, rename_and_sync
+from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_storage_transactions, rename_and_sync
 
 
 class SnapshotRemovalService:
@@ -102,6 +102,7 @@ class SnapshotRemovalService:
         )
         report_phase(SnapshotOperationPhase.VALIDATING)
         storage = self.storage
+        recover_storage_transactions(storage)
         targets = self.existing_associations()
         if {path for _, path in targets} != set(expected_paths):
             logger.warning("Confirmed association paths changed snapshot=%s confirmed=%s current=%s", storage.snapshot.id, len(expected_paths), len(targets))
@@ -125,8 +126,15 @@ class SnapshotRemovalService:
         logger.info("Published association-removal backup snapshot=%s archive=%s paths=%s", storage.snapshot.id, archive, len(targets))
 
         entries = [{"folder_id": association.folder_id, "destination": str(path)} for association, path in targets]
+        local_scope = local_transaction_scope(storage.path_catalogue, storage.settings, storage.snapshot.id)
+        if local_scope is not None:
+            local_scope.mkdir(parents=True, exist_ok=True)
         journal = SnapshotTransactionJournal.begin(
-            storage.path_snapshot, "remove_associations", {"entries": entries, "retain_displaced": verify_backup}, client_id=client_identity(storage.path_catalogue, storage.settings)
+            local_scope or storage.path_snapshot,
+            "remove_associations",
+            {"entries": entries, "retain_displaced": verify_backup, "local_removal": local_scope is not None},
+            client_id=client_identity(storage.path_catalogue, storage.settings),
+            catalogue=storage.path_catalogue,
         )
         try:
             report_phase(SnapshotOperationPhase.PUBLISHING)
