@@ -12,6 +12,7 @@ from pylizlib.core.os.snap.domain import BackupType, validate_directory_componen
 from pylizlib.core.os.snap.models.state import CapturedContentState
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_detail, report_phase, report_progress, with_operation_feedback
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
+from pylizlib.core.os.snap.storage.client_paths import ClientPaths
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordinated, observer_callback
 from pylizlib.core.os.snap.storage.destinations import validate_associations_outside_backups
@@ -109,6 +110,11 @@ class SnapshotLifecycle:
             try:
                 report_phase(SnapshotOperationPhase.COPYING)
                 self._stage_snapshot_contents(staging_path, progress_callback, message_callback)
+                if not had_original and self.storage.settings.client_state_directory is not None:
+                    ClientPaths(self.storage).write(
+                        {directory.folder_id: Path(directory.original_path) for directory in self.storage.snapshot.directories},
+                        staging_root=staging_path,
+                    )
                 publish_staged_snapshot_tree(journal, self.storage.path_snapshot, replace_existing=replace_existing, operation="creation")
             except Exception as error:
                 logger.exception("Snapshot creation failed id=%s journal=%s; restoring in-memory capture state", self.storage.snapshot.id, journal.path)

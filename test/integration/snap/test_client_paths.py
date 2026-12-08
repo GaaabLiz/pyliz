@@ -16,6 +16,7 @@ def test_each_client_has_separate_paths_and_exports_exclude_them(snapshot_worksp
     b = SnapshotCatalogue(share, SnapshotSettings(client_state_directory=root / "profile-b"))
     snapshot = a.create_snapshot(snap_id="example", name="Example", directory_paths=[source])
     folder_id = snapshot.directories[0].folder_id
+    assert a.get_client_paths(snapshot.id) == {folder_id: source}
     target_a = root / "target-a"
     target_b = root / "target-b"
     a.set_client_paths(snapshot.id, {folder_id: target_a})
@@ -124,3 +125,54 @@ def test_associated_backup_and_restore_follow_each_clients_mapping(snapshot_work
     b.restore_backup_from_plan(plan)
     assert (target_b / "file.txt").read_text() == "from A"
     assert (source / "file.txt").read_text() == "origin"
+
+
+def test_second_process_waits_for_catalogue_and_keeps_its_own_mapping(snapshot_workspace):
+    import subprocess
+    import sys
+    from time import monotonic, sleep
+
+    from pylizlib.core.os.snap.storage.coordination import catalogue_access
+
+    root = snapshot_workspace
+    source = root / "source"
+    source.mkdir()
+    share = root / "share"
+    a = SnapshotCatalogue(share, SnapshotSettings(client_state_directory=root / "profile-a"))
+    snapshot = a.create_snapshot(snap_id="example", name="Example", directory_paths=[source])
+    folder_id = snapshot.directories[0].folder_id
+    target_a = root / "target-a"
+    target_b = root / "target-b"
+    waiting = root / "waiting"
+    code = """
+import sys
+from pathlib import Path
+from pylizlib.core.os.snap import SnapshotCatalogue, SnapshotSettings, run_snapshot_operation
+from pylizlib.core.os.snap.operation import SnapshotOperationPhase
+root = Path(sys.argv[1])
+catalogue = SnapshotCatalogue(root / "share", SnapshotSettings(client_state_directory=root / "profile-b"))
+
+def observe(update):
+    if update.phase == SnapshotOperationPhase.WAITING_FOR_CATALOGUE:
+        (root / "waiting").touch()
+
+run_snapshot_operation(lambda: catalogue.set_client_paths("example", {sys.argv[2]: root / "target-b"}), on_update=observe)
+"""
+    worker = None
+    try:
+        with catalogue_access(share):
+            worker = subprocess.Popen([sys.executable, "-c", code, str(root), folder_id], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            a.set_client_paths(snapshot.id, {folder_id: target_a})
+            deadline = monotonic() + 8
+            while not waiting.exists() and worker.poll() is None and monotonic() < deadline:
+                sleep(0.02)
+            assert waiting.exists()
+        output, error = worker.communicate(timeout=10)
+        assert worker.returncode == 0, output + error
+    finally:
+        if worker is not None and worker.poll() is None:
+            worker.kill()
+            worker.communicate(timeout=5)
+    b = SnapshotCatalogue(share, SnapshotSettings(client_state_directory=root / "profile-b"))
+    assert a.get_client_paths(snapshot.id) == {folder_id: target_a}
+    assert b.get_client_paths(snapshot.id) == {folder_id: target_b}

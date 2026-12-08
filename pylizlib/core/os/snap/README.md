@@ -89,6 +89,15 @@ to the snapshot that installed it in the same registry update. A destination
 with multiple owners in an older registry requires reinstallation to establish
 which snapshot owns it before automatic removal.
 
+With client state configured, `get_client_paths()` and `set_client_paths()`
+read and replace the current profile's mapping by folder ID. Creation records
+the creating profile's paths in the staged snapshot. Other profiles must map
+their local folders before installing, comparing, synchronizing, removing
+associated folders or backing up live folders. A restore can use the current
+profile's mapped archive IDs or complete explicit destinations. Portable
+archives omit all profile mappings, and replacing a stored snapshot preserves
+its existing profile sidecar under the catalogue transaction.
+
 Removal of registered copies first creates an AD backup of their current local
 state. It requires `SnapshotSettings.backup_path` and a successful backup before
 touching the selected directories. Each copy is marked pending before removal

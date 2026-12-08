@@ -45,7 +45,7 @@ class ClientPaths:
         validate_backup_separation(paths.values(), client_state_root(self.storage.path_catalogue, self.storage.settings))
         return paths
 
-    def write(self, paths: Mapping[str, Path]) -> None:
+    def write(self, paths: Mapping[str, Path], *, staging_root: Path | None = None) -> None:
         """Validate and atomically replace this client's mapping."""
         unknown = paths.keys() - {folder.folder_id for folder in self.storage.snapshot.directories}
         if unknown or any(not Path(path).is_absolute() for path in paths.values()):
@@ -58,8 +58,9 @@ class ClientPaths:
             backup_path=self.storage.settings.backup_path,
         )
         validate_backup_separation(paths.values(), client_state_root(self.storage.path_catalogue, self.storage.settings))
-        self.directory.mkdir(exist_ok=True)
-        SnapshotSerializer.write_text(self.path, json.dumps({key: str(path) for key, path in paths.items()}, ensure_ascii=False))
+        directory = self.directory if staging_root is None else staging_root / CLIENT_PATHS_DIRECTORY
+        directory.mkdir(exist_ok=True)
+        SnapshotSerializer.write_text(directory / self.path.name, json.dumps({key: str(path) for key, path in paths.items()}, ensure_ascii=False))
 
 
 def mapped_paths_for(storage: SnapshotStorage) -> dict[str, Path] | None:
