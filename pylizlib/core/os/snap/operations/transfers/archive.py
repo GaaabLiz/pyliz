@@ -16,7 +16,7 @@ from pylizlib.core.os.snap.storage.archives.contents import validate_archived_as
 from pylizlib.core.os.snap.storage.archives.manifest import BACKUP_MANIFEST_NAME, association_identities, parse_backup_manifest
 from pylizlib.core.os.snap.storage.destinations import validate_associations_outside_backups
 from pylizlib.core.os.snap.storage.metadata import SnapshotJsonCodec
-from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage, get_snapshot_path, is_operational_storage_name
+from pylizlib.core.os.snap.storage.paths import CLIENT_PATHS_DIRECTORY, assert_no_operational_storage, get_snapshot_path, is_operational_storage_name
 from pylizlib.core.os.snap.storage.publication import validate_staged_snapshot_tree
 from pylizlib.core.os.snap.storage.tree import iter_tree_entries_strict
 
@@ -72,7 +72,9 @@ def _export_members(path_catalogue: Path, snapshots: list[Snapshot]) -> Iterator
     for snapshot in snapshots:
         snapshot_dir = get_snapshot_path(snapshot.id, path_catalogue)
         for tree_entry in iter_tree_entries_strict(snapshot_dir):
-            yield tree_entry, tree_entry.relative_to(snapshot_dir.parent)
+            relative = tree_entry.relative_to(snapshot_dir)
+            if relative.parts[0] != CLIENT_PATHS_DIRECTORY:
+                yield tree_entry, Path(snapshot.id) / relative
 
 
 def _validate_catalogue_export(archive_path: Path, *, settings: SnapshotSettings, snapshot_ids: set[str]) -> None:

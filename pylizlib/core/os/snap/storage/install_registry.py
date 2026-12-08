@@ -8,6 +8,7 @@ from pylizlib.core.os.paths.identity import same_filesystem_entry
 from pylizlib.core.os.snap.domain import SnapshotSettings
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.client_state import client_state_root, stable_identity
+from pylizlib.core.os.snap.storage.paths import CATALOGUE_ID_FILENAME
 
 INSTALL_REGISTRY_FILENAME = ".pyliz_installed_copies.json"
 INSTALL_REGISTRY_FORMAT = "pyliz-installed-copies"
@@ -58,7 +59,7 @@ class InstalledCopyRegistry:
         state = client_state_root(path_catalogue, settings)
         if state is None:
             return cls(path_catalogue)
-        canonical = stable_identity(path_catalogue.resolve() / ".pyliz_catalogue_id")
+        canonical = stable_identity(path_catalogue.resolve() / CATALOGUE_ID_FILENAME)
         directory = state / "catalogues" / canonical
         if directory.resolve() != directory:
             raise ValueError("The client installation registry directory cannot be redirected.")

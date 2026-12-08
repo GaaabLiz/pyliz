@@ -43,6 +43,7 @@ from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer, Snapshot
 from pylizlib.core.os.snap.operations.transfers.service import CatalogueTransferService
 from pylizlib.core.os.snap.operations.verification import SnapshotIntegrityVerifier
 from pylizlib.core.os.snap.storage.catalogue import find_snapshot_directory
+from pylizlib.core.os.snap.storage.client_paths import ClientPaths
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
 
@@ -1040,6 +1041,18 @@ class SnapshotCatalogue:
             post-commit SnapshotInstallMetadataError reports installed contents with incomplete metadata confirmation.
         """
         self.install_with_result(snap, clear_destination=clear_destination, progress_callback=progress_callback, message_callback=message_callback)
+
+    def get_client_paths(self, snap_id: str) -> dict[str, Path]:
+        """Return the current client's local paths keyed by snapshot folder ID."""
+        with self._access(write=False):
+            storage = SnapshotStorage.for_snapshot(self._require_snapshot(snap_id), self.path_catalogue, self.settings)
+            return ClientPaths(storage).read()
+
+    def set_client_paths(self, snap_id: str, paths: dict[str, Path]) -> None:
+        """Replace only the current client's folder mapping for a stored snapshot."""
+        with self._access():
+            storage = SnapshotStorage.for_snapshot(self._require_snapshot(snap_id), self.path_catalogue, self.settings)
+            ClientPaths(storage).write(paths)
 
     def get_installation_plan(self, snap_id: str, *, clear_destination: bool) -> SnapshotInstallationPlan:
         """Validate the current destinations before preparing an installation confirmation.

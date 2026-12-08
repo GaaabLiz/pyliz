@@ -7,6 +7,9 @@ from pylizlib.core.os.snap.storage.coordination import CATALOGUE_LOCK_FILENAME, 
 from pylizlib.core.os.snap.storage.journal.models import TRANSACTION_DIRECTORY
 from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
+CLIENT_PATHS_DIRECTORY = ".pyliz_client_paths"
+CATALOGUE_ID_FILENAME = ".pyliz_catalogue_id"
+
 
 def is_transaction_storage_name(name: str) -> bool:
     """Recognize reserved journal names, including portable Windows aliases.
@@ -49,10 +52,10 @@ def is_operational_storage_name(name: str) -> bool:
     Returns:
         bool: True for reserved transaction or coordination names, including case and trailing-dot/space aliases.
     """
-    return is_transaction_storage_name(name) or name.rstrip(" .").casefold() in {CATALOGUE_LOCK_FILENAME, CATALOGUE_RANGE_LOCK_FILENAME}
+    return is_transaction_storage_name(name) or name.rstrip(" .").casefold() in {CATALOGUE_LOCK_FILENAME, CATALOGUE_RANGE_LOCK_FILENAME, CLIENT_PATHS_DIRECTORY, CATALOGUE_ID_FILENAME}
 
 
-def assert_no_operational_storage(root: Path) -> None:
+def assert_no_operational_storage(root: Path, *, allow_client_paths: bool = False) -> None:
     """Reject local recovery and lock sidecars at the root of incoming archive data.
 
     Args:
@@ -66,6 +69,8 @@ def assert_no_operational_storage(root: Path) -> None:
         OSError: The root cannot be enumerated.
     """
     for entry in root.iterdir():
+        if allow_client_paths and entry.name == CLIENT_PATHS_DIRECTORY:
+            continue
         if is_operational_storage_name(entry.name):
             raise ValueError(f"Incoming snapshot data cannot contain transaction storage or a catalogue lock: '{entry}'.")
 

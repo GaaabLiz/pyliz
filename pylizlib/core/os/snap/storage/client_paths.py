@@ -1,0 +1,53 @@
+"""Path mappings stored per snapshot and client, separate from portable metadata."""
+
+import json
+from collections.abc import Mapping
+from pathlib import Path
+
+from pylizlib.core.os.snap.serializer import SnapshotSerializer
+from pylizlib.core.os.snap.storage.client_state import client_identity, client_state_root
+from pylizlib.core.os.snap.storage.context import SnapshotStorage
+from pylizlib.core.os.snap.storage.destinations import validate_backup_separation, validate_destructive_destinations
+from pylizlib.core.os.snap.storage.paths import CLIENT_PATHS_DIRECTORY
+from pylizlib.core.os.snap.storage.tree import is_link_or_junction
+
+
+class ClientPaths:
+    """Read or replace this client's path mapping under the catalogue lock."""
+
+    def __init__(self, storage: SnapshotStorage):
+        """Bind to the stored snapshot and this profile’s mapping file."""
+        self.storage = storage
+        identifier = client_identity(storage.path_catalogue, storage.settings)
+        if identifier is None:
+            raise ValueError("Configure a client state directory before mapping local folders.")
+        self.directory = storage.root_path() / CLIENT_PATHS_DIRECTORY
+        if is_link_or_junction(self.directory):
+            raise ValueError("The client paths directory cannot be redirected.")
+        self.path = self.directory / f"{identifier}.json"
+
+    def read(self) -> dict[str, Path]:
+        """Get this client's mapped paths for currently active folder IDs."""
+        try:
+            values = json.loads(SnapshotSerializer.read_text(self.path))
+        except FileNotFoundError:
+            return {}
+        if not isinstance(values, dict) or any(not isinstance(value, str) or not Path(value).is_absolute() for value in values.values()):
+            raise ValueError("Invalid snapshot client paths.")
+        return {folder.folder_id: Path(values[folder.folder_id]) for folder in self.storage.snapshot.directories if folder.folder_id in values}
+
+    def write(self, paths: Mapping[str, Path]) -> None:
+        """Validate and atomically replace this client's mapping."""
+        unknown = paths.keys() - {folder.folder_id for folder in self.storage.snapshot.directories}
+        if unknown or any(not Path(path).is_absolute() for path in paths.values()):
+            raise ValueError("Map known snapshot folder IDs to absolute local paths.")
+        validate_destructive_destinations(
+            paths.items(),
+            catalogue_path=self.storage.path_catalogue,
+            origin_os=None,
+            operation="map local folders",
+            backup_path=self.storage.settings.backup_path,
+        )
+        validate_backup_separation(paths.values(), client_state_root(self.storage.path_catalogue, self.storage.settings))
+        self.directory.mkdir(exist_ok=True)
+        SnapshotSerializer.write_text(self.path, json.dumps({key: str(path) for key, path in paths.items()}, ensure_ascii=False))

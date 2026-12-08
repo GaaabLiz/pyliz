@@ -12,7 +12,7 @@ from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, observer_callback
 from pylizlib.core.os.snap.storage.journal.swaps import publish_snapshot_replacement
-from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage, get_snapshot_path, validate_snapshot_root
+from pylizlib.core.os.snap.storage.paths import CLIENT_PATHS_DIRECTORY, assert_no_operational_storage, get_snapshot_path, validate_snapshot_root
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_pending_transactions
 from pylizlib.core.os.snap.storage.tree import assert_destination_outside_source, assert_no_symlinks
 
@@ -102,6 +102,10 @@ def publish_staged_snapshot_tree(journal: SnapshotTransactionJournal, destinatio
         raise FileExistsError(f"Snapshot destination '{destination_path}' changed during {operation}.")
     if currently_exists and not replace_existing:
         raise FileExistsError(f"Snapshot destination '{destination_path}' already exists.")
+    client_paths = destination_path / CLIENT_PATHS_DIRECTORY
+    if had_original and (client_paths.exists() or client_paths.is_symlink()):
+        assert_no_symlinks(client_paths)
+        shutil.copytree(client_paths, journal.workspace / "snapshot" / CLIENT_PATHS_DIRECTORY)
     publish_snapshot_replacement(journal)
 
 
@@ -115,6 +119,7 @@ def publish_snapshot_tree(
     copy_strategy: DirectoryCopyStrategy | None = None,
     message_callback=None,
     operation: str = "Snapshot copy",
+    omit_client_paths: bool = False,
 ) -> Path:
     """Copy to private staging, validate it, then publish with directory renames.
 
@@ -146,7 +151,7 @@ def publish_snapshot_tree(
     assert_destination_outside_source(source, catalogue_path)
     with catalogue_access(catalogue_path):
         message_callback = observer_callback(message_callback)
-        assert_no_operational_storage(Path(source))
+        assert_no_operational_storage(Path(source), allow_client_paths=omit_client_paths)
 
         # Validate containment and recover older work before allocating a new journal.
         catalogue_root = Path(catalogue_path).resolve(strict=False)
@@ -172,6 +177,9 @@ def publish_snapshot_tree(
             report_phase(SnapshotOperationPhase.COPYING)
             selected_strategy.copy_directory(source, staged_path, message_callback=message_callback)
             assert_no_symlinks(staged_path)
+            transient_paths = staged_path / CLIENT_PATHS_DIRECTORY
+            if omit_client_paths and transient_paths.exists():
+                shutil.rmtree(transient_paths)
             if prepare_staging is not None:
                 report_phase(SnapshotOperationPhase.VERIFYING)
                 prepare_staging(staged_path)

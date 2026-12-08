@@ -220,6 +220,7 @@ class SnapshotLifecycle:
             copy_strategy=self.storage.settings.copy_strategy,
             message_callback=message_callback,
             operation="Snapshot duplication",
+            omit_client_paths=True,
         )
         logger.info("Duplicated snapshot source_id=%s new_id=%s path=%s", self.storage.snapshot.id, duplicate.id, duplicate_path)
 

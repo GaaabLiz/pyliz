@@ -22,7 +22,7 @@ from pylizlib.core.os.snap.storage.archives.contents import verify_displaced_sou
 from pylizlib.core.os.snap.storage.archives.manifest import BACKUP_MANIFEST_NAME, build_backup_manifest
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
-from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage
+from pylizlib.core.os.snap.storage.paths import CLIENT_PATHS_DIRECTORY, assert_no_operational_storage
 from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks, iter_tree_entries_strict
 
@@ -477,6 +477,8 @@ def iter_snapshot_archive_members(storage: SnapshotStorage) -> Iterator[tuple[Pa
     """
     snapshot_root = storage.root_path()
     assert_no_symlinks(snapshot_root)
-    assert_no_operational_storage(snapshot_root)
+    assert_no_operational_storage(snapshot_root, allow_client_paths=True)
     for tree_entry in iter_tree_entries_strict(snapshot_root):
-        yield tree_entry, tree_entry.relative_to(storage.path_snapshot)
+        relative = tree_entry.relative_to(storage.path_snapshot)
+        if relative.parts[0] != CLIENT_PATHS_DIRECTORY:
+            yield tree_entry, relative
