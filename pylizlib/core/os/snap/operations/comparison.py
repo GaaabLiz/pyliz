@@ -29,7 +29,7 @@ from pylizlib.core.os.snap.storage.paths import get_snapshot_child_path
 class SnapshotComparisonService:
     """Compare one snapshot under its catalogue's read lease."""
 
-    def compare(self, snapshot: Snapshot, catalogue_path: Path, *, include_text_previews: bool = True) -> SnapshotComparisonReport:
+    def compare(self, snapshot: Snapshot, catalogue_path: Path, *, include_text_previews: bool = True, paths: dict[str, Path] | None = None) -> SnapshotComparisonReport:
         """Compare every captured association against the current local directory.
 
         Args:
@@ -43,15 +43,16 @@ class SnapshotComparisonService:
         Raises:
             RuntimeError: The snapshot was created on a different operating system.
         """
-        self._require_native_snapshot(snapshot)
+        if paths is None:
+            self._require_native_snapshot(snapshot)
 
         report_phase(SnapshotOperationPhase.READING)
         results = []
         for index, association in enumerate(snapshot.directories, 1):
-            local = Path(association.original_path)
+            local = Path(association.original_path) if paths is None else paths[association.folder_id]
             report_detail(str(local))
             try:
-                captured, local = self._folder_paths(snapshot, catalogue_path, association)
+                captured, local = self._folder_paths(snapshot, catalogue_path, association, paths=paths)
                 changes = self._compare_folder(association.folder_id, captured, local, include_text_previews)
             except (OSError, ValueError) as error:
                 changes = SnapshotAssociationComparison(association.folder_id, local, error=str(error) or type(error).__name__)
@@ -59,7 +60,7 @@ class SnapshotComparisonService:
             report_progress(index * 100 // len(snapshot.directories))
         return SnapshotComparisonReport(snapshot.id, snapshot.name, tuple(results))
 
-    def compare_file(self, snapshot: Snapshot, catalogue_path: Path, folder_id: str, relative_path: str) -> SnapshotFileComparison:
+    def compare_file(self, snapshot: Snapshot, catalogue_path: Path, folder_id: str, relative_path: str, *, paths: dict[str, Path] | None = None) -> SnapshotFileComparison:
         """Load both versions of one file for a read-only side-by-side view.
 
         Args:
@@ -76,14 +77,15 @@ class SnapshotComparisonService:
             OSError: Either version no longer exists, cannot be read, or changes during reading.
             RuntimeError: The snapshot was created on a different operating system.
         """
-        self._require_native_snapshot(snapshot)
+        if paths is None:
+            self._require_native_snapshot(snapshot)
         association = next((folder for folder in snapshot.directories if folder.folder_id == folder_id), None)
         if association is None:
             raise ValueError(f"Snapshot '{snapshot.id}' has no association '{folder_id}'.")
         parts = relative_path.split("/")
         if any(part in {"", ".", ".."} for part in parts) or "\\" in relative_path or "\x00" in relative_path or (os.name == "nt" and ":" in relative_path):
             raise ValueError(f"Expected a relative file path below the associated folder: {relative_path!r}.")
-        captured, local = self._folder_paths(snapshot, catalogue_path, association)
+        captured, local = self._folder_paths(snapshot, catalogue_path, association, paths=paths)
         report_phase(SnapshotOperationPhase.READING)
         old_digest, previous = self._read_text_version(captured.joinpath(*parts))
         new_digest, current = self._read_text_version(local.joinpath(*parts))
@@ -128,7 +130,7 @@ class SnapshotComparisonService:
             raise RuntimeError(f"Cannot compare local folders: snapshot was created on {snapshot.os_created}, but current OS is {current_os}.")
 
     @staticmethod
-    def _folder_paths(snapshot: Snapshot, catalogue_path: Path, association: SnapDirAssociation) -> tuple[Path, Path]:
+    def _folder_paths(snapshot: Snapshot, catalogue_path: Path, association: SnapDirAssociation, *, paths: dict[str, Path] | None = None) -> tuple[Path, Path]:
         """Resolve the stored and local roots for a known association.
 
         Args:
@@ -139,7 +141,7 @@ class SnapshotComparisonService:
         Returns:
             tuple[Path, Path]: Safe captured and local roots, in that order.
         """
-        local = Path(association.original_path)
+        local = Path(association.original_path) if paths is None else paths[association.folder_id]
         if not local.is_absolute():
             raise ValueError(f"Local folder '{local}' is not an absolute path.")
         assert_no_link_components(local)

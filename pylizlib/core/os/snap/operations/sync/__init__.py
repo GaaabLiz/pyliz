@@ -1,5 +1,6 @@
 """Synchronize stored snapshot associations from their live system directories."""
 
+import hashlib
 import shutil
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -40,6 +41,7 @@ class SnapshotSyncPlan:
     snapshot_id: str
     sources: tuple[tuple[str, Path, int, int], ...]
     emptying_paths: tuple[Path, ...]
+    revision: str | None = None
 
     @property
     def paths(self) -> tuple[Path, ...]:
@@ -123,7 +125,10 @@ class SnapshotSynchronizer:
             FileNotFoundError: A source is missing or is not a directory.
         """
         sources, emptying_paths = inspect_sync_sources(self.storage)
-        plan = SnapshotSyncPlan(self.storage.path_catalogue, self.storage.snapshot.id, sources, emptying_paths)
+        revision = None
+        if self.storage.settings.client_state_directory is not None:
+            revision = hashlib.sha256(self.storage.metadata.read_bytes(self.storage.path_snapshot_json)).hexdigest()
+        plan = SnapshotSyncPlan(self.storage.path_catalogue, self.storage.snapshot.id, sources, emptying_paths, revision)
         logger.debug(
             "Planned snapshot synchronization snapshot=%s sources=%s emptying_paths=%s",
             plan.snapshot_id,
@@ -187,7 +192,7 @@ class SnapshotSynchronizer:
 
         previous_state = CapturedContentState.capture(self.storage.snapshot)
         original_date_last_modified = self.storage.snapshot.date_last_modified
-        replacements = self._plan_replacements()
+        replacements = self._plan_replacements(plan)
         journal = self._begin_sync_journal(replacements)
         try:
             self.storage.snapshot.capture_started_at = datetime.now(timezone.utc)
@@ -223,7 +228,7 @@ class SnapshotSynchronizer:
         journal.finalize([replacement.backup_dir for replacement in replacements] + [replacement.staging_dir for replacement in replacements], "Update from system")
         logger.info("Synchronized snapshot id=%s", self.storage.snapshot.id)
 
-    def _plan_replacements(self) -> list[SyncReplacement]:
+    def _plan_replacements(self, plan: SnapshotSyncPlan) -> list[SyncReplacement]:
         """Create the complete same-filesystem swap plan before copying sources.
 
         Returns:
@@ -235,6 +240,7 @@ class SnapshotSynchronizer:
             FileNotFoundError: A required source, stored association or metadata entry is absent.
         """
         replacements = []
+        sources = {folder_id: path for folder_id, path, _, _ in plan.sources}
         for dir_assoc in self.storage.snapshot.directories:
             snapshot_copy_path = self.storage.child_path(dir_assoc.directory_name)
             staging_dir = self.storage.child_path(f"{dir_assoc.directory_name}_staging_{gen_random_string(6)}")
@@ -243,7 +249,7 @@ class SnapshotSynchronizer:
                 raise FileExistsError(f"Could not reserve sync staging names for '{snapshot_copy_path}'.")
             if not snapshot_copy_path.is_dir():
                 raise FileNotFoundError(f"Snapshot association directory '{snapshot_copy_path}' is missing.")
-            replacements.append(SyncReplacement(snapshot_copy_path, staging_dir, backup_dir, dir_assoc, Path(dir_assoc.original_path), True))
+            replacements.append(SyncReplacement(snapshot_copy_path, staging_dir, backup_dir, dir_assoc, sources[dir_assoc.folder_id], True))
         return replacements
 
     def _stage_system_copies(self, replacements: list[SyncReplacement], message_callback: MessageCallback | None) -> dict[str, IntegrityManifest]:

@@ -12,6 +12,7 @@ from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.removal.installed import InstalledCopyRemover
 from pylizlib.core.os.snap.storage.archives.contents import verify_displaced_sources
+from pylizlib.core.os.snap.storage.client_paths import mapped_paths_for
 from pylizlib.core.os.snap.storage.client_state import client_identity
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
@@ -51,8 +52,9 @@ class SnapshotRemovalService:
         """
         targets = []
         storage = self.storage
+        paths = mapped_paths_for(storage)
         for association in storage.snapshot.directories:
-            path = Path(association.original_path).absolute()
+            path = Path(association.original_path).absolute() if paths is None else paths[association.folder_id]
             try:
                 mode = path.lstat().st_mode
             except FileNotFoundError:
@@ -65,7 +67,7 @@ class SnapshotRemovalService:
             validate_destructive_destinations(
                 ((association.folder_id, path) for association, path in targets),
                 catalogue_path=storage.path_catalogue,
-                origin_os=storage.snapshot.os_created,
+                origin_os=storage.snapshot.os_created if paths is None else None,
                 operation="delete associated folders",
                 backup_path=storage.settings.backup_path,
             )
@@ -114,7 +116,10 @@ class SnapshotRemovalService:
         archive = SnapshotArchiveService(storage).create_backup_for_associations(
             backup_path,
             "beforeRemove",
-            [association for association, _ in targets],
+            [
+                association if Path(association.original_path) == path else SnapDirAssociation(index=association.index, folder_id=association.folder_id, original_path=path.as_posix())
+                for association, path in targets
+            ],
             message_callback,
         )
         logger.info("Published association-removal backup snapshot=%s archive=%s paths=%s", storage.snapshot.id, archive, len(targets))

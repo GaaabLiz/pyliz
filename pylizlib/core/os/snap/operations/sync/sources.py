@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pylizlib.core.os.filesystem.tree import exclude_source_directories, is_excluded_source_directory, iter_files_strict
 from pylizlib.core.os.paths.safety import assert_no_link_components
+from pylizlib.core.os.snap.storage.client_paths import mapped_paths_for
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.destinations import validate_associations_outside_backups
 
@@ -24,11 +25,13 @@ def inspect_sync_sources(storage: SnapshotStorage) -> tuple[tuple[SyncSourceIden
     Raises:
         FileNotFoundError: A source is missing or is not a directory.
     """
-    validate_associations_outside_backups(storage.snapshot, storage.settings.backup_path)
+    paths = mapped_paths_for(storage)
+    if paths is None:
+        validate_associations_outside_backups(storage.snapshot, storage.settings.backup_path)
     sources: list[SyncSourceIdentity] = []
     emptying_paths: list[Path] = []
     for association in storage.snapshot.directories:
-        path = Path(association.original_path)
+        path = Path(association.original_path) if paths is None else paths[association.folder_id]
         assert_no_link_components(path)
         try:
             info = path.lstat()

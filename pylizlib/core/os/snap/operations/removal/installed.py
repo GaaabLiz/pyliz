@@ -11,9 +11,10 @@ from pylizlib.core.os.filesystem.tree import is_link_or_junction
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.domain import SnapDirAssociation
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
+from pylizlib.core.os.snap.storage.client_state import client_state_root
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
-from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
+from pylizlib.core.os.snap.storage.destinations import validate_backup_separation, validate_destructive_destinations
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, InstalledCopyRegistry
 from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
 
@@ -260,10 +261,11 @@ class InstalledCopyRemover:
         Returns:
             None: Every target passes the removal path checks.
         """
+        validate_backup_separation((record.path for record in targets), client_state_root(self.storage.path_catalogue, self.storage.settings))
         validate_destructive_destinations(
             [(record.folder_id, record.path) for record in targets],
             catalogue_path=self.storage.path_catalogue,
-            origin_os=self.storage.snapshot.os_created,
+            origin_os=self.storage.snapshot.os_created if self.storage.settings.client_state_directory is None else None,
             operation="remove installed copies",
             backup_path=self.storage.settings.backup_path,
         )

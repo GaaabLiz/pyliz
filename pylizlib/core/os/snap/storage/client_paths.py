@@ -60,3 +60,18 @@ class ClientPaths:
         validate_backup_separation(paths.values(), client_state_root(self.storage.path_catalogue, self.storage.settings))
         self.directory.mkdir(exist_ok=True)
         SnapshotSerializer.write_text(self.path, json.dumps({key: str(path) for key, path in paths.items()}, ensure_ascii=False))
+
+
+def mapped_paths_for(storage: SnapshotStorage) -> dict[str, Path] | None:
+    """Resolve configured client paths, or indicate legacy origin-path behavior."""
+    if storage.settings.client_state_directory is None:
+        return None
+    paths = ClientPaths(storage).require_all()
+    validate_destructive_destinations(
+        paths.items(),
+        catalogue_path=storage.path_catalogue,
+        origin_os=None,
+        operation="use mapped local folders",
+        backup_path=storage.settings.backup_path,
+    )
+    return paths

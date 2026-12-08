@@ -71,3 +71,29 @@ def test_mapped_install_never_uses_origin_and_rechecks_confirmation(snapshot_wor
     assert (target / "file.txt").read_text() == "captured"
     assert (source / "file.txt").read_text() == "leave origin alone"
     assert a.get_removable_paths(snapshot.id) == []
+
+
+def test_compare_and_sync_use_mapping_without_rewriting_snapshot_origin(snapshot_workspace):
+    root = snapshot_workspace
+    source = root / "origin"
+    source.mkdir()
+    (source / "file.txt").write_text("captured")
+    mapped = root / "mapped"
+    mapped.mkdir()
+    (mapped / "file.txt").write_text("local")
+    share = root / "share"
+    catalogue = SnapshotCatalogue(share, SnapshotSettings(client_state_directory=root / "client"))
+    snapshot = catalogue.create_snapshot(snap_id="example", name="Example", directory_paths=[source])
+    folder_id = snapshot.directories[0].folder_id
+    catalogue.set_client_paths(snapshot.id, {folder_id: mapped})
+
+    report = catalogue.compare_snapshot_with_local(snapshot.id)
+    assert report.associations[0].local_path == mapped
+    assert report.associations[0].modified
+    plan = catalogue.get_sync_plan(snapshot.id)
+    assert plan.paths == (mapped,)
+    catalogue.sync_with_result(snapshot.id, expected_plan=plan)
+    report = catalogue.compare_snapshot_with_local(snapshot.id)
+    assert not report.associations[0].modified
+    assert (source / "file.txt").read_text() == "captured"
+    assert Path(catalogue.get_by_id(snapshot.id).directories[0].original_path) == source

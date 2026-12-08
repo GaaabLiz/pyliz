@@ -13,7 +13,7 @@ from pylizlib.core.os.snap.callbacks import MessageCallback, SnapshotPercentCall
 from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import Snapshot, SnapshotInstallationPlan
 from pylizlib.core.os.snap.integrity import SnapshotIntegrityError
-from pylizlib.core.os.snap.storage.client_paths import ClientPaths
+from pylizlib.core.os.snap.storage.client_paths import mapped_paths_for
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry
@@ -42,7 +42,7 @@ class InstallReplacement:
 def installation_plan_for(storage: SnapshotStorage, clear_destination: bool) -> SnapshotInstallationPlan:
     """Resolve and validate the native destinations and capture the confirmed metadata revision."""
     snapshot = storage.snapshot
-    paths = ClientPaths(storage).require_all() if storage.settings.client_state_directory is not None else None
+    paths = mapped_paths_for(storage)
     validate_install_destinations(snapshot, storage.path_catalogue, storage.settings.backup_path, paths=paths)
     revision = hashlib.sha256(storage.metadata.read_bytes(storage.path_snapshot_json)).hexdigest() if paths is not None else None
     return build_installation_plan(snapshot, storage.path_catalogue, clear_destination, paths=paths, revision=revision)

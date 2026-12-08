@@ -43,7 +43,7 @@ from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer, Snapshot
 from pylizlib.core.os.snap.operations.transfers.service import CatalogueTransferService
 from pylizlib.core.os.snap.operations.verification import SnapshotIntegrityVerifier
 from pylizlib.core.os.snap.storage.catalogue import find_snapshot_directory
-from pylizlib.core.os.snap.storage.client_paths import ClientPaths
+from pylizlib.core.os.snap.storage.client_paths import ClientPaths, mapped_paths_for
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
 
@@ -1135,7 +1135,9 @@ class SnapshotCatalogue:
             operations. External writers may still change local files during inspection.
         """
         with self._access(write=False):
-            return SnapshotComparisonService().compare(self._require_snapshot(snap_id), self.path_catalogue, include_text_previews=include_text_previews)
+            snapshot = self._require_snapshot(snap_id)
+            storage = SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
+            return SnapshotComparisonService().compare(snapshot, self.path_catalogue, include_text_previews=include_text_previews, paths=mapped_paths_for(storage))
 
     def compare_snapshot_file_with_local(self, snap_id: str, folder_id: str, relative_path: str) -> SnapshotFileComparison:
         """Compare a captured file and its current local version for display.
@@ -1155,7 +1157,9 @@ class SnapshotCatalogue:
             SnapshotBusyError: Another operation owns the catalogue and waiting was not requested.
         """
         with self._access(write=False):
-            return SnapshotComparisonService().compare_file(self._require_snapshot(snap_id), self.path_catalogue, folder_id, relative_path)
+            snapshot = self._require_snapshot(snap_id)
+            storage = SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
+            return SnapshotComparisonService().compare_file(snapshot, self.path_catalogue, folder_id, relative_path, paths=mapped_paths_for(storage))
 
     def search_snapshot(
         self,
