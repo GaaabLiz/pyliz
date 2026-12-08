@@ -12,7 +12,7 @@ from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.catalogue.sorting import chronological_key
 from pylizlib.core.os.snap.storage.catalogue import read_catalogue, read_snapshot_by_id
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
-from pylizlib.core.os.snap.storage.journal.recovery import SnapshotRecoveryService
+from pylizlib.core.os.snap.storage.journal.recovery import ForeignLocalTransactionError, SnapshotRecoveryService
 from pylizlib.core.os.snap.storage.paths import get_snapshot_child_path
 
 
@@ -52,10 +52,21 @@ class CatalogueReadService:
         SnapshotRecoveryService.recover_pending_transactions(self.path_catalogue)
         report_phase(SnapshotOperationPhase.READING)
         snapshots = read_catalogue(self.path_catalogue, self.settings, strict=strict, require_complete=require_complete, unreadable_snapshots=unreadable_snapshots)
+        readable = []
         for snapshot in snapshots:
-            SnapshotRecoveryService.recover_snapshot_transactions(SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings))
-        logger.debug("Loaded snapshot catalogue path=%s snapshots=%s", self.path_catalogue, len(snapshots))
-        return snapshots
+            storage = SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
+            try:
+                SnapshotRecoveryService.recover_snapshot_transactions(storage)
+            except ForeignLocalTransactionError as error:
+                if require_complete or self.settings.client_state_directory is None:
+                    raise
+                if unreadable_snapshots is not None:
+                    unreadable_snapshots.append((storage.path_snapshot, str(error)))
+                logger.warning("Snapshot {} requires recovery by its original client.", snapshot.id)
+            else:
+                readable.append(snapshot)
+        logger.debug("Loaded snapshot catalogue path=%s snapshots=%s", self.path_catalogue, len(readable))
+        return readable
 
     def load_snapshot_by_id(self, snap_id: str) -> Snapshot | None:
         """Load and recover one published snapshot under the caller's catalogue gate.

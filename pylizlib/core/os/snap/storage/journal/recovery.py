@@ -23,6 +23,10 @@ from pylizlib.core.os.snap.storage.journal.swaps import _recover_snapshot_tree
 from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
 
+class ForeignLocalTransactionError(TransactionRecoveryError):
+    """A legacy shared journal requires recovery by its original client."""
+
+
 class SnapshotRecoveryService:
     """Resolve pending journal records under the existing catalogue gate."""
 
@@ -163,12 +167,12 @@ class SnapshotRecoveryService:
         """
         operation = journal.payload["operation"]
         if journal.payload.get("version") == PORTABLE_JOURNAL_VERSION and operation in LOCAL_DESTINATION_OPERATIONS and journal.payload.get("owner") != recovery_owner():
-            raise TransactionRecoveryError(f"Interrupted '{operation}' affects local folders. Resume recovery on the computer that started it. Journal: '{journal.path}'.")
+            raise ForeignLocalTransactionError(f"Interrupted '{operation}' affects local folders. Resume recovery on the computer that started it. Journal: '{journal.path}'.")
 
         if operation in {"install", "remove_associations"} and storage is not None:
             client = client_identity(storage.path_catalogue, storage.settings)
             if journal.payload.get("client_id") != client:
-                raise TransactionRecoveryError(f"Interrupted '{operation}' belongs to another client profile or legacy registry. Resume with the original profile. Journal: '{journal.path}'.")
+                raise ForeignLocalTransactionError(f"Interrupted '{operation}' belongs to another client profile or legacy registry. Resume with the original profile. Journal: '{journal.path}'.")
 
         state = journal.payload["state"]
         data = journal.payload["payload"]
