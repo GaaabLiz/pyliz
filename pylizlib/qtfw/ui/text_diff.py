@@ -1,15 +1,14 @@
-"""Reusable Fluent dialog for displaying aligned text differences."""
+"""Reusable Fluent window for displaying aligned text differences."""
 
 from collections.abc import Callable, Iterable
 from itertools import zip_longest
 from typing import TypeAlias
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QTextBlockFormat, QTextCursor, QTextFormat
-from PySide6.QtWidgets import QDialog, QPlainTextEdit, QProgressBar, QSplitter, QTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QMainWindow, QPlainTextEdit, QProgressBar, QSplitter, QTextEdit, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
-    FluentStyleSheet,
     PlainTextEdit,
     PushButton,
     SubtitleLabel,
@@ -21,16 +20,17 @@ from qfluentwidgets import (
 AlignedTextDiffLine: TypeAlias = tuple[str | None, bool]
 
 
-class AlignedTextDiffDialog(QDialog):
-    """Show two already-aligned text versions in synchronized panes.
+class AlignedTextDiffWindow(QMainWindow):
+    """Show two already-aligned text versions in a resizable window.
 
-    The dialog displays rows supplied by the caller. It does not calculate the
+    The window displays rows supplied by the caller. It does not calculate the
     diff, so applications can use their own comparison rules and pass the
     resulting rows here. Large documents can be rendered in chunks so the
     dialog remains responsive while Qt builds its text documents.
     """
 
     _RENDER_CHUNK_ROWS = 300
+    closed = Signal()
 
     def __init__(
         self,
@@ -49,7 +49,7 @@ class AlignedTextDiffDialog(QDialog):
         load_incrementally: bool = False,
         delete_on_close: bool = False,
     ):
-        """Create a side-by-side viewer for previously aligned rows.
+        """Create a resizable side-by-side viewer for previously aligned rows.
 
         Args:
             heading: File name or other title shown above both panes.
@@ -58,10 +58,10 @@ class AlignedTextDiffDialog(QDialog):
             right_lines: Rows for the right pane, aligned with ``left_lines``.
             left_heading: Label for the left pane.
             right_heading: Label for the right pane.
-            window_title: Native dialog title.
+            window_title: Native window title.
             close_text: Label for the close button.
             translate: Translator for UI labels.
-            size: Initial dialog width and height in pixels.
+            size: Initial window width and height in pixels.
             highlight_colors: Optional background colors for changed rows in
                 the left and right panes. Theme-aware defaults are used when
                 omitted.
@@ -72,23 +72,28 @@ class AlignedTextDiffDialog(QDialog):
             ValueError: If either dimension in ``size`` is not positive.
         """
         if size[0] <= 0 or size[1] <= 0:
-            raise ValueError("Dialog dimensions must be positive.")
+            raise ValueError("Window dimensions must be positive.")
 
-        super().__init__(parent)
+        super().__init__(parent, Qt.WindowType.Window)
+        self.setWindowModality(Qt.WindowModality.NonModal)
+        self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+        self.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, True)
         if delete_on_close:
             self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.setWindowTitle(translate(window_title))
         self.resize(*size)
-        FluentStyleSheet.DIALOG.apply(self)
 
-        layout = QVBoxLayout(self)
+        content = QWidget(self)
+        self.setCentralWidget(content)
+        layout = QVBoxLayout(content)
         layout.setContentsMargins(20, 18, 20, 18)
-        title = TitleLabel(heading, self)
+        title = TitleLabel(heading, content)
         title.setTextFormat(Qt.TextFormat.PlainText)
         title.setWordWrap(True)
         layout.addWidget(title)
 
-        self._loading_widget = QWidget(self)
+        self._loading_widget = QWidget(content)
         loading_layout = QVBoxLayout(self._loading_widget)
         loading_layout.setContentsMargins(0, 0, 0, 0)
         loading_layout.addWidget(BodyLabel(translate("Loading file differences…"), self._loading_widget))
@@ -100,7 +105,7 @@ class AlignedTextDiffDialog(QDialog):
         self._loading_widget.setVisible(load_incrementally)
         layout.addWidget(self._loading_widget)
 
-        splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        splitter = QSplitter(Qt.Orientation.Horizontal, content)
         self._highlight_colors = highlight_colors or self._default_highlight_colors()
         if load_incrementally:
             left_pane = self._create_empty_pane(splitter, translate(left_heading))
@@ -123,8 +128,8 @@ class AlignedTextDiffDialog(QDialog):
         splitter.setSizes([500, 500])
         layout.addWidget(splitter, 1)
 
-        close_button = PushButton(translate(close_text), self)
-        close_button.clicked.connect(self.accept)
+        close_button = PushButton(translate(close_text), content)
+        close_button.clicked.connect(self.close)
         close_button.setDefault(True)
         layout.addWidget(close_button, alignment=Qt.AlignmentFlag.AlignRight)
 
@@ -207,18 +212,11 @@ class AlignedTextDiffDialog(QDialog):
                 QTextCursor(block).setBlockFormat(block_format)
         self._has_rendered_rows[side] = True
 
-    def done(self, result: int) -> None:
-        """Stop pending UI work before the dialog releases its document buffers."""
-        if hasattr(self, "_render_timer"):
-            self._render_timer.stop()
-        if hasattr(self, "_line_pairs"):
-            self._line_pairs = None
-        super().done(result)
-
     def closeEvent(self, event) -> None:
-        """Discard the loader if the window closes through the window manager."""
+        """Release pending rows when the user closes the window."""
         self._render_timer.stop()
         self._line_pairs = None
+        self.closed.emit()
         super().closeEvent(event)
 
     @staticmethod
@@ -272,4 +270,4 @@ class AlignedTextDiffDialog(QDialog):
         return editor
 
 
-__all__ = ["AlignedTextDiffDialog", "AlignedTextDiffLine"]
+__all__ = ["AlignedTextDiffLine", "AlignedTextDiffWindow"]
