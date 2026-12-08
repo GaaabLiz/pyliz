@@ -20,6 +20,7 @@ from pylizlib.core.os.snap.storage.archives import validate_zip_archive
 from pylizlib.core.os.snap.storage.archives.contents import validate_snapshot_backup
 from pylizlib.core.os.snap.storage.archives.contents import verify_displaced_sources as verify_displaced_sources
 from pylizlib.core.os.snap.storage.archives.manifest import BACKUP_MANIFEST_NAME, build_backup_manifest
+from pylizlib.core.os.snap.storage.client_paths import mapped_paths_for
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.paths import CLIENT_PATHS_DIRECTORY, assert_no_operational_storage
@@ -192,8 +193,12 @@ class SnapshotArchiveService:
             associations = self.storage.snapshot.directories if backup_type == BackupType.ASSOCIATED_DIRECTORIES else None
             if association_subset is not None:
                 associations = association_subset
-            elif only_existing:
-                associations = select_existing_associations(self.storage.snapshot.directories)
+            elif associations is not None and not captured and self.storage.settings.client_state_directory is not None:
+                paths = mapped_paths_for(self.storage)
+                assert paths is not None
+                associations = [SnapDirAssociation(index=association.index, folder_id=association.folder_id, original_path=paths[association.folder_id].as_posix()) for association in associations]
+            if only_existing:
+                associations = select_existing_associations(associations or [])
                 if not associations:
                     logger.info("Skipped pre-install backup snapshot=%s because no associated destination exists", self.storage.snapshot.id)
                     return None

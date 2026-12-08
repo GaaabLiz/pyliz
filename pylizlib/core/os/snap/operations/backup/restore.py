@@ -124,6 +124,8 @@ class BackupRestorer:
                 if not alternative_directory.is_absolute() or not alternative_directory.is_dir():
                     raise ValueError("Choose an existing absolute directory for the recovered folders.")
                 mapping = {association.folder_id: alternative_directory / association.directory_name for association in associations}
+            else:
+                mapping = self.planner.client_mapping(info.snapshot_id, associations)
             destinations = self.planner.resolve_destinations(associations, mapping, origin_os, archive_path=archive_path)
             targets = tuple(
                 SnapshotRestoreTarget(path, self._target_identity(path), association.original_path, association.folder_id) for association, path in zip(associations, destinations, strict=True)
@@ -240,13 +242,17 @@ class BackupRestorer:
             current_plan = self._build_plan(backup_zip_path, expected_plan.archive_identity, metadata, expected_plan.alternative_directory)
             if current_plan != expected_plan:
                 raise ValueError("The archive or a restore destination changed. Review the restore preview again.")
-            if expected_plan.alternative_directory is not None:
+            if expected_plan.alternative_directory is not None or (self.settings.client_state_directory is not None and expected_plan.backup_type == BackupType.ASSOCIATED_DIRECTORIES):
                 destination_mapping = {target.folder_id: target.path for target in expected_plan.targets if target.folder_id is not None}
         info = metadata.info
         if info.backup_type is None:
             raise ValueError("Could not recognize backup type from archive metadata or legacy filename.")
         if info.backup_type == BackupType.SNAPSHOT_DIRECTORY and destination_mapping is not None:
             raise ValueError("Destination remapping is only supported for associated-directories backups.")
+
+        if info.backup_type == BackupType.ASSOCIATED_DIRECTORIES and destination_mapping is None and self.settings.client_state_directory is not None:
+            associations, _ = self.planner.associations_from(metadata)
+            destination_mapping = self.planner.client_mapping(info.snapshot_id, associations)
 
         logger.info("Restoring backup snapshot=%s type=%s", info.snapshot_id, info.backup_type.name)
         temp_parent, restore_space_requirements = self._plan_extraction(backup_zip_path, preflight, metadata, destination_mapping)

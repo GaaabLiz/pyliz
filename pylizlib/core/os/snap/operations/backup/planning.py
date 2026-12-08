@@ -13,8 +13,10 @@ from pylizlib.core.os.snap.domain import Snapshot, SnapshotSettings
 from pylizlib.core.os.snap.operations.archives import SnapshotIncompleteError
 from pylizlib.core.os.snap.operations.backup.inspection import _ArchiveMetadata
 from pylizlib.core.os.snap.storage.archives.manifest import ArchivedAssociation
+from pylizlib.core.os.snap.storage.client_paths import ClientPaths
+from pylizlib.core.os.snap.storage.client_state import client_state_root
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
-from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
+from pylizlib.core.os.snap.storage.destinations import validate_backup_separation, validate_destructive_destinations
 from pylizlib.core.os.snap.storage.paths import get_snapshot_json_path, get_snapshot_path
 from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
 
@@ -146,6 +148,19 @@ class RestorePlanner:
 
         return associations, origin_os
 
+    def client_mapping(self, snapshot_id: str | None, associations: list[ArchivedAssociation]) -> dict[str, Path] | None:
+        """Resolve this client's archived folder IDs without falling back to archive paths."""
+        if self.settings.client_state_directory is None:
+            return None
+        snapshot = self.lookup.get_by_id(snapshot_id) if snapshot_id else None
+        if snapshot is None:
+            raise ValueError("Choose an alternative restore directory for this archived snapshot.")
+        storage = SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings)
+        paths = ClientPaths(storage).read()
+        if any(association.folder_id not in paths for association in associations):
+            raise ValueError("Configure local paths for the archived folders or choose an alternative restore directory.")
+        return {association.folder_id: paths[association.folder_id] for association in associations}
+
     def resolve_destinations(
         self,
         associations: list[ArchivedAssociation],
@@ -178,6 +193,13 @@ class RestorePlanner:
         unknown_ids = set(mapping) - {association.folder_id for association in associations}
         if unknown_ids:
             raise ValueError(f"Destination mapping contains unknown association IDs: {', '.join(sorted(unknown_ids))}.")
+
+        state = client_state_root(self.path_catalogue, self.settings)
+        if state is not None:
+            if len(mapping) != len(associations) or any(not Path(path).is_absolute() for path in mapping.values()):
+                raise ValueError("Restore requires an explicit absolute local destination for every archived folder.")
+            validate_backup_separation(mapping.values(), state)
+            origin_os = None
 
         destination_inputs = []
         for association in associations:

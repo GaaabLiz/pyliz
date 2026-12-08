@@ -45,9 +45,7 @@ def test_mapped_install_never_uses_origin_and_rechecks_confirmation(snapshot_wor
     backups = root / "backups"
     share = root / "share"
     a = SnapshotCatalogue(share, SnapshotSettings(client_state_directory=root / "profile-a"))
-    b = SnapshotCatalogue(
-        share, SnapshotSettings(client_state_directory=root / "profile-b", backup_path=backups, backup_pre_install=True)
-    )
+    b = SnapshotCatalogue(share, SnapshotSettings(client_state_directory=root / "profile-b", backup_path=backups, backup_pre_install=True))
     snapshot = a.create_snapshot(snap_id="example", name="Example", directory_paths=[source])
     SnapshotSerializer.update_field(share / snapshot.id / "snapshot.json", "os_created", "Windows" if platform.system() != "Windows" else "Darwin")
     with pytest.raises(ValueError, match="Configure local paths"):
@@ -97,3 +95,32 @@ def test_compare_and_sync_use_mapping_without_rewriting_snapshot_origin(snapshot
     assert not report.associations[0].modified
     assert (source / "file.txt").read_text() == "captured"
     assert Path(catalogue.get_by_id(snapshot.id).directories[0].original_path) == source
+
+
+def test_associated_backup_and_restore_follow_each_clients_mapping(snapshot_workspace):
+    from pylizlib.core.os.snap import BackupType, SnapshotManager
+
+    root = snapshot_workspace
+    source = root / "origin"
+    source.mkdir()
+    (source / "file.txt").write_text("origin")
+    share = root / "share"
+    settings_a = SnapshotSettings(client_state_directory=root / "profile-a")
+    a = SnapshotCatalogue(share, settings_a)
+    b = SnapshotCatalogue(share, SnapshotSettings(client_state_directory=root / "profile-b"))
+    snapshot = a.create_snapshot(snap_id="example", name="Example", directory_paths=[source])
+    folder_id = snapshot.directories[0].folder_id
+    target_a = root / "target-a"
+    target_a.mkdir()
+    (target_a / "file.txt").write_text("from A")
+    target_b = root / "target-b"
+    a.set_client_paths(snapshot.id, {folder_id: target_a})
+    archive = SnapshotManager(snapshot, share, settings_a).create_backup(root / "backups", "manual", BackupType.ASSOCIATED_DIRECTORIES)
+    with pytest.raises(ValueError, match="Configure local paths"):
+        b.get_restore_plan(archive)
+    b.set_client_paths(snapshot.id, {folder_id: target_b})
+    plan = b.get_restore_plan(archive)
+    assert plan.targets[0].path == target_b
+    b.restore_backup_from_plan(plan)
+    assert (target_b / "file.txt").read_text() == "from A"
+    assert (source / "file.txt").read_text() == "origin"
