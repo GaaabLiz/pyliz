@@ -12,6 +12,7 @@ from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.removal.installed import InstalledCopyRemover
 from pylizlib.core.os.snap.storage.archives.contents import verify_displaced_sources
+from pylizlib.core.os.snap.storage.client_state import client_identity
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.storage.journal.removal import removal_displacement
@@ -119,7 +120,9 @@ class SnapshotRemovalService:
         logger.info("Published association-removal backup snapshot=%s archive=%s paths=%s", storage.snapshot.id, archive, len(targets))
 
         entries = [{"folder_id": association.folder_id, "destination": str(path)} for association, path in targets]
-        journal = SnapshotTransactionJournal.begin(storage.path_snapshot, "remove_associations", {"entries": entries, "retain_displaced": verify_backup})
+        journal = SnapshotTransactionJournal.begin(
+            storage.path_snapshot, "remove_associations", {"entries": entries, "retain_displaced": verify_backup}, client_id=client_identity(storage.path_catalogue, storage.settings)
+        )
         try:
             report_phase(SnapshotOperationPhase.PUBLISHING)
             displaced = self._move_associations_to_holding_paths(journal, targets)

@@ -35,3 +35,26 @@ def test_registry_refuses_nonlocal_configuration(tmp_path, absolute):
     state = catalogue / "client" if absolute else Path("relative")
     with catalogue_access(catalogue), pytest.raises(ValueError):
         InstalledCopyRegistry.for_catalogue(catalogue, SnapshotSettings(client_state_directory=state))
+
+
+def test_interrupted_install_requires_original_profile(tmp_path):
+    from types import SimpleNamespace
+
+    from pylizlib.core.os.snap.storage.client_state import client_identity
+    from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
+    from pylizlib.core.os.snap.storage.journal.recovery import SnapshotRecoveryService
+
+    catalogue = tmp_path / "share"
+    snapshot = catalogue / "snapshot"
+    snapshot.mkdir(parents=True)
+    first = SnapshotSettings(client_state_directory=tmp_path / "first")
+    second = SnapshotSettings(client_state_directory=tmp_path / "second")
+    with catalogue_access(catalogue):
+        owner = client_identity(catalogue, first)
+        assert owner == client_identity(catalogue, first)
+        assert owner != client_identity(catalogue, second)
+        journal = SnapshotTransactionJournal.begin(snapshot, "install", client_id=owner)
+        other = SimpleNamespace(path_catalogue=catalogue, settings=second)
+        with pytest.raises(TransactionRecoveryError, match="another client profile"):
+            SnapshotRecoveryService.recover_one(journal, other)
+        assert journal.path.is_file()

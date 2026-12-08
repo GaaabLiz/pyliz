@@ -22,6 +22,7 @@ from pylizlib.core.os.snap.operations.install.planning import (
 )
 from pylizlib.core.os.snap.operations.removal.service import SnapshotRemovalService
 from pylizlib.core.os.snap.storage.archives.contents import verify_displaced_sources
+from pylizlib.core.os.snap.storage.client_state import client_identity
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
@@ -223,7 +224,7 @@ class SnapshotInstaller:
         replacements = plan_install_replacements(self.storage.snapshot)
         staging_roots = [replacement.staging_dir for replacement in replacements]
         journal_payload = build_install_journal_payload(replacements, staging_roots, clear_destination)
-        journal = SnapshotTransactionJournal.begin(self.storage.path_snapshot, "install", journal_payload)
+        journal = SnapshotTransactionJournal.begin(self.storage.path_snapshot, "install", journal_payload, client_id=client_identity(self.storage.path_catalogue, self.storage.settings))
         try:
             metadata_info = prepare_snapshot_metadata(
                 self.storage,

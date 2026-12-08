@@ -7,6 +7,7 @@ from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.entries import remove_entry as _remove_path
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_journal_check, report_phase
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
+from pylizlib.core.os.snap.storage.client_state import client_identity
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, is_active_journal, register_active_journal
 from pylizlib.core.os.snap.storage.journal.edits import _recover_edit
@@ -160,6 +161,11 @@ class SnapshotRecoveryService:
         operation = journal.payload["operation"]
         if journal.payload.get("version") == PORTABLE_JOURNAL_VERSION and operation in LOCAL_DESTINATION_OPERATIONS and journal.payload.get("owner") != recovery_owner():
             raise TransactionRecoveryError(f"Interrupted '{operation}' affects local folders. Resume recovery on the computer that started it. Journal: '{journal.path}'.")
+
+        if operation in {"install", "remove_associations"} and storage is not None:
+            client = client_identity(storage.path_catalogue, storage.settings)
+            if journal.payload.get("client_id") != client:
+                raise TransactionRecoveryError(f"Interrupted '{operation}' belongs to another client profile or legacy registry. Resume with the original profile. Journal: '{journal.path}'.")
 
         state = journal.payload["state"]
         data = journal.payload["payload"]

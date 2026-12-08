@@ -3,11 +3,11 @@
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from uuid import UUID, uuid4
 
 from pylizlib.core.os.paths.identity import same_filesystem_entry
 from pylizlib.core.os.snap.domain import SnapshotSettings
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
+from pylizlib.core.os.snap.storage.client_state import client_state_root, stable_identity
 
 INSTALL_REGISTRY_FILENAME = ".pyliz_installed_copies.json"
 INSTALL_REGISTRY_FORMAT = "pyliz-installed-copies"
@@ -55,27 +55,10 @@ class InstalledCopyRegistry:
 
         Explicit client state never falls back to the catalogue's legacy registry.
         """
-        state = settings.client_state_directory
+        state = client_state_root(path_catalogue, settings)
         if state is None:
             return cls(path_catalogue)
-        state = Path(state)
-        if not state.is_absolute():
-            raise ValueError("The client state directory must be absolute.")
-        catalogue = path_catalogue.resolve()
-        state = state.resolve()
-        if state.is_relative_to(catalogue):
-            raise ValueError("The client state directory must be outside the catalogue.")
-
-        identity_path = catalogue / ".pyliz_catalogue_id"
-        try:
-            identifier = SnapshotSerializer.read_text(identity_path)
-        except FileNotFoundError:
-            identifier = uuid4().hex
-            SnapshotSerializer.write_text(identity_path, identifier)
-
-        canonical = UUID(identifier).hex
-        if identifier != canonical:
-            raise ValueError("The catalogue identity is not in canonical UUID format.")
+        canonical = stable_identity(path_catalogue.resolve() / ".pyliz_catalogue_id")
         directory = state / "catalogues" / canonical
         if directory.resolve() != directory:
             raise ValueError("The client installation registry directory cannot be redirected.")

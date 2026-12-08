@@ -62,13 +62,14 @@ class SnapshotTransactionJournal:
         self.payload = payload
 
     @classmethod
-    def begin(cls, scope_root: Path, operation: str, payload: dict | None = None):
+    def begin(cls, scope_root: Path, operation: str, payload: dict | None = None, *, client_id: str | None = None):
         """Create and atomically publish a prepared journal in ``scope_root``.
 
         Args:
             scope_root (Path): Storage scope whose pending journals are scanned; normalization follows the existing
                 resolved-path policy.
             operation (str): Operation discriminator; determines which path and recovery policy applies.
+            client_id (str | None): Owner profile of a local installation or removal.
             payload (dict | None): Persisted envelope retained by reference, including operation data and unknown
                 fields.
 
@@ -97,6 +98,8 @@ class SnapshotTransactionJournal:
         }
         if operation in LOCAL_DESTINATION_OPERATIONS:
             data["owner"] = recovery_owner()
+            if client_id is not None:
+                data["client_id"] = client_id
         if operation == "edit":
             data["payload"].setdefault("rollback_phase", "not_started")
 
