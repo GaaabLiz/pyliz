@@ -1,12 +1,14 @@
 """Reusable Fluent dialog for displaying aligned text differences."""
 
 from collections.abc import Callable, Iterable
+from itertools import zip_longest
 from typing import TypeAlias
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QFontDatabase, QTextCursor, QTextFormat
-from PySide6.QtWidgets import QDialog, QPlainTextEdit, QSplitter, QTextEdit, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor, QFontDatabase, QTextBlockFormat, QTextCursor, QTextFormat
+from PySide6.QtWidgets import QDialog, QPlainTextEdit, QProgressBar, QSplitter, QTextEdit, QVBoxLayout, QWidget
 from qfluentwidgets import (
+    BodyLabel,
     FluentStyleSheet,
     PlainTextEdit,
     PushButton,
@@ -24,8 +26,11 @@ class AlignedTextDiffDialog(QDialog):
 
     The dialog displays rows supplied by the caller. It does not calculate the
     diff, so applications can use their own comparison rules and pass the
-    resulting rows here.
+    resulting rows here. Large documents can be rendered in chunks so the
+    dialog remains responsive while Qt builds its text documents.
     """
+
+    _RENDER_CHUNK_ROWS = 300
 
     def __init__(
         self,
@@ -41,6 +46,8 @@ class AlignedTextDiffDialog(QDialog):
         translate: Callable[[str], str] = str,
         size: tuple[int, int] = (1060, 650),
         highlight_colors: tuple[QColor, QColor] | None = None,
+        load_incrementally: bool = False,
+        delete_on_close: bool = False,
     ):
         """Create a side-by-side viewer for previously aligned rows.
 
@@ -58,6 +65,8 @@ class AlignedTextDiffDialog(QDialog):
             highlight_colors: Optional background colors for changed rows in
                 the left and right panes. Theme-aware defaults are used when
                 omitted.
+            load_incrementally: Populate both panes in short UI-thread batches.
+            delete_on_close: Delete the dialog and its text documents when closed.
 
         Raises:
             ValueError: If either dimension in ``size`` is not positive.
@@ -66,6 +75,8 @@ class AlignedTextDiffDialog(QDialog):
             raise ValueError("Dialog dimensions must be positive.")
 
         super().__init__(parent)
+        if delete_on_close:
+            self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.setWindowTitle(translate(window_title))
         self.resize(*size)
         FluentStyleSheet.DIALOG.apply(self)
@@ -77,10 +88,33 @@ class AlignedTextDiffDialog(QDialog):
         title.setWordWrap(True)
         layout.addWidget(title)
 
+        self._loading_widget = QWidget(self)
+        loading_layout = QVBoxLayout(self._loading_widget)
+        loading_layout.setContentsMargins(0, 0, 0, 0)
+        loading_layout.addWidget(BodyLabel(translate("Loading file differences…"), self._loading_widget))
+        self._loading_progress = QProgressBar(self._loading_widget)
+        self._loading_progress.setRange(0, 0)
+        self._loading_progress.setTextVisible(False)
+        self._loading_progress.setMaximumHeight(8)
+        loading_layout.addWidget(self._loading_progress)
+        self._loading_widget.setVisible(load_incrementally)
+        layout.addWidget(self._loading_widget)
+
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
-        left_color, right_color = highlight_colors or self._default_highlight_colors()
-        left_pane = self._add_pane(splitter, translate(left_heading), left_lines, left_color)
-        right_pane = self._add_pane(splitter, translate(right_heading), right_lines, right_color)
+        self._highlight_colors = highlight_colors or self._default_highlight_colors()
+        if load_incrementally:
+            left_pane = self._create_empty_pane(splitter, translate(left_heading))
+            right_pane = self._create_empty_pane(splitter, translate(right_heading))
+            self._line_pairs = iter(zip_longest(left_lines, right_lines, fillvalue=(None, False)))
+            self._line_numbers = [0, 0]
+            self._has_rendered_rows = [False, False]
+        else:
+            left_pane = self._add_pane(splitter, translate(left_heading), left_lines, self._highlight_colors[0])
+            right_pane = self._add_pane(splitter, translate(right_heading), right_lines, self._highlight_colors[1])
+            self._line_pairs = None
+        if load_incrementally:
+            self._left_editor = left_pane
+            self._right_editor = right_pane
         left_pane.verticalScrollBar().valueChanged.connect(right_pane.verticalScrollBar().setValue)
         right_pane.verticalScrollBar().valueChanged.connect(left_pane.verticalScrollBar().setValue)
         splitter.setChildrenCollapsible(False)
@@ -93,6 +127,99 @@ class AlignedTextDiffDialog(QDialog):
         close_button.clicked.connect(self.accept)
         close_button.setDefault(True)
         layout.addWidget(close_button, alignment=Qt.AlignmentFlag.AlignRight)
+
+        self._render_timer = QTimer(self)
+        self._render_timer.setSingleShot(True)
+        self._render_timer.timeout.connect(self._render_next_chunk)
+        if load_incrementally:
+            self._render_timer.start(0)
+
+    @staticmethod
+    def _create_empty_pane(splitter: QSplitter, heading: str) -> PlainTextEdit:
+        pane = QWidget(splitter)
+        layout = QVBoxLayout(pane)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(SubtitleLabel(heading, pane))
+
+        editor = PlainTextEdit(pane)
+        editor.setReadOnly(True)
+        editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        editor.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        editor.setAccessibleName(heading)
+        editor.document().setUndoRedoEnabled(False)
+        layout.addWidget(editor, 1)
+        splitter.addWidget(pane)
+        return editor
+
+    def _render_next_chunk(self) -> None:
+        """Append a bounded set of aligned rows without monopolizing the UI thread."""
+        if self._line_pairs is None:
+            return
+
+        rendered = [[], []]
+        changed_rows = [[], []]
+        for _ in range(self._RENDER_CHUNK_ROWS):
+            try:
+                left, right = next(self._line_pairs)
+            except StopIteration:
+                self._line_pairs = None
+                break
+
+            for side, (text, changed) in enumerate((left, right)):
+                if text is None:
+                    rendered[side].append("")
+                    continue
+                self._line_numbers[side] += 1
+                rendered[side].append(f"{self._line_numbers[side]:>4}  {text}")
+                if changed:
+                    changed_rows[side].append(len(rendered[side]) - 1)
+
+        if rendered[0]:
+            for side, editor in enumerate((self._left_editor, self._right_editor)):
+                self._append_chunk(editor, side, rendered[side], changed_rows[side])
+
+        if self._line_pairs is None:
+            self._loading_widget.hide()
+            return
+        self._render_timer.start(1)
+
+    def _append_chunk(
+        self,
+        editor: PlainTextEdit,
+        side: int,
+        lines: list[str],
+        changed_rows: list[int],
+    ) -> None:
+        """Insert a chunk and format changed blocks without retaining selection lists."""
+        document = editor.document()
+        cursor = QTextCursor(document)
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        if self._has_rendered_rows[side]:
+            cursor.insertBlock()
+        first_block = document.blockCount() - 1
+        cursor.insertText("\n".join(lines))
+
+        block_format = QTextBlockFormat()
+        block_format.setBackground(self._highlight_colors[side])
+        for offset in changed_rows:
+            block = document.findBlockByNumber(first_block + offset)
+            if block.isValid():
+                QTextCursor(block).setBlockFormat(block_format)
+        self._has_rendered_rows[side] = True
+
+    def done(self, result: int) -> None:
+        """Stop pending UI work before the dialog releases its document buffers."""
+        if hasattr(self, "_render_timer"):
+            self._render_timer.stop()
+        if hasattr(self, "_line_pairs"):
+            self._line_pairs = None
+        super().done(result)
+
+    def closeEvent(self, event) -> None:
+        """Discard the loader if the window closes through the window manager."""
+        self._render_timer.stop()
+        self._line_pairs = None
+        super().closeEvent(event)
 
     @staticmethod
     def _default_highlight_colors() -> tuple[QColor, QColor]:
