@@ -88,7 +88,6 @@ class SnapshotLifecycle:
             validate_associations_outside_backups(self.storage.snapshot, self.storage.settings.backup_path)
             progress_callback = with_operation_feedback(observer_callback(progress_callback), report_progress)
             message_callback = with_operation_feedback(observer_callback(message_callback), report_detail)
-            self.storage.path_catalogue.mkdir(parents=True, exist_ok=True)
             recover_storage_transactions(self.storage)
             if not replace_existing and (self.storage.path_snapshot.exists() or self.storage.path_snapshot.is_symlink()):
                 raise FileExistsError(f"Snapshot destination '{self.storage.path_snapshot}' already exists.")

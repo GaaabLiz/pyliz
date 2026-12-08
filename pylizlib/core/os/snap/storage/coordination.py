@@ -57,6 +57,7 @@ class _CatalogueLease:
     lock: Any = field(default_factory=threading.RLock)
     depth: int = 0
     owner: int | None = None
+    verify_root: Callable[[Path], None] | None = None
     active_journals: set[Path] = field(default_factory=set)
 
 
@@ -168,6 +169,7 @@ def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavaila
                 logger.debug("Cannot lock previous catalogue '%s' while switching away: %s", root, error)
             check_wait_cancelled()
             lease.owner = threading.get_ident()
+            lease.verify_root = verify_root
             lease.depth = 1
             failed_token = _failed_snapshot_operation.set(None)
             try:
@@ -192,6 +194,7 @@ def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavaila
                 lease.active_journals.clear()
                 lease.depth = 0
                 lease.owner = None
+                lease.verify_root = None
                 _failed_snapshot_operation.reset(failed_token)
     finally:
         lease.lock.release()
@@ -259,6 +262,14 @@ def _native_catalogue_access(root: Path, *, wait: bool, verify_root: Callable[[P
             else:
                 break
         yield
+
+
+def verify_catalogue_publication() -> None:
+    """Recheck the mount of any remote catalogue held by this operation."""
+    with _leases_gate:
+        checks = [(lease.root, lease.verify_root) for lease in _leases.values() if lease.owner == threading.get_ident() and lease.verify_root]
+    for root, verify in checks:
+        verify(root)
 
 
 def register_active_journal(workspace: Path, *, catalogue: Path | None = None) -> None:

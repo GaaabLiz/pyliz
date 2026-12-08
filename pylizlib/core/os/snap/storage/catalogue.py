@@ -65,7 +65,6 @@ def read_catalogue(
     Returns:
         list[Snapshot]: A list of Snapshot objects found in the catalogue.
     """
-    path_catalogue.mkdir(parents=True, exist_ok=True)
     snapshots: list[Snapshot] = []
     for current_dir in path_catalogue.iterdir():
         if _is_operational_directory(current_dir.name):

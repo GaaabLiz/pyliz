@@ -157,7 +157,6 @@ def publish_snapshot_tree(
         catalogue_root = Path(catalogue_path).resolve(strict=False)
         assert_destination_outside_source(source, catalogue_root)
         destination_path = get_snapshot_path(snapshot_id, catalogue_path)
-        catalogue_path.mkdir(parents=True, exist_ok=True)
         recover_pending_transactions(catalogue_root)
         had_original = destination_path.exists() or destination_path.is_symlink()
 

@@ -1,6 +1,7 @@
 """Snapshot JSON conversion and protected metadata file access."""
 
 import json
+import os
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime
@@ -9,6 +10,7 @@ from pathlib import Path
 
 from pylizlib.core.os.filesystem.atomic import AtomicFile
 from pylizlib.core.os.snap.domain import SnapDirAssociation, Snapshot, validate_directory_component
+from pylizlib.core.os.snap.storage.coordination import verify_catalogue_publication
 from pylizlib.core.os.snap.storage.original_paths import is_absolute_original_path
 
 
@@ -44,6 +46,12 @@ class MetadataFile(AtomicFile):
     MetadataDurabilityError when publication succeeded but the final flush failed.
     Serializer callers may still supply their protected-open hook explicitly.
     """
+
+    @classmethod
+    def _replace_sibling(cls, source: Path, destination: Path, expected_parent: os.stat_result) -> None:
+        """Verify remote catalogue identity immediately before publication."""
+        verify_catalogue_publication()
+        super()._replace_sibling(source, destination, expected_parent)
 
     path_label = "Snapshot metadata"
     temporary_label = "Snapshot temporary metadata"

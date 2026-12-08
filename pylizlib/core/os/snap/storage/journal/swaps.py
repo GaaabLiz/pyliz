@@ -2,11 +2,12 @@
 
 from pathlib import Path
 
-from pylizlib.core.os.filesystem.durability import rename_and_sync
+from pylizlib.core.os.filesystem.durability import rename_and_sync as _rename_and_sync
 from pylizlib.core.os.filesystem.entries import entry_exists, remove_entry
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.domain import validate_directory_component
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
+from pylizlib.core.os.snap.storage.coordination import verify_catalogue_publication
 from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry, ReplacementPublication
 from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
 
@@ -39,6 +40,12 @@ def _valid_identity(value: object) -> bool:
         bool: Whether all fields are integers and the inode is usable.
     """
     return isinstance(value, list) and len(value) == 4 and all(type(part) is int for part in value) and value[1] > 0
+
+
+def rename_and_sync(source: Path, target: Path, **options) -> None:
+    """Recheck remote identity before moving a journalled tree."""
+    verify_catalogue_publication()
+    _rename_and_sync(source, target, **options)
 
 
 class ReplacementSwap:
