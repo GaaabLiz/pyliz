@@ -221,3 +221,32 @@ def test_discovered_interpreters_support_background_and_terminal(tmp_path, name)
         result = ShellRunner().run(command, captured.append, on_terminal=lambda _: None)
         assert result.exit_code == 0
         assert "pyliz-interactive-check" in "".join(captured)
+
+
+def test_conpty_adapter_uses_keyword_only_read_and_preserves_cmd_text(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from pylizlib.qt.terminal import _WindowsTerminal
+
+    class Pty:
+        pid = 123
+
+        def __init__(self, _columns, _rows):
+            self.arguments = ""
+
+        def spawn(self, _executable, *, cwd, env, cmdline):
+            self.arguments = cmdline
+            return True
+
+        def iseof(self):
+            return False
+
+        def read(self, *, blocking):
+            assert not blocking
+            return "hello"
+
+    monkeypatch.setitem(sys.modules, "winpty", SimpleNamespace(PTY=Pty))
+    spec = ShellCommand("cmd.exe", ShellFamily.CMD, 'echo "two words"', tmp_path)
+    terminal = _WindowsTerminal(spec, ["cmd.exe"], {})
+    assert terminal.read(4096) == "hello"
+    assert terminal.pty.arguments == ' /D /S /C "echo "two words""'

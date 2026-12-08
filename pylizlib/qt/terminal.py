@@ -118,7 +118,8 @@ class _WindowsTerminal:
         self.pty = PTY(80, 24)
         arguments = f' /D /S /C "{command.text}"' if command.family is ShellFamily.CMD else " " + subprocess.list2cmdline(argv[1:])
         environment_block = "\0".join(f"{key}={value}" for key, value in environment.items())
-        self.pty.spawn(command.executable, cwd=str(command.directory), env=environment_block + "\0", cmdline=arguments)
+        if not self.pty.spawn(command.executable, cwd=str(command.directory), env=environment_block + "\0", cmdline=arguments):
+            raise CommandError("Could not start the configured interactive shell.")
 
     @property
     def exitstatus(self) -> int | None:
@@ -131,12 +132,12 @@ class _WindowsTerminal:
     def isalive(self) -> bool:
         return self.pty.isalive()
 
-    def read(self, size: int) -> str:
+    def read(self, _size: int) -> str:
         while not self.pty.iseof():
-            if data := self.pty.read(size, blocking=False):
+            if data := self.pty.read(blocking=False):
                 return data
             if not self.pty.isalive():
-                return self.pty.read(size, blocking=False)
+                return self.pty.read(blocking=False)
             sleep(0.01)
         return ""
 
