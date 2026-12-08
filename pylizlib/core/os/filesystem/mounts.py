@@ -4,25 +4,45 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 
 @dataclass(frozen=True)
 class MountIdentity:
-    """Filesystem type and source as reported by the host."""
+    """Filesystem type and source as reported by the host.
+
+    Attributes:
+        filesystem (str): Native filesystem type reported by the operating system.
+        source (str): Device, server/share, or other source mounted at the path.
+    """
 
     filesystem: str
     source: str
 
 
 def _unescape_mount(value: str) -> str:
-    """Decode mount table escapes for spaces and other special characters."""
+    """Decode octal escapes in a native mount-table field.
+
+    Args:
+        value (str): One escaped field from a mount listing.
+
+    Returns:
+        str: The field with octal escapes decoded.
+    """
     return re.sub(r"\\([0-7]{3})", lambda match: chr(int(match.group(1), 8)), value)
 
 
-def _linux_entries(table: str):
-    """Yield mountpoints and sources from Linux mountinfo."""
+def _linux_entries(table: str) -> Iterator[tuple[Path, MountIdentity]]:
+    """Parse mountpoints and sources from Linux mountinfo.
+
+    Args:
+        table (str): Text read from ``/proc/self/mountinfo``.
+
+    Returns:
+        Iterator[tuple[Path, MountIdentity]]: Parsed mountpoints and their filesystem identities.
+    """
     for line in table.splitlines():
         fixed, separator, extra = line.partition(" - ")
         fields, filesystem = fixed.split(), extra.split()
@@ -30,8 +50,15 @@ def _linux_entries(table: str):
             yield Path(_unescape_mount(fields[4])), MountIdentity(filesystem[0], _unescape_mount(filesystem[1]))
 
 
-def _macos_entries(table: str):
-    """Yield mountpoints and sources from Darwin's native mount listing."""
+def _macos_entries(table: str) -> Iterator[tuple[Path, MountIdentity]]:
+    """Parse mountpoints and sources from Darwin's native mount listing.
+
+    Args:
+        table (str): Output of the system ``mount`` command.
+
+    Returns:
+        Iterator[tuple[Path, MountIdentity]]: Parsed mountpoints and their filesystem identities.
+    """
     for line in table.splitlines():
         match = re.fullmatch(r"(.+) on (.+) \(([^,)]+)(?:,.*)?\)", line)
         if match:
@@ -40,7 +67,17 @@ def _macos_entries(table: str):
 
 
 def _windows_mount(path: Path) -> MountIdentity:
-    """Resolve a UNC or mapped SMB drive through Windows network APIs."""
+    """Resolve a UNC or mapped drive through Windows network APIs.
+
+    Args:
+        path (Path): Existing path whose drive or UNC share should be identified.
+
+    Returns:
+        MountIdentity: Resolved drive type and network source.
+
+    Raises:
+        OSError: A mapped network drive cannot be resolved.
+    """
     import ctypes
     from ctypes import wintypes
 
@@ -67,6 +104,12 @@ def _windows_mount(path: Path) -> MountIdentity:
 
 def get_mount_identity(path: Path) -> MountIdentity:
     """Return the filesystem type and source for an existing path.
+
+    Args:
+        path (Path): Existing path served by the mount to identify.
+
+    Returns:
+        MountIdentity: Filesystem type and native source covering ``path``.
 
     Raises:
         OSError: The path or mount identity cannot be determined.
