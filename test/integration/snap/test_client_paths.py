@@ -1,3 +1,4 @@
+from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
@@ -22,7 +23,7 @@ def test_each_client_has_separate_paths_and_exports_exclude_them(snapshot_worksp
     b.set_client_paths(snapshot.id, {folder_id: target_b})
     assert a.get_client_paths(snapshot.id) == {folder_id: target_a}
     assert b.get_client_paths(snapshot.id) == {folder_id: target_b}
-    assert a.get_by_id(snapshot.id).directories[0].original_path == str(source)
+    assert Path(a.get_by_id(snapshot.id).directories[0].original_path) == source
     with pytest.raises(ValueError):
         b.set_client_paths(snapshot.id, {folder_id: share / "unsafe"})
 
@@ -30,3 +31,43 @@ def test_each_client_has_separate_paths_and_exports_exclude_them(snapshot_worksp
     a.export_catalogue(root, archive.name)
     with ZipFile(archive) as exported:
         assert all(".pyliz_client_paths" not in name for name in exported.namelist())
+
+
+def test_mapped_install_never_uses_origin_and_rechecks_confirmation(snapshot_workspace):
+    import platform
+
+    from pylizlib.core.os.snap.serializer import SnapshotSerializer
+
+    root = snapshot_workspace
+    source = root / "origin"
+    source.mkdir()
+    (source / "file.txt").write_text("captured")
+    backups = root / "backups"
+    share = root / "share"
+    a = SnapshotCatalogue(share, SnapshotSettings(client_state_directory=root / "profile-a"))
+    b = SnapshotCatalogue(
+        share, SnapshotSettings(client_state_directory=root / "profile-b", backup_path=backups, backup_pre_install=True)
+    )
+    snapshot = a.create_snapshot(snap_id="example", name="Example", directory_paths=[source])
+    SnapshotSerializer.update_field(share / snapshot.id / "snapshot.json", "os_created", "Windows" if platform.system() != "Windows" else "Darwin")
+    with pytest.raises(ValueError, match="Configure local paths"):
+        b.get_installation_plan(snapshot.id, clear_destination=True)
+    folder_id = snapshot.directories[0].folder_id
+    target = root / "target"
+    other = root / "other"
+    b.set_client_paths(snapshot.id, {folder_id: other})
+    plan = b.get_installation_plan(snapshot.id, clear_destination=True)
+    b.set_client_paths(snapshot.id, {folder_id: target})
+    with pytest.raises(ValueError, match="associated folders changed"):
+        b.install_with_result(snapshot.id, expected_plan=plan)
+    assert not other.exists()
+    assert not target.exists()
+    (source / "file.txt").write_text("leave origin alone")
+    target.mkdir()
+    (target / "prior.txt").write_text("back me up")
+    plan = b.get_installation_plan(snapshot.id, clear_destination=True)
+    result = b.install_with_result(snapshot.id, expected_plan=plan)
+    assert result.backup_path.is_file()
+    assert (target / "file.txt").read_text() == "captured"
+    assert (source / "file.txt").read_text() == "leave origin alone"
+    assert a.get_removable_paths(snapshot.id) == []

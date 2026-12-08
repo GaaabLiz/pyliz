@@ -7,17 +7,17 @@ from pathlib import Path
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.tree import require_no_excluded_source_directories
 from pylizlib.core.os.snap.callbacks import MessageCallback, SnapshotPercentCallback
-from pylizlib.core.os.snap.domain import Snapshot, SnapshotInstallationPlan, SnapshotOperationResult, SnapshotSettings
+from pylizlib.core.os.snap.domain import SnapDirAssociation, Snapshot, SnapshotInstallationPlan, SnapshotOperationResult, SnapshotSettings
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
 from pylizlib.core.os.snap.operations.install.planning import (
     InstallReplacement,
     build_install_journal_payload,
     build_installation_plan,
+    installation_plan_for,
     plan_install_merge_entries,
     plan_install_replacements,
     stage_install_copies,
-    validate_install_destinations,
     validate_install_sources,
 )
 from pylizlib.core.os.snap.operations.removal.service import SnapshotRemovalService
@@ -146,14 +146,16 @@ class SnapshotInstaller:
 
         snap_id = snap.id if isinstance(snap, Snapshot) else snap
         stored_snapshot = load_snapshot(snap_id)
+        storage = SnapshotStorage.for_snapshot(stored_snapshot, path_catalogue, settings)
         if expected_plan is not None:
-            current = build_installation_plan(stored_snapshot, path_catalogue, clear_destination)
+            current = installation_plan_for(storage, clear_destination) if settings.client_state_directory is not None else build_installation_plan(stored_snapshot, path_catalogue, clear_destination)
             if current.snapshot_id != expected_plan.snapshot_id or current.associations != expected_plan.associations:
                 raise ValueError("The associated folders changed. Review the list and try again.")
+            if current.revision != expected_plan.revision:
+                raise ValueError("The snapshot changed. Review the installation and try again.")
 
         # The caller may hold a model loaded before the snapshot was updated.
         # Installation must use the persisted manifest that matches on-disk data.
-        storage = SnapshotStorage.for_snapshot(stored_snapshot, path_catalogue, settings)
         backup = cls(storage).install(
             settings.install_with_everyone_full_control,
             clear_destination=clear_destination,
@@ -207,8 +209,8 @@ class SnapshotInstaller:
         """
         self.storage.snapshot.validate()
         self.storage.root_path()
-        validate_install_destinations(self.storage.snapshot, self.storage.path_catalogue, self.storage.settings.backup_path)
         recover_storage_transactions(self.storage)
+        plan = installation_plan_for(self.storage, clear_destination)
 
         win32security, con = self._permission_backend(enable_everyone_full_control)
 
@@ -221,7 +223,7 @@ class SnapshotInstaller:
         previous_date = self.storage.snapshot.date_last_used
         last_used = datetime.now()
         backup = None
-        replacements = plan_install_replacements(self.storage.snapshot)
+        replacements = plan_install_replacements(self.storage.snapshot, paths=dict(plan.associations))
         staging_roots = [replacement.staging_dir for replacement in replacements]
         journal_payload = build_install_journal_payload(replacements, staging_roots, clear_destination)
         journal = SnapshotTransactionJournal.begin(self.storage.path_snapshot, "install", journal_payload, client_id=client_identity(self.storage.path_catalogue, self.storage.settings))
@@ -239,7 +241,15 @@ class SnapshotInstaller:
             if not clear_destination:
                 journal.update_payload(entries=plan_install_merge_entries(replacements))
             if backup_path is not None:
-                backup = SnapshotArchiveService(self.storage).create_backup_for_existing_associations(backup_path, "preinstall", message_callback)
+                archive = SnapshotArchiveService(self.storage)
+                if self.storage.settings.client_state_directory is None:
+                    backup = archive.create_backup_for_existing_associations(backup_path, "preinstall", message_callback)
+                else:
+                    associations = [
+                        SnapDirAssociation(index=index, folder_id=item.folder_id, original_path=item.install_loc.as_posix()) for index, item in enumerate(replacements, 1) if item.had_original
+                    ]
+                    if associations:
+                        backup = archive.create_backup_for_associations(backup_path, "preinstall", associations, message_callback)
             prefixes = self.storage.settings.local_source_excluded_directory_prefixes
             if backup_path is None:
                 for entry in journal.payload["payload"]["entries"]:
@@ -314,7 +324,7 @@ class SnapshotInstaller:
         validate_destructive_destinations(
             [(replacement.folder_id, replacement.install_loc) for replacement in replacements],
             catalogue_path=self.storage.path_catalogue,
-            origin_os=self.storage.snapshot.os_created,
+            origin_os=self.storage.snapshot.os_created if self.storage.settings.client_state_directory is None else None,
             operation="publish installed copies",
             backup_path=self.storage.settings.backup_path,
         )

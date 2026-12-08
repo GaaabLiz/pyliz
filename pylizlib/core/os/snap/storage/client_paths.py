@@ -36,6 +36,15 @@ class ClientPaths:
             raise ValueError("Invalid snapshot client paths.")
         return {folder.folder_id: Path(values[folder.folder_id]) for folder in self.storage.snapshot.directories if folder.folder_id in values}
 
+    def require_all(self) -> dict[str, Path]:
+        """Resolve every active association or fail before touching local folders."""
+        paths = self.read()
+        missing = [folder.folder_id for folder in self.storage.snapshot.directories if folder.folder_id not in paths]
+        if missing:
+            raise ValueError(f"Configure local paths for snapshot folders: {', '.join(missing)}.")
+        validate_backup_separation(paths.values(), client_state_root(self.storage.path_catalogue, self.storage.settings))
+        return paths
+
     def write(self, paths: Mapping[str, Path]) -> None:
         """Validate and atomically replace this client's mapping."""
         unknown = paths.keys() - {folder.folder_id for folder in self.storage.snapshot.directories}

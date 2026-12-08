@@ -1,5 +1,6 @@
 """Plan installation and prepare the copies before publication."""
 
+import hashlib
 import os
 import shutil
 import stat
@@ -12,6 +13,7 @@ from pylizlib.core.os.snap.callbacks import MessageCallback, SnapshotPercentCall
 from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.domain import Snapshot, SnapshotInstallationPlan
 from pylizlib.core.os.snap.integrity import SnapshotIntegrityError
+from pylizlib.core.os.snap.storage.client_paths import ClientPaths
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry
@@ -37,7 +39,16 @@ class InstallReplacement:
     had_original: bool
 
 
-def build_installation_plan(snapshot: Snapshot, catalogue_path: Path, clear_destination: bool) -> SnapshotInstallationPlan:
+def installation_plan_for(storage: SnapshotStorage, clear_destination: bool) -> SnapshotInstallationPlan:
+    """Resolve and validate the native destinations and capture the confirmed metadata revision."""
+    snapshot = storage.snapshot
+    paths = ClientPaths(storage).require_all() if storage.settings.client_state_directory is not None else None
+    validate_install_destinations(snapshot, storage.path_catalogue, storage.settings.backup_path, paths=paths)
+    revision = hashlib.sha256(storage.metadata.read_bytes(storage.path_snapshot_json)).hexdigest() if paths is not None else None
+    return build_installation_plan(snapshot, storage.path_catalogue, clear_destination, paths=paths, revision=revision)
+
+
+def build_installation_plan(snapshot: Snapshot, catalogue_path: Path, clear_destination: bool, *, paths: dict[str, Path] | None = None, revision: str | None = None) -> SnapshotInstallationPlan:
     """Describe the association identities and paths shown for confirmation.
 
     Args:
@@ -51,12 +62,13 @@ def build_installation_plan(snapshot: Snapshot, catalogue_path: Path, clear_dest
     return SnapshotInstallationPlan(
         catalogue_path,
         snapshot.id,
-        tuple((association.folder_id, Path(association.original_path).absolute()) for association in snapshot.directories),
+        tuple((association.folder_id, paths[association.folder_id] if paths is not None else Path(association.original_path).absolute()) for association in snapshot.directories),
         clear_destination,
+        revision,
     )
 
 
-def validate_install_destinations(snapshot: Snapshot, catalogue_path: Path, backup_path: Path | None) -> None:
+def validate_install_destinations(snapshot: Snapshot, catalogue_path: Path, backup_path: Path | None, *, paths: dict[str, Path] | None = None) -> None:
     """Check that the current destinations can be used to install the snapshot.
 
     Args:
@@ -73,9 +85,9 @@ def validate_install_destinations(snapshot: Snapshot, catalogue_path: Path, back
         NotADirectoryError: An existing install destination is not a real directory.
     """
     destinations = validate_destructive_destinations(
-        [(association.folder_id, association.original_path) for association in snapshot.directories],
+        [(association.folder_id, association.original_path if paths is None else paths[association.folder_id]) for association in snapshot.directories],
         catalogue_path=catalogue_path,
-        origin_os=snapshot.os_created,
+        origin_os=snapshot.os_created if paths is None else None,
         operation="install snapshot",
         backup_path=backup_path,
     )
@@ -88,7 +100,7 @@ def validate_install_destinations(snapshot: Snapshot, catalogue_path: Path, back
             raise NotADirectoryError(f"Install destination '{path}' exists but is not a real directory.")
 
 
-def plan_install_replacements(snapshot: Snapshot) -> list[InstallReplacement]:
+def plan_install_replacements(snapshot: Snapshot, *, paths: dict[str, Path] | None = None) -> list[InstallReplacement]:
     """Choose the staging and backup names beside each installation target.
 
     Args:
@@ -102,7 +114,7 @@ def plan_install_replacements(snapshot: Snapshot) -> list[InstallReplacement]:
     """
     replacements = []
     for association in snapshot.directories:
-        install_location = Path(association.original_path).absolute()
+        install_location = Path(association.original_path).absolute() if paths is None else paths[association.folder_id]
         staging_dir = install_location.with_name(f"{install_location.name}_staging_{gen_random_string(6)}")
         backup_dir = install_location.with_name(f"{install_location.name}_bck_{gen_random_string(6)}")
         if staging_dir.exists() or staging_dir.is_symlink() or backup_dir.exists() or backup_dir.is_symlink():

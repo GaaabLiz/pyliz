@@ -36,7 +36,7 @@ from pylizlib.core.os.snap.operations.catalogue.service import CatalogueReadServ
 from pylizlib.core.os.snap.operations.comparison import SnapshotComparisonService
 from pylizlib.core.os.snap.operations.edits.service import SnapshotEditor
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller
-from pylizlib.core.os.snap.operations.install.planning import build_installation_plan, validate_install_destinations
+from pylizlib.core.os.snap.operations.install.planning import installation_plan_for
 from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
 from pylizlib.core.os.snap.operations.removal.service import SnapshotRemovalService
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer, SnapshotSyncPlan
@@ -1074,8 +1074,7 @@ class SnapshotCatalogue:
         """
         with self._access(write=False):
             snapshot = self._require_snapshot(snap_id)
-            validate_install_destinations(snapshot, self.path_catalogue, self.settings.backup_path)
-            return build_installation_plan(snapshot, self.path_catalogue, clear_destination)
+            return installation_plan_for(SnapshotStorage.for_snapshot(snapshot, self.path_catalogue, self.settings), clear_destination)
 
     def install_with_result(
         self,
