@@ -159,9 +159,7 @@ def test_catalogue_integrity_verification_checks_stored_files_and_reports_progre
     )
 
     assert result is None
-    verification_updates = [
-        update for update in updates if update.phase == SnapshotOperationPhase.VERIFYING
-    ]
+    verification_updates = [update for update in updates if update.phase == SnapshotOperationPhase.VERIFYING]
     assert verification_updates
     assert verification_updates[0].progress == 0
     assert verification_updates[-1].progress == 100

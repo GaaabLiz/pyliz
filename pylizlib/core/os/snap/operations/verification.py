@@ -46,16 +46,11 @@ class SnapshotIntegrityVerifier:
         for association in self.storage.snapshot.directories:
             manifest = association.integrity_manifest
             if manifest is None:
-                raise SnapshotIntegrityError(
-                    f"Snapshot association '{association.folder_id}' has no integrity manifest and cannot be verified."
-                )
+                raise SnapshotIntegrityError(f"Snapshot association '{association.folder_id}' has no integrity manifest and cannot be verified.")
             validate_integrity_manifest(manifest)
-            file_bytes = sum(
-                cast(int, entry["size"])
-                for entry in manifest.values()
-                if entry["type"] == "file"
-            )
+            file_bytes = sum(cast(int, entry["size"]) for entry in manifest.values() if entry["type"] == "file")
             work.append((association, manifest, file_bytes))
+
             # One extra work unit ensures even empty associations advance the progress bar.
             total_work += file_bytes + 1
 
@@ -70,7 +65,14 @@ class SnapshotIntegrityVerifier:
             report_detail(association.folder_id)
 
             def report_bytes_hashed(bytes_hashed: int) -> None:
-                """Map one association's byte scan into the aggregate integer percentage."""
+                """Map one association's byte scan into the aggregate integer percentage.
+
+                Args:
+                    bytes_hashed (int): Cumulative file bytes hashed in this association.
+
+                Returns:
+                    None: The aggregate verification progress has been updated.
+                """
                 bounded_bytes = min(bytes_hashed, expected_bytes)
                 percentage = int((completed_work + bounded_bytes) * 100 / total_work)
                 report_progress(min(99, percentage))
@@ -91,6 +93,4 @@ class SnapshotIntegrityVerifier:
             details = "; ".join(failures[:10])
             if len(failures) > 10:
                 details += f"; and {len(failures) - 10} more association error(s)"
-            raise SnapshotIntegrityError(
-                f"Snapshot '{self.storage.snapshot.id}' failed integrity verification: {details}"
-            )
+            raise SnapshotIntegrityError(f"Snapshot '{self.storage.snapshot.id}' failed integrity verification: {details}")
