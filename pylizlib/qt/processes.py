@@ -8,6 +8,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
+from math import isfinite
 from pathlib import Path
 from time import monotonic
 
@@ -68,7 +69,37 @@ class CommandState(StrEnum):
 
 
 class ShellRunner:
-    """Run commands synchronously on the calling thread using a local Qt event loop."""
+    """Run commands synchronously with a configurable graceful-cancellation interval."""
+
+    def __init__(self, *, cancellation_grace_period_seconds: float = 0.5):
+        """Set how long POSIX commands may handle SIGTERM before they are forced down.
+
+        Args:
+            cancellation_grace_period_seconds (float): Seconds to wait after SIGTERM before forcing termination.
+                Zero forces termination immediately. The default preserves the historical half-second wait.
+
+        Raises:
+            TypeError: The interval is not a number.
+            ValueError: The interval is negative, infinite or NaN.
+        """
+        self.cancellation_grace_period_seconds = cancellation_grace_period_seconds
+
+    @property
+    def cancellation_grace_period_seconds(self) -> float:
+        """The active POSIX SIGTERM grace interval in seconds."""
+        return self._cancellation_grace_period_seconds
+
+    @cancellation_grace_period_seconds.setter
+    def cancellation_grace_period_seconds(self, seconds: float) -> None:
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+            raise TypeError("cancellation_grace_period_seconds must be a number.")
+        try:
+            value = float(seconds)
+        except OverflowError as error:
+            raise ValueError("cancellation_grace_period_seconds must be finite and non-negative.") from error
+        if not isfinite(value) or value < 0:
+            raise ValueError("cancellation_grace_period_seconds must be finite and non-negative.")
+        self._cancellation_grace_period_seconds = value
 
     def run(
         self,
@@ -83,7 +114,13 @@ class ShellRunner:
             raise RuntimeError("The Qt application must be initialized before running a command.")
         if is_cancelled is not None and is_cancelled():
             raise CommandCancelled("Script cancelled.")
-        return _CommandExecution(command, output, stream_output, is_cancelled).execute()
+        return _CommandExecution(
+            command,
+            output,
+            stream_output,
+            is_cancelled,
+            self.cancellation_grace_period_seconds,
+        ).execute()
 
     def run_sequence(
         self,
@@ -159,11 +196,13 @@ class _CommandExecution:
         output: Callable[[str], None] | None,
         stream_output: StreamSink | None,
         is_cancelled: StopRequested | None,
+        cancellation_grace_period_seconds: float,
     ):
         self.command = command
         self.output = output
         self.stream_output = stream_output
         self.is_cancelled = is_cancelled
+        self.cancellation_grace_period_seconds = cancellation_grace_period_seconds
         self.process = QProcess()
         self.arguments = _configure_process(self.process, command)
         self.loop = QEventLoop()
@@ -269,7 +308,10 @@ class _CommandExecution:
             except OSError:
                 pass
             else:
-                self.force_stop_at = now + 0.5
+                if self.cancellation_grace_period_seconds == 0:
+                    self._force_stop()
+                else:
+                    self.force_stop_at = now + self.cancellation_grace_period_seconds
                 return
         self._force_stop()
 

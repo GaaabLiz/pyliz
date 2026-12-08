@@ -19,6 +19,12 @@ widgets, and background tasks.
 and concurrent execution. `ResHandler` and the types in `domain/` handle
 graphical resources and themes.
 
+`ShellRunner` waits 0.5 seconds after sending SIGTERM to a cancelled POSIX
+command before forcing it down. Configure that interval for a runner with
+`ShellRunner(cancellation_grace_period_seconds=2.0)`; zero requests immediate
+force termination. The value also remains mutable so an application can update
+it when its settings change.
+
 To show the ETA at startup, pass an initial duration in seconds with
 `OperationInfo("Search", "Search files", estimated_duration=8.0)`. The estimate
 is recalibrated as tasks progress. Without an initial duration, the ETA appears
