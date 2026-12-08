@@ -50,6 +50,7 @@ class _CatalogueLease:
         lock (threading.RLock): Thread gate, reentrant only for the owning thread.
         depth (int): Number of nested internal calls holding this lease.
         owner (int | None): Owning thread identity, cleared on outermost context exit.
+        verify_root (Callable[[Path], None] | None): Remote identity check repeated around lock acquisition and publication.
         active_journals (set[Path]): Workspaces created by this invocation and excluded from implicit recovery.
     """
 
@@ -99,6 +100,8 @@ def catalogue_access(path_catalogue: Path, *, write: bool = True, allow_unavaila
         write (bool): True for mutations, export or backup; False only for metadata lookup and implicit recovery.
         allow_unavailable (bool): For switching away from a catalogue only. Do not create its root and retain
             the thread gate if native locking fails with a filesystem error.
+        verify_root (Callable[[Path], None] | None): Optional share and catalogue-identity check before and after locking.
+        provision (bool): Request creation permissions for missing sidecars during explicit initial provisioning.
 
     Yields:
         None: Execution under the thread gate and the native lock when the catalogue is accessible.
@@ -232,6 +235,8 @@ def _native_catalogue_access(root: Path, *, wait: bool, verify_root: Callable[[P
     Args:
         root (Path): Resolved catalogue root.
         wait (bool): Whether native contention should queue the request.
+        verify_root (Callable[[Path], None] | None): Optional remote-identity check around sidecar acquisition.
+        provision (bool): Request creation permissions for missing sidecars during explicit provisioning.
 
     Yields:
         None: Both sidecars are held in a fixed order for the duration of the operation.
@@ -265,7 +270,14 @@ def _native_catalogue_access(root: Path, *, wait: bool, verify_root: Callable[[P
 
 
 def verify_catalogue_publication() -> None:
-    """Recheck the mount of any remote catalogue held by this operation."""
+    """Recheck the mount of any remote catalogue held by this operation.
+
+    Returns:
+        None: All current-thread remote catalogue identity checks passed.
+
+    Raises:
+        OSError: A configured share or catalogue identity is no longer available or has changed.
+    """
     with _leases_gate:
         checks = [(lease.root, lease.verify_root) for lease in _leases.values() if lease.owner == threading.get_ident() and lease.verify_root]
     for root, verify in checks:
@@ -277,6 +289,7 @@ def register_active_journal(workspace: Path, *, catalogue: Path | None = None) -
 
     Args:
         workspace (Path): Newly created or explicitly recovered workspace below a held catalogue scope.
+        catalogue (Path | None): Exact catalogue scope owning the workspace; inferred from containment when omitted.
 
     Returns:
         None: The most specific held catalogue lease retains the workspace until the creating operation returns.

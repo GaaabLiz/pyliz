@@ -35,6 +35,7 @@ class SnapshotSyncPlan:
         snapshot_id (str): Snapshot whose associated folders will be replaced.
         sources (tuple[tuple[str, Path, int, int], ...]): Association IDs, source paths and filesystem identities.
         emptying_paths (tuple[Path, ...]): Sources that would clear a stored tree or remove all of its files.
+        revision (str | None): Snapshot metadata checksum captured with per-client source paths.
     """
 
     catalogue_path: Path
@@ -230,6 +231,9 @@ class SnapshotSynchronizer:
 
     def _plan_replacements(self, plan: SnapshotSyncPlan) -> list[SyncReplacement]:
         """Create the complete same-filesystem swap plan before copying sources.
+
+        Args:
+            plan (SnapshotSyncPlan): Confirmed per-client source paths and filesystem identities.
 
         Returns:
             list[SyncReplacement]: Ordered generated staging/backup/target plan; names are checked but not reserved

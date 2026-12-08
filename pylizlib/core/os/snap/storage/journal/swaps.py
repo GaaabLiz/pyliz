@@ -43,7 +43,19 @@ def _valid_identity(value: object) -> bool:
 
 
 def rename_and_sync(source: Path, target: Path, **options) -> None:
-    """Recheck remote identity before moving a journalled tree."""
+    """Recheck remote identity before moving a journalled tree.
+
+    Args:
+        source (Path): Existing entry to rename.
+        target (Path): Destination name for the entry.
+        options (dict[str, object]): Keyword options passed to the durable rename implementation.
+
+    Returns:
+        None: The rename and supported parent-directory syncs complete.
+
+    Raises:
+        OSError: Identity verification, rename, or a supported durability flush fails.
+    """
     verify_catalogue_publication()
     _rename_and_sync(source, target, **options)
 

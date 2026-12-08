@@ -55,6 +55,16 @@ class InstalledCopyRegistry:
         """Resolve this client's registry under the caller's catalogue lock.
 
         Explicit client state never falls back to the catalogue's legacy registry.
+
+        Args:
+            path_catalogue (Path): Catalogue whose local or profile-specific registry is selected.
+            settings (SnapshotSettings): Settings supplying the optional private client state directory.
+
+        Returns:
+            InstalledCopyRegistry: Registry bound to the selected catalogue and client scope.
+
+        Raises:
+            ValueError: The private state or identity path is invalid or redirected.
         """
         state = client_state_root(path_catalogue, settings)
         if state is None:

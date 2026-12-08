@@ -136,6 +136,7 @@ def publish_snapshot_tree(
         message_callback (MessageCallback | None): Optional status observer receiving one message string; its
             exceptions propagate according to the calling operation.
         operation (str): Operation name selecting recovery policy or identifying the operation in diagnostics.
+        omit_client_paths (bool): Preserve an existing client-mapping directory when replacing a snapshot tree.
 
     Returns:
         Path: Published catalogue snapshot path after staging and journal-driven directory renames.

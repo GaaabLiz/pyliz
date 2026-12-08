@@ -10,7 +10,14 @@ from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, Instal
 
 
 def installation_revision(storage: SnapshotStorage) -> str:
-    """Identify the captured generation independently of editable descriptions and installation dates."""
+    """Identify the captured generation independently of editable descriptions and installation dates.
+
+    Args:
+        storage (SnapshotStorage): Snapshot metadata whose captured generation is fingerprinted.
+
+    Returns:
+        str: SHA-256 digest of the snapshot identity, capture timestamps, and folder associations.
+    """
     metadata = json.loads(storage.metadata.read_bytes(storage.path_snapshot_json))
     generation = {key: metadata.get(key) for key in ("id", "date_created", "capture_started_at", "capture_completed_at")}
     generation["directories"] = metadata.get("directories", [])
@@ -18,7 +25,15 @@ def installation_revision(storage: SnapshotStorage) -> str:
 
 
 def complete_local_install(storage: SnapshotStorage, data: dict) -> None:
-    """Record the local installation and update only the shared last-used field."""
+    """Record the local installation and update only the shared last-used field.
+
+    Args:
+        storage (SnapshotStorage): Snapshot metadata and settings for the completed local installation.
+        data (dict): Journal payload containing installed destinations, metadata revision, and last-used time.
+
+    Returns:
+        None: Local installation records are written and matching shared metadata is updated.
+    """
     records = [InstalledCopy(item["folder_id"], Path(item["path"])) for item in data["installed_destinations"]]
     InstalledCopyRegistry.for_catalogue(storage.path_catalogue, storage.settings).register(storage.snapshot.id, records)
     if installation_revision(storage) != data["revision"]:

@@ -564,6 +564,7 @@ class SnapshotInstallationPlan:
         snapshot_id (str): Snapshot selected by the caller.
         associations (tuple[tuple[str, Path], ...]): Association IDs and destinations in order.
         clear_destination (bool): Replace entire roots when True, or merge when False.
+        revision (str | None): SHA-256 of the snapshot metadata confirmed with these paths, when client mappings apply.
     """
 
     catalogue_path: Path

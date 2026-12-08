@@ -70,6 +70,7 @@ class SnapshotTransactionJournal:
                 resolved-path policy.
             operation (str): Operation discriminator; determines which path and recovery policy applies.
             client_id (str | None): Owner profile of a local installation or removal.
+            catalogue (Path | None): Exact catalogue scope owning the workspace, when recovery has a wider scope.
             payload (dict | None): Persisted envelope retained by reference, including operation data and unknown
                 fields.
 
@@ -247,6 +248,7 @@ class SnapshotTransactionJournal:
         Args:
             storage (SnapshotStorage | None): Snapshot model, layout and metadata adapter; required for operations
                 using snapshot metadata.
+            client_context (tuple[Path, SnapshotSettings] | None): Catalogue and profile settings for local-only recovery.
 
         Returns:
             None: No return value; failure handling follows this operation's contract.
@@ -261,6 +263,7 @@ class SnapshotTransactionJournal:
         Args:
             storage (SnapshotStorage | None): Snapshot model, layout and metadata adapter; required for operations
                 using snapshot metadata.
+            client_context (tuple[Path, SnapshotSettings] | None): Catalogue and profile settings for local-only recovery.
 
         Returns:
             None: No return value; failure handling follows this operation's contract.

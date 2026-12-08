@@ -36,6 +36,7 @@ class SnapshotComparisonService:
             snapshot (Snapshot): Persisted snapshot loaded by the catalogue.
             catalogue_path (Path): Root containing the captured association trees.
             include_text_previews (bool): Generate unified previews in the folder report.
+            paths (dict[str, Path] | None): Current client's folder destinations; None uses saved origin paths.
 
         Returns:
             SnapshotComparisonReport: Deterministically ordered changes or scan errors for each folder.
@@ -68,6 +69,7 @@ class SnapshotComparisonService:
             catalogue_path (Path): Root containing the captured association trees.
             folder_id (str): Stable identifier of the associated folder.
             relative_path (str): POSIX relative path below the associated folder.
+            paths (dict[str, Path] | None): Current client's folder destinations; None uses the saved origin path.
 
         Returns:
             SnapshotFileComparison: Full aligned lines for text, or a status explaining their absence.
@@ -137,6 +139,7 @@ class SnapshotComparisonService:
             snapshot (Snapshot): Persisted snapshot owning the association.
             catalogue_path (Path): Root containing the catalogue entries.
             association (SnapDirAssociation): Association with a persisted physical storage name.
+            paths (dict[str, Path] | None): Current client's destinations keyed by folder ID, or None for origin paths.
 
         Returns:
             tuple[Path, Path]: Safe captured and local roots, in that order.

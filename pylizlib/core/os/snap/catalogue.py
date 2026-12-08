@@ -75,6 +75,7 @@ class SnapshotCatalogue:
         Args:
             path_catalogue (Path): The root directory path for the catalogue.
             settings (SnapshotSettings): Global settings to apply to snapshots in this catalogue.
+            remote_identity (RemoteCatalogueIdentity | None): Expected mounted share and persistent UUID.
 
         Returns:
             None: No return value.
@@ -1054,13 +1055,31 @@ class SnapshotCatalogue:
         self.install_with_result(snap, clear_destination=clear_destination, progress_callback=progress_callback, message_callback=message_callback)
 
     def get_client_paths(self, snap_id: str) -> dict[str, Path]:
-        """Return the current client's local paths keyed by snapshot folder ID."""
+        """Return the current client's local paths keyed by snapshot folder ID.
+
+        Args:
+            snap_id (str): Snapshot whose per-client mapping is requested.
+
+        Returns:
+            dict[str, Path]: Known local paths keyed by stable folder ID; absent mappings are omitted.
+        """
         with self._access(write=False):
             storage = SnapshotStorage.for_snapshot(self._require_snapshot(snap_id), self.path_catalogue, self.settings)
             return ClientPaths(storage).read()
 
     def set_client_paths(self, snap_id: str, paths: dict[str, Path]) -> None:
-        """Replace only the current client's folder mapping for a stored snapshot."""
+        """Replace only the current client's folder mapping for a stored snapshot.
+
+        Args:
+            snap_id (str): Snapshot whose per-client mapping is replaced.
+            paths (dict[str, Path]): Absolute local destinations keyed by stable folder ID.
+
+        Returns:
+            None: The complete supplied mapping is persisted atomically.
+
+        Raises:
+            ValueError: A mapping contains an unknown folder ID or an unsafe destination.
+        """
         with self._access():
             storage = SnapshotStorage.for_snapshot(self._require_snapshot(snap_id), self.path_catalogue, self.settings)
             ClientPaths(storage).write(paths)

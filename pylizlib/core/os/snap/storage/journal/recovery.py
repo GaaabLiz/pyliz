@@ -47,6 +47,8 @@ class SnapshotRecoveryService:
                 resolved-path policy.
             storage (SnapshotStorage | None): Snapshot model, layout and metadata adapter; required for operations
                 using snapshot metadata.
+            client_context (tuple[Path, SnapshotSettings] | None): Catalogue and profile settings used to recover
+                local-only journals when no shared SnapshotStorage is available.
 
         Returns:
             list[str]: Recovered operation names in workspace order; empty when no journal needed recovery. Recovery
@@ -159,6 +161,8 @@ class SnapshotRecoveryService:
             journal (SnapshotTransactionJournal): Live journal owning the workspace, durable state and cleanup.
             storage (SnapshotStorage | None): Snapshot model, layout and metadata adapter; required for operations
                 using snapshot metadata.
+            client_context (tuple[Path, SnapshotSettings] | None): Catalogue and profile settings used to recover
+                local-only journals when no shared SnapshotStorage is available.
 
         Returns:
             None: No return value; failure handling follows this operation's contract.

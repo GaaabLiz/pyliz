@@ -60,6 +60,7 @@ def assert_no_operational_storage(root: Path, *, allow_client_paths: bool = Fals
 
     Args:
         root (Path): Extracted catalogue or snapshot root; association descendants remain ordinary user content.
+        allow_client_paths (bool): Allow the library-owned client-mapping directory in a snapshot tree being restored.
 
     Returns:
         None: No direct child occupies a reserved operational namespace.

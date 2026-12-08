@@ -149,7 +149,18 @@ class RestorePlanner:
         return associations, origin_os
 
     def client_mapping(self, snapshot_id: str | None, associations: list[ArchivedAssociation]) -> dict[str, Path] | None:
-        """Resolve this client's archived folder IDs without falling back to archive paths."""
+        """Resolve this client's archived folder IDs without falling back to archive paths.
+
+        Args:
+            snapshot_id (str | None): Snapshot owning the mapping, when it still exists in the catalogue.
+            associations (list[ArchivedAssociation]): Archived folders that need a local destination.
+
+        Returns:
+            dict[str, Path] | None: Per-client destinations, or None for legacy catalogues without client state.
+
+        Raises:
+            ValueError: The snapshot or one of its local folder mappings is unavailable.
+        """
         if self.settings.client_state_directory is None:
             return None
         snapshot = self.lookup.get_by_id(snapshot_id) if snapshot_id else None

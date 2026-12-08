@@ -34,7 +34,15 @@ class RemoteIdentityUnavailable(RemoteCatalogueError):
 
 
 def _share_key(filesystem: str, source: str) -> tuple[str, str]:
-    """Normalize native SMB mount spelling while retaining the share path."""
+    """Normalize native SMB mount spelling while retaining the share path.
+
+    Args:
+        filesystem (str): Native filesystem label returned by the host.
+        source (str): Device or server/share string reported by the mount table.
+
+    Returns:
+        tuple[str, str]: Normalized protocol and source used for identity comparison.
+    """
     filesystem = filesystem.casefold()
     if filesystem in {"smb", "smbfs", "cifs"}:
         source = source.replace("\\", "/").rstrip("/")
@@ -47,7 +55,13 @@ def _share_key(filesystem: str, source: str) -> tuple[str, str]:
 
 @dataclass(frozen=True)
 class RemoteCatalogueIdentity:
-    """Expected protocol, share source, and persistent catalogue UUID."""
+    """Expected protocol, share source, and persistent catalogue UUID.
+
+    Attributes:
+        filesystem (str): Native filesystem or protocol label for the selected share.
+        source (str): Expected server/share or NFS export path.
+        catalogue_id (UUID): Persistent UUID stored in the catalogue identity marker.
+    """
 
     filesystem: str
     source: str
@@ -59,6 +73,17 @@ class RemoteCatalogueIdentity:
 
         Existing sidecars keep their permissions. Server ACLs and the process umask
         determine the actual access granted to other clients.
+
+        Args:
+            root (Path): Existing mounted share directory selected for the catalogue.
+            filesystem (str): Native filesystem or protocol label observed at ``root``.
+            source (str): Server/share or export path observed at ``root``.
+
+        Returns:
+            RemoteCatalogueIdentity: Verified protocol, source, and persisted catalogue UUID.
+
+        Raises:
+            OSError: The share identity cannot be verified or catalogue sidecars cannot be provisioned.
         """
         expected = cls(filesystem, source, UUID(int=0))
         with catalogue_access(root, verify_root=expected.verify_mount, provision=True):
@@ -66,7 +91,19 @@ class RemoteCatalogueIdentity:
             return cls(filesystem, source, UUID(identifier))
 
     def verify_mount(self, root: Path) -> None:
-        """Require the configured share before performing catalogue I/O."""
+        """Require the configured share before performing catalogue I/O.
+
+        Args:
+            root (Path): Mounted catalogue directory whose source should be checked.
+
+        Returns:
+            None: The path resolves to the configured existing share.
+
+        Raises:
+            RemoteCatalogueUnavailable: The configured directory is absent or inaccessible.
+            RemoteShareMismatch: A different share is mounted at the configured path.
+            RemoteIdentityUnavailable: The host cannot determine the mounted source.
+        """
         if not root.is_absolute():
             raise RemoteCatalogueUnavailable("The remote catalogue path must be absolute.")
         try:
@@ -83,7 +120,20 @@ class RemoteCatalogueIdentity:
             raise RemoteShareMismatch(f"Expected {self.filesystem} share '{self.source}' at '{root}'.")
 
     def verify(self, root: Path) -> None:
-        """Require the mounted share and existing catalogue marker."""
+        """Require the mounted share and existing catalogue marker.
+
+        Args:
+            root (Path): Mounted catalogue directory whose identity should be checked.
+
+        Returns:
+            None: The mount and persisted catalogue UUID match this identity.
+
+        Raises:
+            RemoteCatalogueUnavailable: The configured directory is absent or inaccessible.
+            RemoteShareMismatch: A different share is mounted at the configured path.
+            RemoteCatalogueMismatch: The marker is absent or contains a different UUID.
+            RemoteIdentityUnavailable: The mount or identity marker cannot be read safely.
+        """
         self.verify_mount(root)
         try:
             actual = SnapshotSerializer.read_text(root / CATALOGUE_ID_FILENAME)

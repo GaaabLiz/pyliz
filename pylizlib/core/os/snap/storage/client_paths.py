@@ -13,10 +13,26 @@ from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
 
 class ClientPaths:
-    """Read or replace this client's path mapping under the catalogue lock."""
+    """Read or replace this client's path mapping under the catalogue lock.
+
+    Attributes:
+        storage (SnapshotStorage): Snapshot layout and settings used for this profile's map.
+        directory (Path): Shared snapshot child directory containing client-specific mapping files.
+        path (Path): Mapping file identified by this local profile's stable client ID.
+    """
 
     def __init__(self, storage: SnapshotStorage):
-        """Bind to the stored snapshot and this profile’s mapping file."""
+        """Bind to the stored snapshot and this profile's mapping file.
+
+        Args:
+            storage (SnapshotStorage): Snapshot layout and settings for the mapping operation.
+
+        Returns:
+            None: The profile identity and mapping path are resolved.
+
+        Raises:
+            ValueError: No private client state directory is configured or the map directory is redirected.
+        """
         self.storage = storage
         identifier = client_identity(storage.path_catalogue, storage.settings)
         if identifier is None:
@@ -27,7 +43,14 @@ class ClientPaths:
         self.path = self.directory / f"{identifier}.json"
 
     def read(self) -> dict[str, Path]:
-        """Get this client's mapped paths for currently active folder IDs."""
+        """Get this client's mapped paths for currently active folder IDs.
+
+        Returns:
+            dict[str, Path]: Existing absolute mappings keyed by folder ID; absent mappings are omitted.
+
+        Raises:
+            ValueError: The persisted mapping is malformed or contains a relative path.
+        """
         try:
             values = json.loads(SnapshotSerializer.read_text(self.path))
         except FileNotFoundError:
@@ -37,7 +60,14 @@ class ClientPaths:
         return {folder.folder_id: Path(values[folder.folder_id]) for folder in self.storage.snapshot.directories if folder.folder_id in values}
 
     def require_all(self) -> dict[str, Path]:
-        """Resolve every active association or fail before touching local folders."""
+        """Resolve every active association or fail before touching local folders.
+
+        Returns:
+            dict[str, Path]: Complete validated destinations keyed by folder ID.
+
+        Raises:
+            ValueError: Any association lacks a mapping or destinations overlap protected storage.
+        """
         paths = self.read()
         missing = [folder.folder_id for folder in self.storage.snapshot.directories if folder.folder_id not in paths]
         if missing:
@@ -46,7 +76,18 @@ class ClientPaths:
         return paths
 
     def write(self, paths: Mapping[str, Path], *, staging_root: Path | None = None) -> None:
-        """Validate and atomically replace this client's mapping."""
+        """Validate and atomically replace this client's mapping.
+
+        Args:
+            paths (Mapping[str, Path]): Absolute destinations keyed by known folder IDs.
+            staging_root (Path | None): Optional transaction root used to stage the mapping with snapshot metadata.
+
+        Returns:
+            None: The serialized mapping is published at the selected root.
+
+        Raises:
+            ValueError: A key, destination, or protected-storage relationship is invalid.
+        """
         unknown = paths.keys() - {folder.folder_id for folder in self.storage.snapshot.directories}
         if unknown or any(not Path(path).is_absolute() for path in paths.values()):
             raise ValueError("Map known snapshot folder IDs to absolute local paths.")
@@ -64,7 +105,17 @@ class ClientPaths:
 
 
 def mapped_paths_for(storage: SnapshotStorage) -> dict[str, Path] | None:
-    """Resolve configured client paths, or indicate legacy origin-path behavior."""
+    """Resolve configured client paths, or indicate legacy origin-path behavior.
+
+    Args:
+        storage (SnapshotStorage): Snapshot layout and client settings for the operation.
+
+    Returns:
+        dict[str, Path] | None: Complete local mappings, or None when legacy origin paths apply.
+
+    Raises:
+        ValueError: A configured mapping is incomplete or has unsafe destinations.
+    """
     if storage.settings.client_state_directory is None:
         return None
     paths = ClientPaths(storage).require_all()

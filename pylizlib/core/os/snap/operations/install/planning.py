@@ -40,7 +40,15 @@ class InstallReplacement:
 
 
 def installation_plan_for(storage: SnapshotStorage, clear_destination: bool) -> SnapshotInstallationPlan:
-    """Resolve and validate the native destinations and capture the confirmed metadata revision."""
+    """Resolve and validate the native destinations and capture the confirmed metadata revision.
+
+    Args:
+        storage (SnapshotStorage): Snapshot layout, metadata and client settings for the installation.
+        clear_destination (bool): Replace entire destination roots when True, or merge when False.
+
+    Returns:
+        SnapshotInstallationPlan: Validated destinations bound to the current metadata revision.
+    """
     snapshot = storage.snapshot
     paths = mapped_paths_for(storage)
     validate_install_destinations(snapshot, storage.path_catalogue, storage.settings.backup_path, paths=paths)
@@ -55,6 +63,8 @@ def build_installation_plan(snapshot: Snapshot, catalogue_path: Path, clear_dest
         snapshot (Snapshot): Snapshot loaded under catalogue access.
         catalogue_path (Path): Catalogue containing the snapshot.
         clear_destination (bool): True for replacement, False for top-level merge.
+        paths (dict[str, Path] | None): Validated per-client destinations, or None to use saved origin paths.
+        revision (str | None): Metadata checksum captured with the per-client destination mapping.
 
     Returns:
         SnapshotInstallationPlan: Ordered paths bound to the selected catalogue, snapshot and mode.
@@ -75,6 +85,7 @@ def validate_install_destinations(snapshot: Snapshot, catalogue_path: Path, back
         snapshot (Snapshot): Persisted snapshot with its original OS and ordered associations.
         catalogue_path (Path): Catalogue root to keep outside the destinations.
         backup_path (Path | None): Configured backup directory to protect, even if automatic backups are disabled.
+        paths (dict[str, Path] | None): Per-client destinations to validate, or None for saved origin paths.
 
     Returns:
         None: All paths pass installation checks. Missing destination folders are allowed.
@@ -105,6 +116,7 @@ def plan_install_replacements(snapshot: Snapshot, *, paths: dict[str, Path] | No
 
     Args:
         snapshot (Snapshot): Snapshot with validated association destinations.
+        paths (dict[str, Path] | None): Per-client destinations keyed by folder ID, or None for saved origin paths.
 
     Returns:
         list[InstallReplacement]: Ordered target, staging, and backup paths checked for collisions.

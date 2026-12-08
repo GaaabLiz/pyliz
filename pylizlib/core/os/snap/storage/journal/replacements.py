@@ -276,6 +276,8 @@ class ReplacementValidator:
             storage (SnapshotStorage): Live snapshot model, settings, captured layout and protected metadata adapter
                 for this operation.
             workspace (Path): Private transaction directory owning staged metadata and relative edit entries.
+            local_paths (dict[str, Path] | None): Current client's live destinations keyed by folder ID; None uses
+                the saved origin paths.
 
         Returns:
             None: No return value.
