@@ -44,6 +44,7 @@ from pylizlib.core.os.snap.operations.transfers.service import CatalogueTransfer
 from pylizlib.core.os.snap.operations.verification import SnapshotIntegrityVerifier
 from pylizlib.core.os.snap.storage.catalogue import find_snapshot_directory
 from pylizlib.core.os.snap.storage.client_paths import ClientPaths, mapped_paths_for
+from pylizlib.core.os.snap.storage.client_state import client_state_root
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
 from pylizlib.core.os.snap.storage.remote import RemoteCatalogueIdentity
@@ -90,6 +91,8 @@ class SnapshotCatalogue:
             self.path_catalogue.mkdir(parents=True, exist_ok=True)
         else:
             remote_identity.verify(self.path_catalogue)
+            if client_state_root(self.path_catalogue, self.settings) is None:
+                raise ValueError("Remote catalogues require a private client state directory.")
 
     @staticmethod
     def _parse_backup_info(backup_path: Path) -> SnapshotBackupInfo:
