@@ -76,9 +76,11 @@ The installer creates this archive after staging the incoming copies. It
 checks the displaced copies against the archive before committing. A mismatch
 rolls back installation while the previous copies are still available.
 
-Completed installations record their published destinations in
-`.pyliz_installed_copies.json` at the catalogue root. This local file is not
-included in exports. `SnapshotCatalogue.get_removable_paths(id)` returns
+For shared catalogues, set `SnapshotSettings.client_state_directory` to an
+absolute directory in the client's local user profile. The installation registry
+is keyed by a persistent catalogue UUID and never reads the legacy shared file.
+Without this setting the catalogue-root registry retains its historical behavior.
+Neither registry is included in exports. `date_last_used` is catalogue-wide. `SnapshotCatalogue.get_removable_paths(id)` returns
 registered paths that still exist as real directories; `None` indicates a
 legacy snapshot with no verifiable installation history. Automatic removal
 refuses to proceed in that case because `date_last_used` does not identify

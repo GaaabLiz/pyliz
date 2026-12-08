@@ -272,7 +272,7 @@ class CatalogueTransferService:
         Returns:
             None: The staged tree has been published to the catalogue.
         """
-        InstalledCopyRegistry(self.path_catalogue).set(snapshot_id, [])
+        InstalledCopyRegistry.for_catalogue(self.path_catalogue, self.settings).set(snapshot_id, [])
 
         # ID-only batch entries are accepted without model validation when legacy migration is disabled.
         id_only = batch_metadata is not None and batch_metadata.keys() == {"id"}

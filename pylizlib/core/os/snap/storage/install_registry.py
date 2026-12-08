@@ -3,8 +3,10 @@
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import UUID, uuid4
 
 from pylizlib.core.os.paths.identity import same_filesystem_entry
+from pylizlib.core.os.snap.domain import SnapshotSettings
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 
 INSTALL_REGISTRY_FILENAME = ".pyliz_installed_copies.json"
@@ -46,6 +48,38 @@ class InstalledCopyRegistry:
             None: No return value.
         """
         self.path = Path(path_catalogue) / INSTALL_REGISTRY_FILENAME
+
+    @classmethod
+    def for_catalogue(cls, path_catalogue: Path, settings: SnapshotSettings) -> "InstalledCopyRegistry":
+        """Resolve this client's registry under the caller's catalogue lock.
+
+        Explicit client state never falls back to the catalogue's legacy registry.
+        """
+        state = settings.client_state_directory
+        if state is None:
+            return cls(path_catalogue)
+        state = Path(state)
+        if not state.is_absolute():
+            raise ValueError("The client state directory must be absolute.")
+        catalogue = path_catalogue.resolve()
+        state = state.resolve()
+        if state.is_relative_to(catalogue):
+            raise ValueError("The client state directory must be outside the catalogue.")
+
+        identity_path = catalogue / ".pyliz_catalogue_id"
+        try:
+            identifier = SnapshotSerializer.read_text(identity_path)
+        except FileNotFoundError:
+            identifier = uuid4().hex
+            SnapshotSerializer.write_text(identity_path, identifier)
+
+        canonical = UUID(identifier).hex
+        if identifier != canonical:
+            raise ValueError("The catalogue identity is not in canonical UUID format.")
+        directory = state / "catalogues" / canonical
+        if directory.resolve() != directory:
+            raise ValueError("The client installation registry directory cannot be redirected.")
+        return cls(directory)
 
     def get(self, snapshot_id: str, *, require_unique: bool = False) -> list[InstalledCopy] | None:
         """Read one snapshot's installed destinations, or None when untracked.
@@ -135,6 +169,7 @@ class InstalledCopyRegistry:
         Returns:
             None: The updated registry was written.
         """
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         SnapshotSerializer.write_text(self.path, json.dumps(data, ensure_ascii=False, indent=2))
 
     def _read(self) -> dict:

@@ -470,7 +470,7 @@ def recover_replacements(journal: SnapshotTransactionJournal, state: str, data: 
             _publish_new_metadata(journal, data, storage)
             if operation == "install" and "installed_destinations" in data:
                 records = [InstalledCopy(item["folder_id"], Path(item["path"])) for item in data["installed_destinations"]]
-                InstalledCopyRegistry(storage.path_catalogue).register(storage.snapshot.id, records)
+                InstalledCopyRegistry.for_catalogue(storage.path_catalogue, storage.settings).register(storage.snapshot.id, records)
             journal.set_state("committed")
         _cleanup_replacements(data)
         journal.cleanup()

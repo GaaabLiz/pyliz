@@ -93,7 +93,7 @@ class SnapshotLifecycle:
                 raise FileExistsError(f"Snapshot destination '{self.storage.path_snapshot}' already exists.")
 
             had_original = self.storage.path_snapshot.exists() or self.storage.path_snapshot.is_symlink()
-            install_registry = InstalledCopyRegistry(self.storage.path_catalogue)
+            install_registry = InstalledCopyRegistry.for_catalogue(self.storage.path_catalogue, self.storage.settings)
             if not had_original:
                 install_registry.set(self.storage.snapshot.id, [])
             journal = SnapshotTransactionJournal.begin(
@@ -155,7 +155,7 @@ class SnapshotLifecycle:
         report_phase(SnapshotOperationPhase.PUBLISHING)
         remove_directory_or_move_to_temp(self.storage.root_path(), message_callback=message_callback)
         try:
-            InstalledCopyRegistry(self.storage.path_catalogue).set(self.storage.snapshot.id, [])
+            InstalledCopyRegistry.for_catalogue(self.storage.path_catalogue, self.storage.settings).set(self.storage.snapshot.id, [])
         except Exception as error:
             logger.warning("Could not clear installed-copy history for deleted snapshot '%s': %s", self.storage.snapshot.id, error)
         logger.info("Deleted snapshot id=%s backup=%s", self.storage.snapshot.id, backup or "-")
@@ -192,7 +192,7 @@ class SnapshotLifecycle:
         duplicate.date_created = datetime.now()
         duplicate_path = self.storage.path_catalogue / duplicate.folder_name
         if not (duplicate_path.exists() or duplicate_path.is_symlink()):
-            InstalledCopyRegistry(self.storage.path_catalogue).set(duplicate.id, [])
+            InstalledCopyRegistry.for_catalogue(self.storage.path_catalogue, self.storage.settings).set(duplicate.id, [])
 
         def prepare_duplicate(staging_path: Path) -> None:
             """Write and validate cloned metadata before making the duplicate visible.

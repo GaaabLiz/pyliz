@@ -783,6 +783,8 @@ class SnapshotSettings:
         max_archive_entries (int | None): Maximum ZIP members including directories/manifests, default 1000000;
             None disables the bound.
         backup_compression_level (int): DEFLATE compression level from 0 to 9, default 6.
+        client_state_directory (Path | None): Client-private directory for installation state.
+            Supply a local, per-user directory when opening a shared catalogue.
 
     Notes:
         This is mutable live configuration. Changing metadata mode can replace copy_strategy with a wrapper or its
@@ -809,6 +811,7 @@ class SnapshotSettings:
     max_archive_uncompressed_bytes: int | None = DEFAULT_MAX_ARCHIVE_UNCOMPRESSED_BYTES
     max_archive_entries: int | None = DEFAULT_MAX_ARCHIVE_ENTRIES
     backup_compression_level: int = 6
+    client_state_directory: Path | None = None
 
     def __setattr__(self, name, value):
         """Assign a setting while keeping copy strategy and metadata mode synchronized.

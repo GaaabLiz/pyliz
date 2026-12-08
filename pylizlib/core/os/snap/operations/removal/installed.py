@@ -50,7 +50,7 @@ class InstalledCopyRemover:
         """
         logger.debug("Planning installed-copy removal snapshot=%s", self.storage.snapshot.id)
         recover_storage_transactions(self.storage)
-        registry = InstalledCopyRegistry(self.storage.path_catalogue)
+        registry = InstalledCopyRegistry.for_catalogue(self.storage.path_catalogue, self.storage.settings)
         targets = self._registered_targets(registry)
         if targets is None:
             logger.warning("Installed-copy history is unknown snapshot=%s", self.storage.snapshot.id)
@@ -83,7 +83,7 @@ class InstalledCopyRemover:
         """
         logger.info("Removing registered installed copies snapshot=%s", self.storage.snapshot.id)
         recover_storage_transactions(self.storage)
-        registry = InstalledCopyRegistry(self.storage.path_catalogue)
+        registry = InstalledCopyRegistry.for_catalogue(self.storage.path_catalogue, self.storage.settings)
         targets = self._registered_targets(registry)
         if targets is None:
             logger.error("Cannot remove installed copies: installation history is unknown snapshot=%s", self.storage.snapshot.id)

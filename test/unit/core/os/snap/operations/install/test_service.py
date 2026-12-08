@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from pylizlib.core.os.snap.domain import Snapshot
+from pylizlib.core.os.snap.domain import Snapshot, SnapshotSettings
 from pylizlib.core.os.snap.manager import SnapshotManager
 from pylizlib.core.os.snap.operations.install import SnapshotInstaller, SnapshotInstallMetadataError
 
@@ -52,6 +52,7 @@ def test_registry_failure_reports_its_own_publication_state(tmp_path, published)
     storage = SimpleNamespace(
         snapshot=model,
         path_catalogue=tmp_path / "catalogue",
+        settings=SnapshotSettings(),
         path_snapshot_json=tmp_path / "snapshot.json",
         metadata=SimpleNamespace(read_bytes=lambda path: b"new", write_bytes=lambda path, contents: None),
     )
