@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import TypeAlias
 
@@ -14,14 +15,20 @@ _SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
 class SnapshotIntegrityError(RuntimeError):
-    """Raised when copied snapshot contents do not match their manifest."""
+    """Raised when stored snapshot content cannot be confirmed against its manifest."""
 
 
-def build_integrity_manifest(root: Path) -> IntegrityManifest:
+def build_integrity_manifest(
+    root: Path,
+    *,
+    progress_callback: Callable[[int], None] | None = None,
+) -> IntegrityManifest:
     """Measure a completed stored tree using the shared strict SHA-256 scanner.
 
     Args:
         root (Path): Real association directory whose files and empty directories must be described.
+        progress_callback (Callable[[int], None] | None): Optional observer receiving cumulative bytes hashed during
+            the scan, including a final notification for empty trees. Observer exceptions propagate.
 
     Returns:
         IntegrityManifest: Relative path/type/byte-size/hash records, including the dot-root directory. This
@@ -33,7 +40,7 @@ def build_integrity_manifest(root: Path) -> IntegrityManifest:
     """
     return {
         relative: {"type": "directory" if digest == "directory" else "file", "size": size, "sha256": None if digest == "directory" else digest}
-        for relative, (digest, size) in fingerprint_tree(root).items()
+        for relative, (digest, size) in fingerprint_tree(root, progress_callback=progress_callback).items()
     }
 
 

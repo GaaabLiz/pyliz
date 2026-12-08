@@ -3,19 +3,27 @@
 import hashlib
 import os
 import stat
+from collections.abc import Callable
 from pathlib import Path
 
 from pylizlib.core.os.filesystem.tree import assert_no_symlinks, is_excluded_source_directory
 from pylizlib.core.os.filesystem.tree import is_link_or_junction as _is_link_or_junction
 
 
-def fingerprint_tree(root: Path) -> dict[str, tuple[str, int | str]]:
+def fingerprint_tree(
+    root: Path,
+    *,
+    progress_callback: Callable[[int], None] | None = None,
+) -> dict[str, tuple[str, int | str]]:
     """Fingerprint source files and directories, rejecting links and special files.
 
     This scan representation is distinct from the persisted integrity manifest.
 
     Args:
         root (Path): Root directory for the tree operation; link and existence policy is described above.
+        progress_callback (Callable[[int], None] | None): Optional observer receiving cumulative file bytes hashed
+            during this scan. It receives zero once before hashing and the final total after the scan, including for
+            empty trees. Observer exceptions propagate.
 
     Returns:
         dict[str, tuple[str, int | str]]: Relative path fingerprint preserving empty directories, file SHA-256
@@ -31,6 +39,9 @@ def fingerprint_tree(root: Path) -> dict[str, tuple[str, int | str]]:
         raise NotADirectoryError(f"Copy source '{root}' is not a real directory.")
 
     manifest: dict[str, tuple[str, int | str]] = {".": ("directory", 0)}
+    bytes_hashed = 0
+    if progress_callback is not None:
+        progress_callback(bytes_hashed)
     pending = [root]
     while pending:
         current = pending.pop()
@@ -51,7 +62,12 @@ def fingerprint_tree(root: Path) -> dict[str, tuple[str, int | str]]:
                     with Path(entry.path).open("rb") as file:
                         for chunk in iter(lambda: file.read(1024 * 1024), b""):
                             digest.update(chunk)
+                            bytes_hashed += len(chunk)
+                            if progress_callback is not None:
+                                progress_callback(bytes_hashed)
                     manifest[relative] = (digest.hexdigest(), entry.stat(follow_symlinks=False).st_size)
                 else:
                     raise ValueError(f"Verified copy does not accept special file '{entry.path}'.")
+    if progress_callback is not None:
+        progress_callback(bytes_hashed)
     return manifest

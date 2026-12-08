@@ -10,7 +10,13 @@ from unittest.mock import patch
 import pytest
 
 from pylizlib.core.data.gen import gen_random_string
-from pylizlib.core.os.snap import SnapshotCatalogueStatistics, SnapshotFileInfo
+from pylizlib.core.os.snap import (
+    SnapshotCatalogueStatistics,
+    SnapshotFileInfo,
+    SnapshotIntegrityError,
+    SnapshotOperationPhase,
+    run_snapshot_operation,
+)
 from pylizlib.core.os.snap.catalogue import SnapshotCatalogue
 from pylizlib.core.os.snap.domain import (
     SnapDirAssociation,
@@ -129,6 +135,80 @@ def test_snapshot_count_is_available_when_a_legacy_copy_is_missing(tmp_path):
     assert catalogue.get_snapshot_count() == 1
     with pytest.raises(FileNotFoundError):
         catalogue.get_statistics()
+
+
+def test_catalogue_integrity_verification_checks_stored_files_and_reports_progress(tmp_path):
+    """The public verification API checks stored bytes and reports live phase percentages."""
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "payload.bin").write_bytes(bytes(range(256)) * 8192)
+    catalogue = SnapshotCatalogue(tmp_path / "catalogue")
+    snapshot = Snapshot(
+        id="verify-me",
+        name="Integrity check",
+        desc="",
+        directories=[SnapDirAssociation(0, str(source), "stable-folder")],
+    )
+    catalogue.add(snapshot)
+    (source / "payload.bin").write_bytes(b"changed local source")
+    updates = []
+
+    result = run_snapshot_operation(
+        lambda: catalogue.verify_snapshot_integrity(snapshot.id),
+        on_update=updates.append,
+    )
+
+    assert result is None
+    verification_updates = [
+        update for update in updates if update.phase == SnapshotOperationPhase.VERIFYING
+    ]
+    assert verification_updates
+    assert verification_updates[0].progress == 0
+    assert verification_updates[-1].progress == 100
+
+
+def test_catalogue_integrity_verification_reports_corrupt_stored_content(tmp_path):
+    """A stored file whose digest differs from its manifest fails verification."""
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "payload.txt").write_text("captured bytes", encoding="utf-8")
+    catalogue = SnapshotCatalogue(tmp_path / "catalogue")
+    snapshot = Snapshot(
+        id="corrupt-me",
+        name="Corrupt snapshot",
+        desc="",
+        directories=[SnapDirAssociation(0, str(source), "stable-folder")],
+    )
+    catalogue.add(snapshot)
+    stored_root = catalogue.get_snap_directory_path(snapshot)
+    assert stored_root is not None
+    stored_file = stored_root / snapshot.directories[0].directory_name / "payload.txt"
+    stored_file.write_text("damaged bytes", encoding="utf-8")
+
+    with pytest.raises(SnapshotIntegrityError, match="payload.txt"):
+        catalogue.verify_snapshot_integrity(snapshot.id)
+
+
+def test_catalogue_integrity_verification_rejects_legacy_associations_without_manifests(tmp_path):
+    """Legacy content without a recorded manifest is not reported as successfully verified."""
+    source = tmp_path / "missing-origin"
+    catalogue = SnapshotCatalogue(tmp_path / "catalogue")
+    association = SnapDirAssociation(0, str(source), "legacy-folder")
+    snapshot = Snapshot(
+        id="legacy-verify",
+        name="Legacy snapshot",
+        desc="",
+        directories=[association],
+    )
+    snapshot_root = catalogue.path_catalogue / snapshot.id
+    snapshot_root.mkdir()
+    stored_root = snapshot_root / association.directory_name
+    stored_root.mkdir()
+    (stored_root / "payload.txt").write_text("legacy bytes", encoding="utf-8")
+    SnapshotSerializer.to_json(snapshot, snapshot_root / catalogue.settings.json_filename)
+
+    with pytest.raises(SnapshotIntegrityError, match="no integrity manifest"):
+        catalogue.verify_snapshot_integrity(snapshot.id)
 
 
 @pytest.mark.parametrize("root_link", [False, True])

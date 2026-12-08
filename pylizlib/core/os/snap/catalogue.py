@@ -41,6 +41,7 @@ from pylizlib.core.os.snap.operations.lifecycle import SnapshotLifecycle
 from pylizlib.core.os.snap.operations.removal.service import SnapshotRemovalService
 from pylizlib.core.os.snap.operations.sync import SnapshotSynchronizer, SnapshotSyncPlan
 from pylizlib.core.os.snap.operations.transfers.service import CatalogueTransferService
+from pylizlib.core.os.snap.operations.verification import SnapshotIntegrityVerifier
 from pylizlib.core.os.snap.storage.catalogue import find_snapshot_directory
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
@@ -499,6 +500,30 @@ class SnapshotCatalogue:
         """
         with self._access(write=False):
             return self._reader().load_snapshot_by_id(snap_id)
+
+    def verify_snapshot_integrity(self, snap_id: str) -> None:
+        """Verify the stored association trees against their captured manifests.
+
+        Args:
+            snap_id (str): ID of the snapshot stored in this catalogue.
+
+        Returns:
+            None: Every stored association matches its recorded integrity manifest.
+
+        Raises:
+            SnapshotIntegrityError: A manifest is missing or stored content differs from its manifest.
+            SnapshotBusyError: Another operation owns the catalogue, or an observer attempts a modifying call.
+            OSError: Stored content cannot be read completely.
+            ValueError: The snapshot or stored paths are invalid or unsafe.
+
+        Notes:
+            Verification reads the stored copies, not the current local source folders. Legacy associations without
+            an integrity manifest cannot be verified and cause SnapshotIntegrityError. Wrap this method with
+            run_snapshot_operation() to receive the live VERIFYING phase and percentage updates.
+        """
+        with self._access(write=False):
+            snapshot = self._require_snapshot(snap_id)
+            SnapshotIntegrityVerifier(self._storage(snapshot)).verify()
 
     def update_snapshot(
         self,

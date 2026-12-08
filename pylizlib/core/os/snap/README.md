@@ -156,6 +156,19 @@ the catalogue lock before removing anything. With
 system Trash; otherwise they are permanently deleted (the default). Backups
 published after the selection remain available.
 
+## Verify stored snapshot integrity
+
+Call `catalogue.verify_snapshot_integrity(snapshot_id)` to hash each archived
+association directory and compare its files, directories, sizes, and SHA-256
+digests with the manifest captured for that snapshot. The method reads the
+stored copies and does not inspect the current local source folders. It returns
+only when every association matches; a missing legacy manifest or any mismatch
+raises `SnapshotIntegrityError`.
+
+Run the method in a worker and wrap it with `run_snapshot_operation()` to
+receive the `VERIFYING` phase and byte-based percentage updates while files are
+being hashed. Empty associations also contribute to completion progress.
+
 ## Compare a snapshot with local files
 
 `catalogue.compare_snapshot_with_local(snapshot_id)` returns a
