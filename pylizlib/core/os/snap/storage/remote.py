@@ -8,6 +8,8 @@ from uuid import UUID
 
 from pylizlib.core.os.filesystem.mounts import get_mount_identity
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
+from pylizlib.core.os.snap.storage.client_state import stable_identity
+from pylizlib.core.os.snap.storage.coordination import catalogue_access
 from pylizlib.core.os.snap.storage.paths import CATALOGUE_ID_FILENAME
 
 
@@ -50,6 +52,18 @@ class RemoteCatalogueIdentity:
     filesystem: str
     source: str
     catalogue_id: UUID
+
+    @classmethod
+    def provision(cls, root: Path, *, filesystem: str, source: str) -> "RemoteCatalogueIdentity":
+        """Provision the marker and sidecars on an existing, verified share.
+
+        Existing sidecars keep their permissions. Server ACLs and the process umask
+        determine the actual access granted to other clients.
+        """
+        expected = cls(filesystem, source, UUID(int=0))
+        with catalogue_access(root, verify_root=expected.verify_mount, provision=True):
+            identifier = stable_identity(root / CATALOGUE_ID_FILENAME)
+            return cls(filesystem, source, UUID(identifier))
 
     def verify_mount(self, root: Path) -> None:
         """Require the configured share before performing catalogue I/O."""

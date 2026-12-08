@@ -35,3 +35,18 @@ def test_mountinfo_decodes_escaped_mountpoints():
     point, source = next(_linux_entries(r"4 2 0:12 / /media/my\040share rw - cifs //server/share rw"))
     assert point.as_posix() == "/media/my share"
     assert source == MountIdentity("cifs", "//server/share")
+
+
+def test_remote_provision_is_explicit_and_never_recreates_missing_lock(monkeypatch, tmp_path):
+    from pylizlib.core.os.snap.storage import remote
+    from pylizlib.core.os.snap.storage.coordination import CATALOGUE_RANGE_LOCK_FILENAME
+
+    monkeypatch.setattr(remote, "get_mount_identity", lambda _: MountIdentity("cifs", "//host/share"))
+    identity = RemoteCatalogueIdentity.provision(tmp_path, filesystem="smb", source="//host/share")
+    catalogue = SnapshotCatalogue(tmp_path, remote_identity=identity)
+    assert catalogue.get_all() == []
+    path = tmp_path / CATALOGUE_RANGE_LOCK_FILENAME
+    path.unlink()
+    with pytest.raises(FileNotFoundError):
+        catalogue.get_all()
+    assert not path.exists()

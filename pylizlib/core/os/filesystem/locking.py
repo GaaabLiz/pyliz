@@ -33,18 +33,20 @@ class FileLock:
         path (Path): Stable sidecar path, opened without truncating its existing contents.
     """
 
-    def __init__(self, path: Path, *, byte_range: bool = False):
+    def __init__(self, path: Path, *, byte_range: bool = False, create_mode: int | None = 0o600):
         """Bind a lock sidecar without opening or modifying it.
 
         Args:
             path (Path): File used exclusively for coordination; links and non-regular files are rejected.
             byte_range (bool): Use the cross-platform protocol locking exactly the first byte.
+            create_mode (int | None): Initial permissions before umask, or None to require an existing file.
 
         Returns:
             None: Acquisition occurs on context entry.
         """
         self.path = Path(path)
         self._byte_range = byte_range
+        self._create_mode = create_mode
         self._descriptor: int | None = None
         self._identity: tuple[int, int] | None = None
 
@@ -75,7 +77,10 @@ class FileLock:
                     identity = (current.st_dev, current.st_ino)
                     if any(lock._identity == identity for lock in _active_locks):
                         raise FileLockBusyError("File lock is already held by this process.")
-            descriptor = os.open(self.path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+            if self._create_mode is not None:
+                flags |= os.O_CREAT
+            descriptor = os.open(self.path, flags, self._create_mode or 0)
             try:
                 opened = os.fstat(descriptor)
                 if not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1:
