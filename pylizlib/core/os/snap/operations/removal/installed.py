@@ -11,6 +11,7 @@ from pylizlib.core.os.filesystem.tree import is_link_or_junction
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.domain import SnapDirAssociation
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
+from pylizlib.core.os.snap.storage.archives.contents import verify_displaced_sources
 from pylizlib.core.os.snap.storage.client_state import client_state_root
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
@@ -63,13 +64,20 @@ class InstalledCopyRemover:
         return paths
 
     @coordinated("storage.path_catalogue")
-    def remove_installed_copies(self, message_callback=None, *, expected_paths: Collection[Path] | None = None) -> Path | None:
+    def remove_installed_copies(
+        self,
+        message_callback=None,
+        *,
+        expected_paths: Collection[Path] | None = None,
+        verify_backup: bool = False,
+    ) -> Path | None:
         """Back up and remove only destinations recorded by a completed installation.
 
         Args:
             message_callback (MessageCallback | None): Optional status observer receiving one message string; its
                 exceptions propagate according to the calling operation.
             expected_paths (Collection[Path] | None): Exact confirmed destinations to check under the removal lock.
+            verify_backup (bool): Compare the published archive with each live destination before removal.
 
         Returns:
             Path | None: Published backup path, or None when there are no registered local copies to remove.
@@ -81,6 +89,7 @@ class InstalledCopyRemover:
             NotADirectoryError: A registered destination is no longer a real directory.
             SnapshotIncompleteError: A selected directory cannot be completely backed up; nothing is removed.
             ValueError: Backup storage is not configured, a target is unsafe, or the confirmed path set differs.
+            SourceChangedError: A live directory differs from its published backup; no directory is removed.
         """
         logger.info("Removing registered installed copies snapshot=%s", self.storage.snapshot.id)
         recover_storage_transactions(self.storage)
@@ -105,6 +114,12 @@ class InstalledCopyRemover:
         backup_associations = self._backup_associations(targets)
         backup = SnapshotArchiveService(self.storage).create_backup_for_associations(backup_path, "beforeRemove", backup_associations, message_callback)
         logger.info("Published installed-copy removal backup snapshot=%s archive=%s targets=%s", self.storage.snapshot.id, backup, len(targets))
+        if verify_backup:
+            verify_displaced_sources(
+                backup,
+                {association.directory_name: Path(association.original_path) for association in backup_associations},
+                subject="Installed folder",
+            )
         self._remove_targets(registry, targets, message_callback)
         logger.info("Removed registered installed copies snapshot=%s targets=%s", self.storage.snapshot.id, len(targets))
         return backup

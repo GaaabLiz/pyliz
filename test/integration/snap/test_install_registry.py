@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from pylizlib.core.os.snap import SnapshotCatalogue, SnapshotSettings
+from pylizlib.core.os.snap.copy_strategy import SourceChangedError
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopyRegistry
 
 
@@ -64,6 +65,36 @@ def test_remove_rejects_destinations_installed_after_confirmation(snapshot_works
     assert catalogue.remove_installed_copies_with_result(snapshot.id, expected_paths=refreshed).backup_path is not None
     assert not first.exists()
     assert not second.exists()
+
+
+def test_verified_installed_copy_backup_cancels_removal_when_contents_changed(snapshot_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = snapshot_workspace / "installed"
+    target.mkdir()
+    (target / "payload").write_text("current", encoding="utf-8")
+    backups = snapshot_workspace / "backups"
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", SnapshotSettings(backup_path=backups))
+    snapshot = catalogue.create_snapshot(snap_id="verified", name="Verified", directory_paths=[target])
+    catalogue.install(snapshot)
+    registry = InstalledCopyRegistry(catalogue.path_catalogue)
+
+    def report_mismatch(*_args, **_kwargs):
+        raise SourceChangedError("installed folder differs from backup")
+
+    monkeypatch.setattr(
+        "pylizlib.core.os.snap.operations.removal.installed.verify_displaced_sources",
+        report_mismatch,
+    )
+
+    with pytest.raises(SourceChangedError, match="differs from backup"):
+        catalogue.remove_installed_copies_with_result(
+            snapshot.id,
+            expected_paths=[target],
+            verify_backup=True,
+        )
+
+    assert target.is_dir()
+    assert registry.get(snapshot.id) is not None
+    assert catalogue.get_backup_count() == 1
 
 
 @pytest.mark.parametrize("interrupted", [False, True], ids=["reported_error", "interrupted"])

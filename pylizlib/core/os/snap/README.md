@@ -110,6 +110,9 @@ After prompting the user with `get_removable_paths()`, pass the confirmed paths
 as `expected_paths` to `remove_installed_copies_with_result()`. The library checks
 that the set matches the actual removal plan under the catalogue lock before
 creating a backup or deleting any directory.
+Pass `verify_backup=True` to compare each registered destination with its
+published archive before removal. A mismatch cancels removal and leaves the
+directories in place; the already-published backup remains available for review.
 
 When the user explicitly selects the snapshot's local associations, use
 `get_associated_paths_for_removal()` and pass the confirmed list as

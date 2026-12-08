@@ -976,6 +976,7 @@ class SnapshotCatalogue:
         message_callback: MessageCallback | None = None,
         *,
         expected_paths: Collection[Path] | None = None,
+        verify_backup: bool = False,
     ) -> SnapshotOperationResult:
         """Remove registered copies and report the backup of their current state.
 
@@ -984,12 +985,14 @@ class SnapshotCatalogue:
             message_callback (MessageCallback | None): Optional status observer.
             expected_paths (Collection[Path] | None): Exact set previously confirmed by the caller. None uses the
                 current registered destinations without a separate confirmation.
+            verify_backup (bool): Compare the published archive with the live directories before removal.
 
         Returns:
             SnapshotOperationResult: Published backup path, or no path when there are no copies to remove.
 
         Raises:
             ValueError: A snapshot with confirmed destinations is missing or its removable paths have changed.
+            SourceChangedError: A live directory differs from its published backup; removal is cancelled.
         """
         with self._access():
             snap = self.get_by_id(snap_id)
@@ -999,7 +1002,11 @@ class SnapshotCatalogue:
                 logger.warning(f"Snapshot with ID '{snap_id}' not found. Cannot remove installed copies.")
                 return SnapshotOperationResult(None)
             storage = self._storage(snap)
-            backup = SnapshotRemovalService(storage).installed_copies.remove_installed_copies(message_callback=message_callback, expected_paths=expected_paths)
+            backup = SnapshotRemovalService(storage).installed_copies.remove_installed_copies(
+                message_callback=message_callback,
+                expected_paths=expected_paths,
+                verify_backup=verify_backup,
+            )
             return SnapshotOperationResult(backup)
 
     def get_removable_paths(self, snap_id: str) -> list[Path] | None:
