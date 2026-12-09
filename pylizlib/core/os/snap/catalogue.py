@@ -25,6 +25,7 @@ from pylizlib.core.os.snap.domain import (
     SnapshotOperationResult,
     SnapshotRestorePlan,
     SnapshotSettings,
+    SnapshotSyncResult,
     SnapshotUpdateResult,
     validate_directory_component,
 )
@@ -887,20 +888,26 @@ class SnapshotCatalogue:
         message_callback: MessageCallback | None = None,
         *,
         expected_plan: SnapshotSyncPlan | None = None,
-    ) -> SnapshotOperationResult:
-        """Capture current associated folders and report the automatic backup.
+        backup_before_update: bool = False,
+    ) -> SnapshotSyncResult:
+        """Capture local folders and report any pre-update archives.
 
         Args:
             snap_id (str): ID of the snapshot whose stored copies are updated.
             message_callback (MessageCallback | None): Optional status observer.
-            expected_plan (SnapshotSyncPlan | None): Previously confirmed plan, required to empty a populated copy.
+            expected_plan (SnapshotSyncPlan | None): Previously confirmed plan, required to empty a populated
+                copy.
+            backup_before_update (bool): Archive existing live folders and the stored snapshot before copying.
 
         Returns:
-            SnapshotOperationResult: Published backup path when a backup was created.
+            SnapshotSyncResult: Published stored-snapshot and local-folder archives, if created.
         """
         with self._access():
-            backup = self._synchronizer(snap_id).apply_catalogue_sync(message_callback, expected_plan=expected_plan)
-            return SnapshotOperationResult(backup)
+            return self._synchronizer(snap_id).apply_catalogue_sync(
+                message_callback,
+                expected_plan=expected_plan,
+                backup_before_update=backup_before_update,
+            )
 
     def get_associated_paths_for_removal(self, snap_id: str) -> list[Path]:
         """List the existing local directories associated with a snapshot for removal confirmation.

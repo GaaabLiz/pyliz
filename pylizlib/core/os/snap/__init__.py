@@ -41,6 +41,7 @@ from pylizlib.core.os.snap.domain import (
     SnapshotRestoreTarget,
     SnapshotSettings,
     SnapshotSortKey,
+    SnapshotSyncResult,
     SnapshotTextDiffRow,
     SnapshotUpdateResult,
 )
@@ -119,6 +120,7 @@ __all__ = [
     "SnapshotCatalogueStatistics",
     "SnapshotFileInfo",
     "SnapshotOperationResult",
+    "SnapshotSyncResult",
     "SnapshotUpdateResult",
     "SnapshotSearchReport",
     "SnapshotCatalogueImportReport",

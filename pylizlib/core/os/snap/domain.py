@@ -595,6 +595,18 @@ class SnapshotOperationResult:
 
 
 @dataclass(frozen=True)
+class SnapshotSyncResult(SnapshotOperationResult):
+    """Report archives created before a local update.
+
+    Attributes:
+        backup_path (Path | None): Archive of the stored snapshot version.
+        local_backup_path (Path | None): Archive of existing live association folders.
+    """
+
+    local_backup_path: Path | None = None
+
+
+@dataclass(frozen=True)
 class SnapshotUpdateResult(SnapshotOperationResult):
     """Report a saved snapshot update and its automatic backup.
 
