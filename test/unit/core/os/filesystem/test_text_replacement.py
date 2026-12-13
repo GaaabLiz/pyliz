@@ -167,3 +167,34 @@ def test_planning_rejects_symlink_targets(tmp_path):
 
     with pytest.raises((OSError, ValueError)):
         plan_replacement([link])
+
+
+def test_publication_observer_receives_staged_and_original_identities(tmp_path):
+    target = tmp_path / "file.txt"
+    target.write_text("old")
+    observed = []
+
+    def before(intent):
+        assert intent.path.read_text() == "old"
+        assert intent.staged_path.read_text() == "new"
+        assert os.path.samestat(intent.original, target.stat())
+        assert os.path.samestat(intent.staged, intent.staged_path.stat())
+        observed.append(intent)
+
+    [change] = replace_text_files([target], lambda _: "new", max_size=64, before_publish=before)
+    assert len(observed) == 1
+    assert observed[0].recovery_path == change.recovery_path
+    assert target.read_text() == "new"
+    assert change.recovery_path.read_text() == "old"
+
+
+def test_publication_observer_can_cancel_before_exchange(tmp_path):
+    target = tmp_path / "file.txt"
+    target.write_text("old")
+
+    def stop(_intent):
+        raise ValueError("cancelled")
+
+    with pytest.raises(ValueError, match="cancelled"):
+        replace_text_files([target], lambda _: "new", max_size=64, before_publish=stop)
+    assert target.read_text() == "old"
