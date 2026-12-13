@@ -198,3 +198,15 @@ def test_publication_observer_can_cancel_before_exchange(tmp_path):
     with pytest.raises(ValueError, match="cancelled"):
         replace_text_files([target], lambda _: "new", max_size=64, before_publish=stop)
     assert target.read_text() == "old"
+
+
+def test_publication_observer_rechecks_target_after_callback(tmp_path):
+    target = tmp_path / "file.txt"
+    target.write_text("old")
+
+    def concurrent_change(_intent):
+        target.write_text("another writer")
+
+    with pytest.raises(ValueError, match="changed"):
+        replace_text_files([target], lambda _: "new", max_size=64, before_publish=concurrent_change)
+    assert target.read_text() == "another writer"
