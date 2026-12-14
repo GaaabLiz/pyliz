@@ -12,6 +12,8 @@ from uuid import uuid4
 
 from pylizlib.core.os.filesystem.atomic import AtomicFile
 from pylizlib.core.os.paths.safety import assert_no_link_components
+from pylizlib.core.os.snap.storage.coordination import verify_catalogue_publication
+from pylizlib.core.os.snap.storage.metadata import MetadataFile
 from pylizlib.core.os.snap.storage.paths import CLIENT_PATHS_DIRECTORY
 
 _IDENTITY_FILE = ".snapshot-instance"
@@ -19,6 +21,7 @@ _IDENTITY_FILE = ".snapshot-instance"
 
 def _directory(root: Path) -> Path:
     """Return the checked private snapshot state directory, creating it if needed."""
+    verify_catalogue_publication()
     directory = Path(root) / CLIENT_PATHS_DIRECTORY
     assert_no_link_components(directory)
     directory.mkdir(mode=0o700, exist_ok=True)
@@ -67,7 +70,7 @@ def ensure_snapshot_identity(root: Path) -> str:
         return existing
     directory = _directory(root)
     identity = uuid4().hex
-    AtomicFile.write_bytes(directory / _IDENTITY_FILE, identity.encode("ascii"))
+    MetadataFile.write_bytes(directory / _IDENTITY_FILE, identity.encode("ascii"))
     return identity
 
 
@@ -85,5 +88,5 @@ def reset_staged_snapshot_identity(root: Path) -> str:
     assert_no_link_components(path)
     path.unlink(missing_ok=True)
     identity = uuid4().hex
-    AtomicFile.write_bytes(path, identity.encode("ascii"))
+    MetadataFile.write_bytes(path, identity.encode("ascii"))
     return identity
