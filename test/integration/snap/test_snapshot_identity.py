@@ -44,3 +44,16 @@ def test_duplicate_and_restore_receive_new_identities(snapshot_workspace: Path) 
     assert catalogue.snapshot_identity(duplicate.id, provision=True) != original_id
     catalogue.restore_backup(archive)
     assert catalogue.snapshot_identity("same") != original_id
+
+
+def test_identity_survives_association_update(snapshot_workspace: Path) -> None:
+    first, second = snapshot_workspace / "first", snapshot_workspace / "second"
+    first.mkdir()
+    second.mkdir()
+    (first / "file.txt").write_text("first")
+    (second / "file.txt").write_text("second")
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue")
+    snapshot = catalogue.create_snapshot(snap_id="same", name="Original", directory_paths=[first])
+    identity = catalogue.snapshot_identity("same", provision=True)
+    catalogue.update_snapshot_with_result("same", directory_paths=[second], expected_snapshot=snapshot)
+    assert catalogue.snapshot_identity("same") == identity
