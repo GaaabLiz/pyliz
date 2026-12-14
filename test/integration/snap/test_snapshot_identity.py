@@ -10,8 +10,10 @@ def test_identity_survives_edits_but_changes_after_recreation(snapshot_workspace
     original = catalogue.create_snapshot(snap_id="same", name="Original", directory_paths=[])
     identity = catalogue.snapshot_identity("same", provision=True)
     assert identity and catalogue.snapshot_identity("same", provision=True) == identity
-    catalogue.update_snapshot_with_result("same", name="Updated", expected_snapshot=original)
+    other_client = SnapshotCatalogue(catalogue.path_catalogue)
+    other_client.update_snapshot_with_result("same", name="Updated", expected_snapshot=original)
     assert catalogue.snapshot_identity("same") == identity
+    assert other_client.snapshot_identity("same") == identity
     updated = catalogue.get_by_id("same")
     catalogue.delete(updated)
     catalogue.create_snapshot(snap_id="same", name="Replacement", directory_paths=[])
