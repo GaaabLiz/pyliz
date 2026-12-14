@@ -49,6 +49,7 @@ from pylizlib.core.os.snap.storage.client_state import client_state_root
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
 from pylizlib.core.os.snap.storage.remote import RemoteCatalogueIdentity
+from pylizlib.core.os.snap.storage.snapshot_identity import ensure_snapshot_identity, read_snapshot_identity
 
 if TYPE_CHECKING:
     from pylizlib.core.os.snap.searcher import SnapshotSearchParams, SnapshotSearchReport
@@ -514,6 +515,32 @@ class SnapshotCatalogue:
         """
         with self._access(write=False):
             return self._reader().load_snapshot_by_id(snap_id)
+
+    def snapshot_identity(self, snap_id: str, *, provision: bool = False) -> str | None:
+        """Read a snapshot incarnation token under the catalogue lock.
+
+        Provisioning gives an older snapshot a token if none exists. Reads used
+        to verify a previously captured token must leave ``provision`` false,
+        so a missing token is never mistaken for the original snapshot.
+
+        Args:
+            snap_id (str): Functional ID of the current snapshot.
+            provision (bool): Persist an identity for a legacy snapshot if absent.
+
+        Returns:
+            str | None: Stable identity, or None when absent or the snapshot is missing.
+
+        Raises:
+            ValueError: Identity storage is malformed or unsafe.
+        """
+        with self._access():
+            snapshot = self.get_by_id(snap_id)
+            if snapshot is None:
+                return None
+            root = find_snapshot_directory(self.path_catalogue, snapshot, self.settings)
+            if root is None:
+                return None
+            return ensure_snapshot_identity(root) if provision else read_snapshot_identity(root)
 
     def verify_snapshot_integrity(self, snap_id: str) -> None:
         """Verify the stored association trees against their captured manifests.

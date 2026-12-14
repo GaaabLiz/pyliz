@@ -769,3 +769,17 @@ data. Keep sidecar ACLs writable by the intended group. Provisioning requests
 `0660` on POSIX subject to umask; it never replaces or chmods existing sidecars.
 A permission failure requires fixing ACLs on the server. Lock exclusion on a
 local filesystem does not establish exclusion over SMB or NFS.
+
+### Snapshot incarnation identity
+
+`snapshot_identity(id, provision=True)` captures a catalogue-local opaque token
+for the currently stored snapshot. Repeated reads retain that token across
+metadata and association edits. `snapshot_identity(id)` never creates a token:
+callers checking a previously captured event must treat a missing or different
+token as unverified. A deleted and recreated snapshot has no previous token;
+a restored or replaced tree receives a fresh token if a token was present.
+Tokens live in `.pyliz_client_paths`, are excluded from portable archives, and
+are never taken from an imported snapshot. All clients sharing a catalogue must
+run an identity-aware version to rely on this check during replacement. This
+identity does not make filesystem or remote-lock guarantees stronger than the
+underlying server and mount.

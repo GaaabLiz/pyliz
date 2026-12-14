@@ -13,6 +13,7 @@ from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.coordination import catalogue_access, observer_callback
 from pylizlib.core.os.snap.storage.journal.swaps import publish_snapshot_replacement
 from pylizlib.core.os.snap.storage.paths import CLIENT_PATHS_DIRECTORY, assert_no_operational_storage, get_snapshot_path, validate_snapshot_root
+from pylizlib.core.os.snap.storage.snapshot_identity import reset_staged_snapshot_identity
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_pending_transactions
 from pylizlib.core.os.snap.storage.tree import assert_destination_outside_source, assert_no_symlinks
 
@@ -106,6 +107,8 @@ def publish_staged_snapshot_tree(journal: SnapshotTransactionJournal, destinatio
     if had_original and (client_paths.exists() or client_paths.is_symlink()):
         assert_no_symlinks(client_paths)
         shutil.copytree(client_paths, journal.workspace / "snapshot" / CLIENT_PATHS_DIRECTORY)
+    if (journal.workspace / "snapshot" / CLIENT_PATHS_DIRECTORY).exists():
+        reset_staged_snapshot_identity(journal.workspace / "snapshot")
     publish_snapshot_replacement(journal)
 
 
