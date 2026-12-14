@@ -45,6 +45,7 @@ def test_current_public_declarations_remain_compatible():
         "SnapshotCatalogueStatistics",
         "SnapshotFileInfo",
         "SnapshotOperationResult",
+        "SnapshotSyncResult",
         "SnapshotUpdateResult",
         "SnapshotSearchReport",
         "SnapshotCatalogueImportReport",
