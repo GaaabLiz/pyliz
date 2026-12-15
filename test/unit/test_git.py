@@ -53,3 +53,16 @@ def test_common_locations_are_checked_when_path_is_missing(monkeypatch, tmp_path
     monkeypatch.setattr("pylizlib.core.os.git._common_locations", lambda: (executable,))
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout="git version 2.45\n"))
     assert resolve_git() == executable
+
+
+def test_non_utf8_git_output_is_rejected(monkeypatch, tmp_path):
+    executable = tmp_path / "git"
+    executable.write_text("test")
+    executable.chmod(0o755)
+
+    def bad_output(*args, **kwargs):
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid")
+
+    monkeypatch.setattr(subprocess, "run", bad_output)
+    with pytest.raises(GitUnavailableError):
+        resolve_git(str(executable))

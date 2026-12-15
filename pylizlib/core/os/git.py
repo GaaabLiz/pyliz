@@ -39,7 +39,7 @@ def _check_git(candidate: Path, timeout: float) -> bool:
             timeout=timeout,
             check=False,
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, UnicodeError, subprocess.SubprocessError):
         return False
     return result.returncode == 0 and result.stdout.startswith("git version ")
 
