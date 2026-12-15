@@ -43,3 +43,13 @@ def test_wrong_or_timed_out_executable_is_rejected(monkeypatch, tmp_path):
     monkeypatch.setattr(subprocess, "run", timeout)
     with pytest.raises(GitUnavailableError):
         resolve_git(str(executable))
+
+
+def test_common_locations_are_checked_when_path_is_missing(monkeypatch, tmp_path):
+    executable = tmp_path / "git"
+    executable.write_text("test")
+    executable.chmod(0o755)
+    monkeypatch.setattr("pylizlib.core.os.git.shutil.which", lambda name: None)
+    monkeypatch.setattr("pylizlib.core.os.git._common_locations", lambda: (executable,))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout="git version 2.45\n"))
+    assert resolve_git() == executable

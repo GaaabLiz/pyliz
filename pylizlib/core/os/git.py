@@ -8,6 +8,7 @@ silently replaced by another executable found on PATH.
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -15,25 +16,19 @@ class GitUnavailableError(RuntimeError):
     """Git is missing, cannot be executed, or did not identify itself as Git."""
 
 
-def resolve_git(configured: str = "", *, timeout: float = 5.0) -> Path:
-    """Return a verified Git executable, using PATH only when no path is set.
+def _common_locations():
+    """Return conventional installation paths for the current platform."""
+    if sys.platform == "win32":
+        roots = (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"))
+        return tuple(Path(root) / "Git" / "cmd" / "git.exe" for root in roots if root)
+    if sys.platform == "darwin":
+        return (Path("/opt/homebrew/bin/git"), Path("/usr/local/bin/git"), Path("/usr/bin/git"))
+    return (Path("/usr/local/bin/git"), Path("/usr/bin/git"))
 
-    ``configured`` must be an absolute executable path when provided. The
-    version probe uses fixed arguments and a timeout; it does not inspect a
-    repository or invoke a shell.
-    """
-    value = configured.strip()
-    if value:
-        candidate = Path(value).expanduser()
-        if not candidate.is_absolute():
-            raise GitUnavailableError("The configured Git path must be absolute")
-    else:
-        found = shutil.which("git")
-        if found is None:
-            raise GitUnavailableError("Git was not found on PATH")
-        candidate = Path(found)
+
+def _check_git(candidate: Path, timeout: float) -> bool:
     if not candidate.is_file() or not os.access(candidate, os.X_OK):
-        raise GitUnavailableError("The Git executable is unavailable or not executable")
+        return False
     try:
         result = subprocess.run(
             [str(candidate), "--version"],
@@ -44,8 +39,32 @@ def resolve_git(configured: str = "", *, timeout: float = 5.0) -> Path:
             timeout=timeout,
             check=False,
         )
-    except (OSError, subprocess.SubprocessError) as error:
-        raise GitUnavailableError("The Git executable could not be checked") from error
-    if result.returncode != 0 or not result.stdout.startswith("git version "):
-        raise GitUnavailableError("The selected executable did not identify itself as Git")
-    return candidate
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 and result.stdout.startswith("git version ")
+
+
+def resolve_git(configured: str = "", *, timeout: float = 5.0) -> Path:
+    """Return verified Git, preferring a manual path, PATH, then common locations.
+
+    A manually configured path must be absolute and never falls back to another
+    executable. The fixed version probe uses no shell or repository contents.
+    """
+    value = configured.strip()
+    if value:
+        candidate = Path(value).expanduser()
+        if not candidate.is_absolute():
+            raise GitUnavailableError("The configured Git path must be absolute")
+        if _check_git(candidate, timeout):
+            return candidate
+        raise GitUnavailableError("The configured Git executable is unavailable")
+    found = shutil.which("git")
+    candidates = ((Path(found),) if found else ()) + _common_locations()
+    checked = set()
+    for candidate in candidates:
+        if candidate in checked:
+            continue
+        checked.add(candidate)
+        if _check_git(candidate, timeout):
+            return candidate
+    raise GitUnavailableError("Git is unavailable on this computer")
