@@ -38,9 +38,7 @@ def test_duplicate_and_restore_receive_new_identities(snapshot_workspace: Path) 
     catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", SnapshotSettings(backup_path=backups))
     snapshot = catalogue.create_snapshot(snap_id="same", name="Original", directory_paths=[])
     original_id = catalogue.snapshot_identity("same", provision=True)
-    archive = SnapshotManager(snapshot, catalogue.path_catalogue, catalogue.settings).create_backup(
-        backups, "test", BackupType.SNAPSHOT_DIRECTORY
-    )
+    archive = SnapshotManager(snapshot, catalogue.path_catalogue, catalogue.settings).create_backup(backups, "test", BackupType.SNAPSHOT_DIRECTORY)
     catalogue.duplicate_by_id("same")
     duplicate = next(item for item in catalogue.get_all() if item.id != "same")
     assert catalogue.snapshot_identity(duplicate.id, provision=True) != original_id
