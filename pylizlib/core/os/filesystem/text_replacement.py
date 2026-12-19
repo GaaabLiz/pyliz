@@ -223,7 +223,10 @@ def _verify_prepared_files(prepared: Sequence[_PreparedReplacement]) -> None:
 
 
 def _publish_batch(
-    prepared: Sequence[_PreparedReplacement], target_count: int, max_size: int, recovery_prefix: str,
+    prepared: Sequence[_PreparedReplacement],
+    target_count: int,
+    max_size: int,
+    recovery_prefix: str,
     before_publish: Callable[[PublicationIntent], None] | None = None,
 ) -> tuple[ReplacementChange, ...]:
     """Publish prepared files in order with details about any partial result.
