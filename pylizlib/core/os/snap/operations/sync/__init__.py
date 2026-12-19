@@ -127,16 +127,10 @@ class SnapshotSynchronizer:
             backup_path = settings.backup_path
             snapshot_backup = None
             local_backup = None
-            if backup_path is not None and (
-                settings.bck_before_modify_enabled or backup_before_update
-            ):
-                snapshot_backup = SnapshotArchiveService(self.storage).create_backup(
-                    backup_path, "beforeUpdateLocal", BackupType.SNAPSHOT_DIRECTORY
-                )
+            if backup_path is not None and (settings.bck_before_modify_enabled or backup_before_update):
+                snapshot_backup = SnapshotArchiveService(self.storage).create_backup(backup_path, "beforeUpdateLocal", BackupType.SNAPSHOT_DIRECTORY)
             if backup_path is not None and backup_before_update:
-                local_backup = SnapshotArchiveService(
-                    self.storage
-                ).create_backup_for_existing_associations(backup_path, "beforeUpdateLocal")
+                local_backup = SnapshotArchiveService(self.storage).create_backup_for_existing_associations(backup_path, "beforeUpdateLocal")
             self.update_associated_dirs_from_system(
                 message_callback=message_callback,
                 expected_plan=plan,
