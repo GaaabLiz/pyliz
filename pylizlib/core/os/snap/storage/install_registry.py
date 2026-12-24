@@ -23,6 +23,7 @@ class InstalledCopy:
         folder_id (str): Stable association identity recorded at install time.
         path (Path): Absolute lexical destination published by the installer.
         state (str): ``installed`` or ``removing``; pending removals are hidden from automatic retry.
+        installation_id (str): Generation assigned by the completed install, or empty for legacy records.
     """
 
     folder_id: str
@@ -128,6 +129,7 @@ class InstalledCopyRegistry:
         Args:
             snapshot_id (str): Snapshot identity used as the registry key.
             records (list[InstalledCopy]): Destinations confirmed by the completed installation.
+            installation_id (str): Generation to assign to each registered destination.
 
         Returns:
             None: No return value.

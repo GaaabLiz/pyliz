@@ -548,6 +548,14 @@ class SnapshotCatalogue:
 
         Legacy records lack a generation and cannot verify an installation event.
         The lookup uses this client's registry and the catalogue lock.
+
+        Args:
+            snap_id (str): Snapshot identity owning the installed folder.
+            folder_id (str): Association identity recorded during installation.
+            path (Path): Destination path whose ownership and generation are checked.
+
+        Returns:
+            str | None: Installation generation, or None when ownership cannot be verified.
         """
         with self._access(write=False):
             registry = InstalledCopyRegistry.for_catalogue(self.path_catalogue, self.settings)

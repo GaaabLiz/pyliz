@@ -20,10 +20,18 @@ _IDENTITY_FILE = ".snapshot-instance"
 
 
 def _directory(root: Path) -> Path:
-    """Return the checked shared client-mapping directory, creating it if needed."""
+    """Return the checked shared client-mapping directory, creating it if needed.
+
+    Args:
+        root (Path): Snapshot tree whose client-mapping directory is being accessed.
+
+    Returns:
+        Path: Existing or newly created shared client-mapping directory.
+    """
     verify_catalogue_publication()
     directory = Path(root) / CLIENT_PATHS_DIRECTORY
     assert_no_link_components(directory)
+
     # Match ClientPaths.write so a shared catalogue's umask and ACLs apply.
     directory.mkdir(exist_ok=True)
     assert_no_link_components(directory)
