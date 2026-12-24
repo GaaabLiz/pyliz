@@ -425,7 +425,9 @@ class SnapshotInstaller:
         self.storage.snapshot.date_last_used = last_used
         try:
             registry_records = [InstalledCopy(record["folder_id"], Path(record["path"])) for record in journal.payload["payload"].get("installed_destinations", [])]
-            InstalledCopyRegistry.for_catalogue(self.storage.path_catalogue, self.storage.settings).register(self.storage.snapshot.id, registry_records)
+            InstalledCopyRegistry.for_catalogue(self.storage.path_catalogue, self.storage.settings).register(
+                self.storage.snapshot.id, registry_records, installation_id=journal.payload["payload"].get("installation_id", "")
+            )
         except Exception as error:
             metadata_published, durability_confirmed = _adapter_publication_flags(error)
             metadata_error = SnapshotInstallMetadataError(metadata_published, durability_confirmed)

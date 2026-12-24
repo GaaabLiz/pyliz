@@ -1,7 +1,7 @@
 """Persist the live destinations installed by snapshots in the local catalogue."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from pylizlib.core.os.paths.identity import same_filesystem_entry
@@ -28,6 +28,7 @@ class InstalledCopy:
     folder_id: str
     path: Path
     state: str = "installed"
+    installation_id: str = ""
 
 
 class InstalledCopyRegistry:
@@ -92,7 +93,7 @@ class InstalledCopyRegistry:
         raw_records = data["snapshots"].get(snapshot_id)
         if raw_records is None:
             return None
-        records = [InstalledCopy(record["folder_id"], Path(record["path"]), record.get("state", "installed")) for record in raw_records]
+        records = [InstalledCopy(record["folder_id"], Path(record["path"]), record.get("state", "installed"), record.get("installation_id", "")) for record in raw_records]
         if require_unique:
             for owner, destinations in data["snapshots"].items():
                 if owner == snapshot_id:
@@ -121,7 +122,7 @@ class InstalledCopyRegistry:
         data["snapshots"][snapshot_id] = self._encode(records)
         self._write(data)
 
-    def register(self, snapshot_id: str, records: list[InstalledCopy]) -> None:
+    def register(self, snapshot_id: str, records: list[InstalledCopy], *, installation_id: str = "") -> None:
         """Transfer the installed destinations to the snapshot in one registry write.
 
         Args:
@@ -139,7 +140,7 @@ class InstalledCopyRegistry:
         snapshots = data["snapshots"]
         for owner, destinations in snapshots.items():
             snapshots[owner] = [destination for destination in destinations if not any(same_filesystem_entry(record.path, destination["path"]) for record in records)]
-        snapshots.setdefault(snapshot_id, []).extend(self._encode(records))
+        snapshots.setdefault(snapshot_id, []).extend(self._encode([replace(record, installation_id=installation_id) for record in records]))
         self._write(data)
 
     @staticmethod
@@ -152,7 +153,10 @@ class InstalledCopyRegistry:
         Returns:
             list[dict[str, str]]: JSON-compatible destination records.
         """
-        return [{"folder_id": record.folder_id, "path": record.path.as_posix(), "state": record.state} for record in records]
+        return [
+            {"folder_id": record.folder_id, "path": record.path.as_posix(), "state": record.state, **({"installation_id": record.installation_id} if record.installation_id else {})}
+            for record in records
+        ]
 
     def _write(self, data: dict) -> None:
         """Publish the entire registry atomically.
@@ -201,6 +205,8 @@ class InstalledCopyRegistry:
                 folder_id, raw_path = record.get("folder_id"), record.get("path")
                 if not isinstance(folder_id, str) or not folder_id or not isinstance(raw_path, str) or not raw_path:
                     raise ValueError(f"Installed-copy registry '{self.path}' contains an invalid destination entry.")
+                if not isinstance(record.get("installation_id", ""), str):
+                    raise ValueError(f"Installed-copy registry '{self.path}' contains an invalid installation ID.")
                 path = Path(raw_path)
                 state = record.get("state", "installed")
                 if not isinstance(state, str) or state not in {"installed", "removing"}:

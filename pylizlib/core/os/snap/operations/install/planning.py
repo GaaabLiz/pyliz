@@ -6,6 +6,7 @@ import shutil
 import stat
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 
 from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.log.pylizLogger import logger
@@ -199,6 +200,7 @@ def build_install_journal_payload(replacements: list[InstallReplacement], stagin
     """
     payload = {
         "entries": [],
+        "installation_id": uuid4().hex,
         "staging_roots": [path.as_posix() for path in staging_roots],
         "clear_destination": clear_destination,
         "installed_destinations": [{"folder_id": replacement.folder_id, "path": replacement.install_loc.as_posix()} for replacement in replacements],

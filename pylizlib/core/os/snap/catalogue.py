@@ -48,6 +48,7 @@ from pylizlib.core.os.snap.storage.client_paths import ClientPaths, mapped_paths
 from pylizlib.core.os.snap.storage.client_state import client_state_root
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
+from pylizlib.core.os.snap.storage.install_registry import InstalledCopyRegistry
 from pylizlib.core.os.snap.storage.remote import RemoteCatalogueIdentity
 from pylizlib.core.os.snap.storage.snapshot_identity import ensure_snapshot_identity, read_snapshot_identity
 
@@ -541,6 +542,20 @@ class SnapshotCatalogue:
             if root is None:
                 return None
             return ensure_snapshot_identity(root) if provision else read_snapshot_identity(root)
+
+    def installation_identity(self, snap_id: str, folder_id: str, path: Path) -> str | None:
+        """Return the current generation for an installed folder owned by this snapshot.
+
+        Legacy records lack a generation and cannot verify an installation event.
+        The lookup uses this client's registry and the catalogue lock.
+        """
+        with self._access(write=False):
+            registry = InstalledCopyRegistry.for_catalogue(self.path_catalogue, self.settings)
+            records = registry.get(snap_id, require_unique=True) or ()
+            return next(
+                (record.installation_id for record in records if record.folder_id == folder_id and record.path == path and record.state == "installed" and record.installation_id),
+                None,
+            )
 
     def verify_snapshot_integrity(self, snap_id: str) -> None:
         """Verify the stored association trees against their captured manifests.
