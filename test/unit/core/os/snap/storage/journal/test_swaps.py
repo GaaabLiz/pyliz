@@ -1,5 +1,6 @@
 """Check conflict detection and resumable rollback across journal versions."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -89,6 +90,59 @@ def test_rollback_rechecks_the_entry_it_parked(replacement_plan, monkeypatch):
     assert (destination / "foreign").read_text() == "new data"
     assert (backup / "content").read_text() == "original"
     assert journal.path.is_file()
+
+
+def test_recovery_preserves_modified_published_tree_and_original_backup(replacement_plan):
+    scope, journal, entries = replacement_plan
+    swaps.publish_replacements(journal)
+    destination = Path(entries[0]["destination"])
+    backup = Path(entries[0]["backup"])
+    (destination / "content").write_text("modified after publication")
+
+    with pytest.raises(TransactionRecoveryError, match="published content changed"):
+        recover_pending_transactions(scope)
+
+    assert (destination / "content").read_text() == "modified after publication"
+    assert (backup / "content").read_text() == "original"
+    assert journal.path.is_file()
+
+
+@pytest.mark.parametrize("entry_type", ["file", "directory"])
+def test_rollback_detects_same_inode_content_change(tmp_path, entry_type):
+    destination = tmp_path / "destination"
+    stage = tmp_path / "stage"
+    backup = tmp_path / "backup"
+    if entry_type == "directory":
+        destination.mkdir()
+        stage.mkdir()
+        (destination / "content").write_text("original")
+        (stage / "content").write_text("incoming")
+    else:
+        destination.write_text("original")
+        stage.write_text("incoming")
+    entry: ReplacementEntry = {
+        "folder_id": "test",
+        "destination": str(destination),
+        "stage": str(stage),
+        "backup": str(backup),
+        "had_original": True,
+    }
+    swap = swaps.ReplacementSwap(entry)
+    entry["publication"] = swap.record()
+    swap = swaps.ReplacementSwap(entry, content_tracked=True)
+    swap.publish()
+    published_path = destination / "content" if entry_type == "directory" else destination
+    published_stat = published_path.stat()
+    published_path.write_text("user modification")
+    if entry_type == "file":
+        os.utime(published_path, ns=(published_stat.st_atime_ns, published_stat.st_mtime_ns))
+
+    with pytest.raises(TransactionRecoveryError, match="published content changed"):
+        swap.rollback()
+
+    assert published_path.read_text() == "user modification"
+    original_path = backup / "content" if entry_type == "directory" else backup
+    assert original_path.read_text() == "original"
 
 
 def test_rollback_resumes_partial_staging_cleanup(replacement_plan, monkeypatch):

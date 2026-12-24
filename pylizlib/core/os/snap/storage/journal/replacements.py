@@ -218,7 +218,15 @@ def _complete_replacements(journal: SnapshotTransactionJournal, data: dict, *, c
     Returns:
         None: When each live copy meets its recovery policy.
     """
-    swaps = [ReplacementSwap(entry, tracked=journal.tracks_publication, portable=journal.portable_swap) for entry in data["entries"]]
+    swaps = [
+        ReplacementSwap(
+            entry,
+            tracked=journal.tracks_publication,
+            portable=journal.portable_swap,
+            content_tracked=journal.tracks_content,
+        )
+        for entry in data["entries"]
+    ]
     for swap in swaps:
         swap.complete(committed=committed)
 
@@ -495,7 +503,7 @@ def recover_replacements(journal: SnapshotTransactionJournal, state: str, data: 
                 _publish_new_metadata(journal, data, storage)
             if operation == "install" and not data.get("local_install") and "installed_destinations" in data:
                 records = [InstalledCopy(item["folder_id"], Path(item["path"])) for item in data["installed_destinations"]]
-                InstalledCopyRegistry.for_catalogue(storage.path_catalogue, storage.settings).register(storage.snapshot.id, records)
+                InstalledCopyRegistry.for_catalogue(storage.path_catalogue, storage.settings).register(storage.snapshot.id, records, installation_id=data.get("installation_id", ""))
             journal.set_state("committed")
         _cleanup_replacements(data)
         journal.cleanup()

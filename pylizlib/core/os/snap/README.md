@@ -532,21 +532,26 @@ cannot be read or an expected copy is missing, recovery stops and preserves
 the journal and available copies rather than proceeding with ambiguous data.
 Previous copies are deleted only after the journal records the commit.
 
-Current journals use format v4. Catalogue-level and snapshot-level workspaces
+Current journals use format v5. Catalogue-level and snapshot-level workspaces
 identify their scopes relative to the catalogue, and synchronization records
 its staging and destination names relative to the snapshot. Shared swaps
 compare the recorded entry's identity within that scope even when a new
 mount assigns a different device number. Filesystems must expose a consistent
 file ID and modification time for recovery from another mount. If identity
 cannot be verified, recovery preserves the journal and the available copies.
+Tracked v5 swaps also record SHA-256 fingerprints for staged files and complete
+directory trees. If content at the published inode changes before an
+uncommitted swap is recovered, recovery leaves that version at the destination,
+keeps the original backup, and retains the journal for review. Version 4
+journals remain readable with their earlier identity-only checks.
 
 A journal that targets local folders records the initiating computer.
 Installation, associated-folder removal and associated-folder restore require
 that computer to resume an interrupted operation. A different computer reports
 the unresolved journal without applying its local paths or discarding it.
 
-Version 2 edit journals and version 3 tracked swaps remain readable in their
-original absolute scopes. Edits record their rollback stages so a second
+Version 2 edit journals, version 3 tracked swaps, and version 4 portable
+journals remain readable. Edits record their rollback stages so a second
 interruption can resume moving the original entries back without discarding
 entries that have already been restored. Swap records identify the original
 and the staged copy before publication so recovery can preserve both copies
@@ -559,7 +564,7 @@ at its path, retains the original backup, and reports both paths. Move the
 conflicting entry to a safe location to allow the journal's recorded decision
 to resume. Ambiguous v1 swaps are retained for review because those journals
 lack publication identities. Use a library version that understands the
-journal format when resuming work. Older readers reject v4 journals.
+journal format when resuming work. Older readers reject v5 journals.
 
 Swap renames require native no-overwrite support on the destination volume.
 When the filesystem cannot provide it, the operation fails and preserves the
@@ -769,3 +774,23 @@ data. Keep sidecar ACLs writable by the intended group. Provisioning requests
 `0660` on POSIX subject to umask; it never replaces or chmods existing sidecars.
 A permission failure requires fixing ACLs on the server. Lock exclusion on a
 local filesystem does not establish exclusion over SMB or NFS.
+
+### Snapshot incarnation identity
+
+`snapshot_identity(id, provision=True)` captures a catalogue-local opaque token
+for the currently stored snapshot. Repeated reads retain that token across
+metadata and association edits. `snapshot_identity(id)` never creates a token:
+callers checking a previously captured event must treat a missing or different
+token as unverified. A deleted and recreated snapshot has no previous token;
+a restored or replaced tree receives a fresh token if a token was present.
+Tokens live in `.pyliz_client_paths`, are excluded from portable archives, and
+are never taken from an imported snapshot. Identity provisioning creates the
+mapping directory with the same permissions as mapping writes, subject to the
+process umask and inherited ACLs. Existing directory permissions are preserved.
+For shared POSIX catalogues, ensure the intended clients can traverse the
+directory, read the token and write their mappings. An administrator may need
+to repair permissions on directories previously created as `0700`.
+All clients sharing a catalogue must run an identity-aware version to rely on
+this check during replacement. This
+identity does not make filesystem or remote-lock guarantees stronger than the
+underlying server and mount.

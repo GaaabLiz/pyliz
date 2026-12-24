@@ -321,7 +321,7 @@ def _records_with_state(records: list[InstalledCopy], target: InstalledCopy, sta
         list[InstalledCopy]: Updated records in their original order.
     """
     identity = (target.folder_id, target.path)
-    return [InstalledCopy(record.folder_id, record.path, state) if (record.folder_id, record.path) == identity else record for record in records]
+    return [InstalledCopy(record.folder_id, record.path, state, record.installation_id) if (record.folder_id, record.path) == identity else record for record in records]
 
 
 def _records_without_copy(records: list[InstalledCopy], target: InstalledCopy) -> list[InstalledCopy]:

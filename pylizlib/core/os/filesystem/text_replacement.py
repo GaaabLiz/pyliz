@@ -51,6 +51,27 @@ class ReplacementChange:
 
 
 @dataclass(frozen=True)
+class PublicationIntent:
+    """Filesystem identities needed to inspect an interrupted publication.
+
+    Attributes:
+        path (Path): Destination that will be exchanged.
+        recovery_path (Path): Location where the replaced entry will be retained.
+        staged_path (Path): Location of the replacement before exchange.
+        original (os.stat_result): Original destination identity.
+        staged (os.stat_result): Staged replacement identity.
+        parent (os.stat_result): Destination parent identity.
+    """
+
+    path: Path
+    recovery_path: Path
+    staged_path: Path
+    original: os.stat_result
+    staged: os.stat_result
+    parent: os.stat_result
+
+
+@dataclass(frozen=True)
 class _PreparedReplacement:
     """A staged replacement with the identity needed at publication.
 
@@ -72,14 +93,14 @@ class _PreparedReplacement:
 class PublicationError(ValueError):
     """Publication encountered a conflict and retained the previous file."""
 
-    def __init__(self, path: Path, recovery_path: Path, published: bool, cause: Exception):
+    def __init__(self, path: Path, recovery_path: Path, published: bool, cause: BaseException):
         """Describe the state of a failed publication.
 
         Args:
             path (Path): Destination being replaced.
             recovery_path (Path): Retained previous file.
             published (bool): Whether the replacement was already published.
-            cause (Exception): Underlying error.
+            cause (BaseException): Underlying error.
 
         Returns:
             None: Details are exposed on the exception.
@@ -95,13 +116,13 @@ class PublicationError(ValueError):
 class PartialReplacementError(ValueError):
     """An edit failed after the batch had already started publishing."""
 
-    def __init__(self, path: Path, changes: Sequence[ReplacementChange], cause: Exception):
+    def __init__(self, path: Path, changes: Sequence[ReplacementChange], cause: BaseException):
         """Describe failed and completed destinations in a batch.
 
         Args:
             path (Path): Destination whose edit failed.
             changes (Sequence[ReplacementChange]): Previous successfully published edits.
-            cause (Exception): Underlying error.
+            cause (BaseException): Underlying error.
 
         Returns:
             None: Details are exposed on the exception.
@@ -141,6 +162,7 @@ def replace_text_files(
     recovery_prefix: str = ".pyliz-replacement-",
     protected: Sequence[Path] = (),
     confirmed_targets: Sequence[ReplacementTarget] | None = None,
+    before_publish: Callable[[PublicationIntent], None] | None = None,
 ) -> tuple[ReplacementChange, ...]:
     """Stage every edit before publishing and retain each original file.
 
@@ -151,6 +173,9 @@ def replace_text_files(
         recovery_prefix (str): Prefix for private sibling recovery directories.
         protected (Sequence[Path]): Entries and directories excluded from editing.
         confirmed_targets (Sequence[ReplacementTarget] | None): Expected target identities.
+        before_publish (Callable[[PublicationIntent], None] | None): Called after staging and
+            immediately before exchange. The caller may durably record identities or reject the
+            edit. If it raises, the target remains unchanged and the staged file is cleaned up.
 
     Returns:
         tuple[ReplacementChange, ...]: Published changes and recovery locations.
@@ -173,7 +198,7 @@ def replace_text_files(
                 prepared.append(item)
 
         _verify_prepared_files(prepared)
-        return _publish_batch(prepared, len(paths), max_size, recovery_prefix)
+        return _publish_batch(prepared, len(paths), max_size, recovery_prefix, before_publish)
 
 
 def _verify_prepared_files(prepared: Sequence[_PreparedReplacement]) -> None:
@@ -198,7 +223,13 @@ def _verify_prepared_files(prepared: Sequence[_PreparedReplacement]) -> None:
         _require_current_file(item.path, item.original, item.parent)
 
 
-def _publish_batch(prepared: Sequence[_PreparedReplacement], target_count: int, max_size: int, recovery_prefix: str) -> tuple[ReplacementChange, ...]:
+def _publish_batch(
+    prepared: Sequence[_PreparedReplacement],
+    target_count: int,
+    max_size: int,
+    recovery_prefix: str,
+    before_publish: Callable[[PublicationIntent], None] | None = None,
+) -> tuple[ReplacementChange, ...]:
     """Publish prepared files in order with details about any partial result.
 
     Args:
@@ -206,6 +237,7 @@ def _publish_batch(prepared: Sequence[_PreparedReplacement], target_count: int, 
         target_count (int): Number of selected targets, including unchanged targets.
         max_size (int): Maximum original size used in digest verification.
         recovery_prefix (str): Prefix for sibling recovery directories.
+        before_publish (Callable[[PublicationIntent], None] | None): Pre-exchange observer.
 
     Returns:
         tuple[ReplacementChange, ...]: Published edits.
@@ -213,8 +245,11 @@ def _publish_batch(prepared: Sequence[_PreparedReplacement], target_count: int, 
     changes = []
     for item in prepared:
         try:
-            previous = _publish_file(item, max_size, recovery_prefix)
-        except (OSError, ValueError) as error:
+            if before_publish is None:
+                previous = _publish_file(item, max_size, recovery_prefix)
+            else:
+                previous = _publish_file(item, max_size, recovery_prefix, before_publish)
+        except Exception as error:
             if target_count == 1:
                 raise
             raise PartialReplacementError(item.path, changes, error) from error
@@ -329,13 +364,14 @@ def _bounded_digest(path: Path, max_size: int) -> bytes:
         return sha256(source.read(max_size + 1)).digest()
 
 
-def _publish_file(item: _PreparedReplacement, max_size: int, recovery_prefix: str) -> Path:
+def _publish_file(item: _PreparedReplacement, max_size: int, recovery_prefix: str, before_publish: Callable[[PublicationIntent], None] | None = None) -> Path:
     """Exchange the staged file and retain the original beside the destination.
 
     Args:
         item (_PreparedReplacement): Staged replacement.
         max_size (int): Maximum original size.
         recovery_prefix (str): Prefix for the recovery directory.
+        before_publish (Callable[[PublicationIntent], None] | None): Pre-exchange observer.
 
     Returns:
         Path: Path of the retained original.
@@ -350,6 +386,9 @@ def _publish_file(item: _PreparedReplacement, max_size: int, recovery_prefix: st
     try:
         if pending != temporary:
             rename_and_sync(temporary, pending, exclusive=True)
+        _require_current_file(path, initial, parent)
+        if before_publish is not None:
+            before_publish(PublicationIntent(path, previous, pending, initial, staged, parent))
         _require_current_file(path, initial, parent)
         exchange_file(path, pending, previous)
         published = True
@@ -371,7 +410,7 @@ def _publish_file(item: _PreparedReplacement, max_size: int, recovery_prefix: st
 
         # Open handles in other applications still address this inode after the exchange.
         return previous
-    except (OSError, ValueError) as error:
+    except BaseException as error:
         if previous.exists() or previous.is_symlink():
             if os.path.samestat(staged, previous.lstat()):
                 previous.unlink()

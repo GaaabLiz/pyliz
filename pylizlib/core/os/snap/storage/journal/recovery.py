@@ -13,7 +13,13 @@ from pylizlib.core.os.snap.storage.coordination import catalogue_access, is_acti
 from pylizlib.core.os.snap.storage.destinations import validate_backup_separation, validate_destructive_destinations
 from pylizlib.core.os.snap.storage.journal.edits import _recover_edit
 from pylizlib.core.os.snap.storage.journal.metadata import _refresh_snapshot_model
-from pylizlib.core.os.snap.storage.journal.models import JOURNAL_FILENAME, LOCAL_DESTINATION_OPERATIONS, PORTABLE_JOURNAL_VERSION, TRANSACTION_DIRECTORY, JournalCodec
+from pylizlib.core.os.snap.storage.journal.models import (
+    JOURNAL_FILENAME,
+    LOCAL_DESTINATION_OPERATIONS,
+    PORTABLE_JOURNAL_VERSIONS,
+    TRANSACTION_DIRECTORY,
+    JournalCodec,
+)
 from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError, recovery_owner
 from pylizlib.core.os.snap.storage.journal.removal import recover_association_removal
 from pylizlib.core.os.snap.storage.journal.replacements import (
@@ -172,7 +178,7 @@ class SnapshotRecoveryService:
                 is retained.
         """
         operation = journal.payload["operation"]
-        if journal.payload.get("version") == PORTABLE_JOURNAL_VERSION and operation in LOCAL_DESTINATION_OPERATIONS and journal.payload.get("owner") != recovery_owner():
+        if journal.payload.get("version") in PORTABLE_JOURNAL_VERSIONS and operation in LOCAL_DESTINATION_OPERATIONS and journal.payload.get("owner") != recovery_owner():
             raise ForeignLocalTransactionError(f"Interrupted '{operation}' affects local folders. Resume recovery on the computer that started it. Journal: '{journal.path}'.")
 
         if operation in {"install", "remove_associations"} and storage is not None:

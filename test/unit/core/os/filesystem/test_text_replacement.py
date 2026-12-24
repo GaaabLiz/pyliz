@@ -167,3 +167,82 @@ def test_planning_rejects_symlink_targets(tmp_path):
 
     with pytest.raises((OSError, ValueError)):
         plan_replacement([link])
+
+
+def test_publication_observer_receives_staged_and_original_identities(tmp_path):
+    target = tmp_path / "file.txt"
+    target.write_text("old")
+    observed = []
+
+    def before(intent):
+        assert intent.path.read_text() == "old"
+        assert intent.staged_path.read_text() == "new"
+        assert os.path.samestat(intent.original, target.stat())
+        assert os.path.samestat(intent.staged, intent.staged_path.stat())
+        observed.append(intent)
+
+    [change] = replace_text_files([target], lambda _: "new", max_size=64, before_publish=before)
+    assert len(observed) == 1
+    assert observed[0].recovery_path == change.recovery_path
+    assert target.read_text() == "new"
+    assert change.recovery_path.read_text() == "old"
+
+
+def test_publication_observer_can_cancel_before_exchange(tmp_path):
+    target = tmp_path / "file.txt"
+    target.write_text("old")
+
+    def stop(_intent):
+        raise ValueError("cancelled")
+
+    with pytest.raises(ValueError, match="cancelled"):
+        replace_text_files([target], lambda _: "new", max_size=64, before_publish=stop)
+    assert target.read_text() == "old"
+
+
+def test_publication_observer_runtime_error_cleans_staging_and_recovery_directory(tmp_path):
+    target = tmp_path / "file.txt"
+    target.write_text("old")
+
+    def reject(_intent):
+        raise RuntimeError("observer failed")
+
+    with pytest.raises(RuntimeError, match="observer failed"):
+        replace_text_files([target], lambda _: "new", max_size=64, before_publish=reject)
+
+    assert target.read_text() == "old"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_batch_observer_runtime_error_reports_prior_publications_without_leaking_stage(tmp_path):
+    first, second = tmp_path / "first.txt", tmp_path / "second.txt"
+    first.write_text("first")
+    second.write_text("second")
+
+    def reject_second(intent):
+        if intent.path == second:
+            raise RuntimeError("observer failed")
+
+    with pytest.raises(PartialReplacementError) as error:
+        replace_text_files([first, second], lambda text: text + "!", max_size=64, before_publish=reject_second)
+
+    [change] = error.value.changes
+    assert isinstance(error.value.cause, RuntimeError)
+    assert first.read_text() == "first!"
+    assert change.recovery_path.read_text() == "first"
+    assert second.read_text() == "second"
+    recovery_directories = [path for path in tmp_path.iterdir() if path.is_dir()]
+    assert recovery_directories == [change.recovery_path.parent]
+    assert not list(change.recovery_path.parent.glob("*second.txt"))
+
+
+def test_publication_observer_rechecks_target_after_callback(tmp_path):
+    target = tmp_path / "file.txt"
+    target.write_text("old")
+
+    def concurrent_change(_intent):
+        target.write_text("another writer")
+
+    with pytest.raises(ValueError, match="changed"):
+        replace_text_files([target], lambda _: "new", max_size=64, before_publish=concurrent_change)
+    assert target.read_text() == "another writer"

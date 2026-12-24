@@ -47,7 +47,36 @@ def test_v2_is_reserved_for_edit_rollback_progress(tmp_path):
 def test_new_edits_keep_rollback_progress_with_a_portable_scope(tmp_path):
     """New edits retain their decision across different catalogue mounts."""
     journal = SnapshotTransactionJournal.begin(tmp_path, "edit")
-    assert journal.payload["version"] == 4
+    assert journal.payload["version"] == 5
     assert journal.payload["scope_root"] == tmp_path.name
     assert journal.payload["payload"]["rollback_phase"] == "not_started"
     JournalCodec.validate(journal.payload, tmp_path)
+    legacy = dict(journal.payload, version=4)
+    JournalCodec.validate(legacy, tmp_path)
+
+
+def test_v4_sync_paths_remain_portable(tmp_path):
+    scope = tmp_path / "snapshot"
+    scope.mkdir()
+    payload = {
+        "version": 4,
+        "scope_root": scope.name,
+        "operation": "sync",
+        "state": "prepared",
+        "payload": {
+            "entries": [
+                {
+                    "stage": str(scope / "stage"),
+                    "destination": str(scope / "destination"),
+                    "backup": str(scope / "backup"),
+                }
+            ],
+            "staging_roots": [str(scope / "staging_root")],
+        },
+    }
+
+    encoded = JournalCodec.encode(payload, scope)
+    decoded = JournalCodec.decode(json.loads(encoded), scope)
+
+    assert decoded["payload"]["entries"][0]["stage"] == str(scope / "stage")
+    assert json.loads(encoded)["payload"]["entries"][0]["stage"] == "stage"

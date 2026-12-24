@@ -35,7 +35,7 @@ def complete_local_install(storage: SnapshotStorage, data: dict) -> None:
         None: Local installation records are written and matching shared metadata is updated.
     """
     records = [InstalledCopy(item["folder_id"], Path(item["path"])) for item in data["installed_destinations"]]
-    InstalledCopyRegistry.for_catalogue(storage.path_catalogue, storage.settings).register(storage.snapshot.id, records)
+    InstalledCopyRegistry.for_catalogue(storage.path_catalogue, storage.settings).register(storage.snapshot.id, records, installation_id=data.get("installation_id", ""))
     if installation_revision(storage) != data["revision"]:
         return
     proposed = datetime.fromisoformat(data["last_used"])

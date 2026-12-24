@@ -25,6 +25,7 @@ from pylizlib.core.os.snap.domain import (
     SnapshotOperationResult,
     SnapshotRestorePlan,
     SnapshotSettings,
+    SnapshotSyncResult,
     SnapshotUpdateResult,
     validate_directory_component,
 )
@@ -47,7 +48,9 @@ from pylizlib.core.os.snap.storage.client_paths import ClientPaths, mapped_paths
 from pylizlib.core.os.snap.storage.client_state import client_state_root
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
+from pylizlib.core.os.snap.storage.install_registry import InstalledCopyRegistry
 from pylizlib.core.os.snap.storage.remote import RemoteCatalogueIdentity
+from pylizlib.core.os.snap.storage.snapshot_identity import ensure_snapshot_identity, read_snapshot_identity
 
 if TYPE_CHECKING:
     from pylizlib.core.os.snap.searcher import SnapshotSearchParams, SnapshotSearchReport
@@ -514,6 +517,54 @@ class SnapshotCatalogue:
         with self._access(write=False):
             return self._reader().load_snapshot_by_id(snap_id)
 
+    def snapshot_identity(self, snap_id: str, *, provision: bool = False) -> str | None:
+        """Read a snapshot incarnation token under the catalogue lock.
+
+        Provisioning gives an older snapshot a token if none exists. Reads used
+        to verify a previously captured token must leave ``provision`` false,
+        so a missing token is never mistaken for the original snapshot.
+
+        Args:
+            snap_id (str): Functional ID of the current snapshot.
+            provision (bool): Persist an identity for a legacy snapshot if absent.
+
+        Returns:
+            str | None: Stable identity, or None when absent or the snapshot is missing.
+
+        Raises:
+            ValueError: Identity storage is malformed or unsafe.
+        """
+        with self._access():
+            snapshot = self.get_by_id(snap_id)
+            if snapshot is None:
+                return None
+            root = find_snapshot_directory(self.path_catalogue, snapshot, self.settings)
+            if root is None:
+                return None
+            return ensure_snapshot_identity(root) if provision else read_snapshot_identity(root)
+
+    def installation_identity(self, snap_id: str, folder_id: str, path: Path) -> str | None:
+        """Return the current generation for an installed folder owned by this snapshot.
+
+        Legacy records lack a generation and cannot verify an installation event.
+        The lookup uses this client's registry and the catalogue lock.
+
+        Args:
+            snap_id (str): Snapshot identity owning the installed folder.
+            folder_id (str): Association identity recorded during installation.
+            path (Path): Destination path whose ownership and generation are checked.
+
+        Returns:
+            str | None: Installation generation, or None when ownership cannot be verified.
+        """
+        with self._access(write=False):
+            registry = InstalledCopyRegistry.for_catalogue(self.path_catalogue, self.settings)
+            records = registry.get(snap_id, require_unique=True) or ()
+            return next(
+                (record.installation_id for record in records if record.folder_id == folder_id and record.path == path and record.state == "installed" and record.installation_id),
+                None,
+            )
+
     def verify_snapshot_integrity(self, snap_id: str) -> None:
         """Verify the stored association trees against their captured manifests.
 
@@ -887,20 +938,26 @@ class SnapshotCatalogue:
         message_callback: MessageCallback | None = None,
         *,
         expected_plan: SnapshotSyncPlan | None = None,
-    ) -> SnapshotOperationResult:
-        """Capture current associated folders and report the automatic backup.
+        backup_before_update: bool = False,
+    ) -> SnapshotSyncResult:
+        """Capture local folders and report any pre-update archives.
 
         Args:
             snap_id (str): ID of the snapshot whose stored copies are updated.
             message_callback (MessageCallback | None): Optional status observer.
-            expected_plan (SnapshotSyncPlan | None): Previously confirmed plan, required to empty a populated copy.
+            expected_plan (SnapshotSyncPlan | None): Previously confirmed plan, required to empty a populated
+                copy.
+            backup_before_update (bool): Archive existing live folders and the stored snapshot before copying.
 
         Returns:
-            SnapshotOperationResult: Published backup path when a backup was created.
+            SnapshotSyncResult: Published stored-snapshot and local-folder archives, if created.
         """
         with self._access():
-            backup = self._synchronizer(snap_id).apply_catalogue_sync(message_callback, expected_plan=expected_plan)
-            return SnapshotOperationResult(backup)
+            return self._synchronizer(snap_id).apply_catalogue_sync(
+                message_callback,
+                expected_plan=expected_plan,
+                backup_before_update=backup_before_update,
+            )
 
     def get_associated_paths_for_removal(self, snap_id: str) -> list[Path]:
         """List the existing local directories associated with a snapshot for removal confirmation.

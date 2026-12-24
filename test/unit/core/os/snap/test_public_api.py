@@ -42,6 +42,7 @@ def test_original_exports_and_class_locations_are_preserved():
         "SnapshotCatalogueStatistics",
         "SnapshotFileInfo",
         "SnapshotOperationResult",
+        "SnapshotSyncResult",
         "SnapshotUpdateResult",
         "SnapshotSearchReport",
         "SnapshotCatalogueImportReport",

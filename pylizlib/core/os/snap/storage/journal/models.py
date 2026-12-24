@@ -11,7 +11,8 @@ from pylizlib.core.os.snap.domain import validate_directory_component
 TRANSACTION_DIRECTORY = ".pyliz_transactions"
 JOURNAL_FILENAME = "journal.json"
 TRACKED_REPLACEMENT_OPERATIONS = {"install", "restore_associations_manifest", "snapshot_tree", "sync"}
-PORTABLE_JOURNAL_VERSION = 4
+PORTABLE_JOURNAL_VERSION = 5
+PORTABLE_JOURNAL_VERSIONS = frozenset({4, PORTABLE_JOURNAL_VERSION})
 CATALOGUE_ROOT_OPERATIONS = {"snapshot_tree", "restore_associations_manifest"}
 LOCAL_DESTINATION_OPERATIONS = {"install", "remove_associations", "restore_associations", "restore_associations_manifest"}
 PORTABLE_JOURNAL_OPERATIONS = CATALOGUE_ROOT_OPERATIONS | LOCAL_DESTINATION_OPERATIONS | {"edit", "sync"}
@@ -33,11 +34,12 @@ class MetadataPaths(TypedDict):
 
 
 class ReplacementPublication(TypedDict):
-    """Identify the staged and original entries before either name changes.
+    """Identify the staged and original entries and staged content before publication.
 
     Attributes:
         staged (list[int]): Device, inode, modification time and birth time of the staged entry.
         original (list[int] | None): Same identity for the live entry, or None if it did not exist.
+        staged_digest (NotRequired[str]): Content fingerprint of the staged file or tree in v5 journals.
     """
 
     staged: list[int]
@@ -93,7 +95,7 @@ class JournalCodec:
 
         Args:
             payload (dict): Envelope and operation data, including unknown fields.
-            scope_root (Path | None): Scope of a v4 sync journal whose absolute in-memory paths must be encoded.
+            scope_root (Path | None): Scope of a portable sync journal whose absolute in-memory paths must be encoded.
 
         Returns:
             str: JSON with two-space indentation and no added terminal newline.
@@ -101,7 +103,7 @@ class JournalCodec:
         Raises:
             TypeError: If a value is not JSON serializable.
         """
-        if scope_root is not None and payload.get("version") == PORTABLE_JOURNAL_VERSION and payload["operation"] == "sync":
+        if scope_root is not None and payload.get("version") in PORTABLE_JOURNAL_VERSIONS and payload["operation"] == "sync":
 
             def relative_name(value: str) -> str:
                 """Encode an absolute direct child as a portable name.
@@ -132,7 +134,7 @@ class JournalCodec:
             dict: Validated journal with native sync paths for the existing recovery handlers.
         """
         JournalCodec.validate(payload, scope_root)
-        if payload["version"] != PORTABLE_JOURNAL_VERSION or payload["operation"] != "sync":
+        if payload["version"] not in PORTABLE_JOURNAL_VERSIONS or payload["operation"] != "sync":
             return payload
 
         def local_path(name: str) -> str:
@@ -171,14 +173,19 @@ class JournalCodec:
         operation = payload.get("operation")
         if version != 1:
             supported = isinstance(operation, str) and (
-                version == 2 and operation == "edit" or version == 3 and operation in TRACKED_REPLACEMENT_OPERATIONS or version == PORTABLE_JOURNAL_VERSION and operation in PORTABLE_JOURNAL_OPERATIONS
+                version == 2
+                and operation == "edit"
+                or version == 3
+                and operation in TRACKED_REPLACEMENT_OPERATIONS
+                or version in PORTABLE_JOURNAL_VERSIONS
+                and operation in PORTABLE_JOURNAL_OPERATIONS
             )
             if type(version) is not int or not supported:
                 raise TransactionRecoveryError("Unsupported snapshot transaction journal version.")
-        expected_scope = JournalCodec.scope_name(scope_root, operation) if version == PORTABLE_JOURNAL_VERSION else scope_root.as_posix()
+        expected_scope = JournalCodec.scope_name(scope_root, operation) if version in PORTABLE_JOURNAL_VERSIONS else scope_root.as_posix()
         if payload.get("scope_root") != expected_scope:
             raise TransactionRecoveryError("Transaction journal belongs to another storage scope.")
-        if version == PORTABLE_JOURNAL_VERSION and operation in LOCAL_DESTINATION_OPERATIONS:
+        if version in PORTABLE_JOURNAL_VERSIONS and operation in LOCAL_DESTINATION_OPERATIONS:
             owner = payload.get("owner")
             if not isinstance(owner, str) or re.fullmatch("[0-9a-f]{64}", owner) is None:
                 raise TransactionRecoveryError("Local-folder transaction journal is missing a valid origin computer.")
