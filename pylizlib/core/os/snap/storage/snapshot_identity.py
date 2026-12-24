@@ -20,11 +20,12 @@ _IDENTITY_FILE = ".snapshot-instance"
 
 
 def _directory(root: Path) -> Path:
-    """Return the checked private snapshot state directory, creating it if needed."""
+    """Return the checked shared client-mapping directory, creating it if needed."""
     verify_catalogue_publication()
     directory = Path(root) / CLIENT_PATHS_DIRECTORY
     assert_no_link_components(directory)
-    directory.mkdir(mode=0o700, exist_ok=True)
+    # Match ClientPaths.write so a shared catalogue's umask and ACLs apply.
+    directory.mkdir(exist_ok=True)
     assert_no_link_components(directory)
     if not directory.is_dir():
         raise ValueError("Snapshot identity directory is not a directory.")

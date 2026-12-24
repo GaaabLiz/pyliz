@@ -779,7 +779,13 @@ callers checking a previously captured event must treat a missing or different
 token as unverified. A deleted and recreated snapshot has no previous token;
 a restored or replaced tree receives a fresh token if a token was present.
 Tokens live in `.pyliz_client_paths`, are excluded from portable archives, and
-are never taken from an imported snapshot. All clients sharing a catalogue must
-run an identity-aware version to rely on this check during replacement. This
+are never taken from an imported snapshot. Identity provisioning creates the
+mapping directory with the same permissions as mapping writes, subject to the
+process umask and inherited ACLs. Existing directory permissions are preserved.
+For shared POSIX catalogues, ensure the intended clients can traverse the
+directory, read the token and write their mappings. An administrator may need
+to repair permissions on directories previously created as `0700`.
+All clients sharing a catalogue must run an identity-aware version to rely on
+this check during replacement. This
 identity does not make filesystem or remote-lock guarantees stronger than the
 underlying server and mount.
