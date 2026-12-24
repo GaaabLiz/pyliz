@@ -218,7 +218,15 @@ def _complete_replacements(journal: SnapshotTransactionJournal, data: dict, *, c
     Returns:
         None: When each live copy meets its recovery policy.
     """
-    swaps = [ReplacementSwap(entry, tracked=journal.tracks_publication, portable=journal.portable_swap) for entry in data["entries"]]
+    swaps = [
+        ReplacementSwap(
+            entry,
+            tracked=journal.tracks_publication,
+            portable=journal.portable_swap,
+            content_tracked=journal.tracks_content,
+        )
+        for entry in data["entries"]
+    ]
     for swap in swaps:
         swap.complete(committed=committed)
 

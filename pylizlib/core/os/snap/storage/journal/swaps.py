@@ -1,9 +1,15 @@
 """Publish and recover journaled swaps for entries and full snapshot trees."""
 
+import hashlib
+import json
+import os
+import stat
 from pathlib import Path
 
+from pylizlib.core.os.filesystem.atomic import AtomicFile
 from pylizlib.core.os.filesystem.durability import rename_and_sync as _rename_and_sync
 from pylizlib.core.os.filesystem.entries import entry_exists, remove_entry
+from pylizlib.core.os.filesystem.fingerprints import fingerprint_tree
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.domain import validate_directory_component
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
@@ -28,6 +34,51 @@ def _identity(path: Path) -> list[int] | None:
     if not info.st_ino:
         raise OSError(f"Cannot identify transaction entry '{path}' on this filesystem.")
     return [info.st_dev, info.st_ino, info.st_mtime_ns, getattr(info, "st_birthtime_ns", 0)]
+
+
+def _content_digest(path: Path) -> str:
+    """Fingerprint a regular file or complete directory tree without following links.
+
+    Args:
+        path (Path): Published or staged entry to fingerprint.
+
+    Returns:
+        str: Type-prefixed SHA-256 digest of the entry's file bytes or tree contents.
+
+    Raises:
+        OSError: A file changes while being read or cannot be read.
+        ValueError: A directory contains links or special files.
+        TransactionRecoveryError: The entry type cannot be safely fingerprinted.
+    """
+    before = path.lstat()
+    if stat.S_ISREG(before.st_mode):
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+        digest = hashlib.sha256()
+        with os.fdopen(AtomicFile.open_file(path, flags), "rb") as source:
+            opened = os.fstat(source.fileno())
+            if not os.path.samestat(before, opened):
+                raise OSError(f"Transaction file '{path}' changed while opening it.")
+            for block in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(block)
+            after = os.fstat(source.fileno())
+        if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
+            after.st_size,
+            after.st_mtime_ns,
+            after.st_ctime_ns,
+        ):
+            raise OSError(f"Transaction file '{path}' changed while fingerprinting it.")
+        return f"file:{digest.hexdigest()}"
+    if stat.S_ISDIR(before.st_mode):
+        manifest = fingerprint_tree(path)
+        serialized = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
+        after = path.lstat()
+        if not os.path.samestat(before, after) or (
+            before.st_mtime_ns,
+            before.st_ctime_ns,
+        ) != (after.st_mtime_ns, after.st_ctime_ns):
+            raise OSError(f"Transaction tree '{path}' changed while fingerprinting it.")
+        return f"directory:{hashlib.sha256(serialized.encode('utf-8')).hexdigest()}"
+    raise TransactionRecoveryError(f"Cannot fingerprint unsupported transaction entry '{path}'.")
 
 
 def _valid_identity(value: object) -> bool:
@@ -72,15 +123,24 @@ class ReplacementSwap:
         publication (ReplacementPublication | None): Persisted identities, absent before publication is prepared.
         tracked (bool): Whether the journal format records publication identities.
         portable (bool): Whether paths are constrained to one shared filesystem scope.
+        content_tracked (bool): Whether journal recovery requires a staged-content fingerprint.
     """
 
-    def __init__(self, entry: ReplacementEntry, *, tracked: bool = True, portable: bool = False):
+    def __init__(
+        self,
+        entry: ReplacementEntry,
+        *,
+        tracked: bool = True,
+        portable: bool = False,
+        content_tracked: bool = False,
+    ):
         """Bind the paths and check the shape of any recorded ownership evidence.
 
         Args:
             entry (ReplacementEntry): Swap issued by the writer or checked by the recovery path validator.
             tracked (bool): Whether the journal format records publication identities.
             portable (bool): Interpret identity independently of the mount device number.
+            content_tracked (bool): Whether recovery requires a staged-content fingerprint.
 
         Returns:
             None: When the entry's publication record is valid or still absent.
@@ -93,12 +153,23 @@ class ReplacementSwap:
         self.publication: ReplacementPublication | None = None
         self.tracked = tracked
         self.portable = portable
+        self.content_tracked = content_tracked
         if tracked and "publication" in entry:
             proof = entry["publication"]
             if not isinstance(proof, dict) or not _valid_identity(proof.get("staged")) or "original" not in proof:
                 raise self._conflict("invalid publication record")
             if not (_valid_identity(proof["original"]) if self.had_original else proof["original"] is None):
                 raise self._conflict("invalid original identity")
+            staged_digest = proof.get("staged_digest")
+            if staged_digest is not None and (
+                not isinstance(staged_digest, str)
+                or not (staged_digest.startswith("file:") or staged_digest.startswith("directory:"))
+                or any(character not in "0123456789abcdef" for character in staged_digest.split(":", 1)[1])
+                or len(staged_digest.split(":", 1)[1]) != 64
+            ):
+                raise self._conflict("invalid staged content fingerprint")
+            if content_tracked and staged_digest is None:
+                raise self._conflict("staged content fingerprint is missing")
             self.publication = proof
 
     def record(self) -> ReplacementPublication:
@@ -125,7 +196,11 @@ class ReplacementSwap:
             raise FileExistsError(f"Destination '{self.destination}' appeared before publication.")
         if entry_exists(self.backup):
             raise FileExistsError(f"Backup path '{self.backup}' appeared before publication.")
-        return {"staged": staged, "original": original}
+        return {
+            "staged": staged,
+            "original": original,
+            "staged_digest": _content_digest(self.stage),
+        }
 
     def publish(self) -> None:
         """Publish the journaled copy, including resuming after the original was moved aside.
@@ -138,7 +213,7 @@ class ReplacementSwap:
             FileExistsError: Another process occupied a name before the exclusive rename.
         """
         proof = self.publication
-        if proof is None or not self._same_identity(_identity(self.stage), proof["staged"]):
+        if proof is None or not self._same_identity(_identity(self.stage), proof["staged"]) or not self._content_matches(self.stage, proof):
             raise self._conflict("the staging copy does not match the publication record")
         if entry_exists(self.backup):
             if not self._same_identity(_identity(self.backup), proof["original"]):
@@ -151,7 +226,7 @@ class ReplacementSwap:
                 raise self._conflict("the entry moved to backup does not match the original")
 
         rename_and_sync(self.stage, self.destination, exclusive=True)
-        if not self._same_identity(_identity(self.destination), proof["staged"]):
+        if not self._same_identity(_identity(self.destination), proof["staged"]) or not self._content_matches(self.destination, proof):
             raise self._conflict("the published entry does not match the staging copy")
 
     def rollback(self) -> None:
@@ -176,7 +251,11 @@ class ReplacementSwap:
                 raise self._conflict(f"unexpected entry at staging path '{self.stage}'")
             if have_backup and not self._same_identity(_identity(self.backup), proof["original"]):
                 raise self._conflict("the backup does not match the original")
-            published = stage_identity is None and self._same_identity(_identity(self.destination), proof["staged"])
+            destination_identity = _identity(self.destination)
+            same_object = self._same_object(destination_identity, proof["staged"])
+            if stage_identity is None and same_object and not self._content_matches(self.destination, proof):
+                raise self._conflict("the published content changed after publication")
+            published = stage_identity is None and self._same_identity(destination_identity, proof["staged"])
             if published:
                 if self.had_original and not have_backup:
                     raise self._conflict("the original backup is missing")
@@ -223,7 +302,7 @@ class ReplacementSwap:
         if not entry_exists(self.destination):
             raise self._conflict("the published destination is missing")
         if proof is not None and not committed:
-            if not self._same_identity(_identity(self.destination), proof["staged"]):
+            if not self._same_identity(_identity(self.destination), proof["staged"]) or not self._content_matches(self.destination, proof):
                 raise self._conflict("the destination does not match the published copy")
             if entry_exists(self.backup) and not self._same_identity(_identity(self.backup), proof["original"]):
                 raise self._conflict("the backup does not match the original")
@@ -242,6 +321,34 @@ class ReplacementSwap:
         if not self.portable or current is None or recorded is None:
             return current == recorded
         return current[1:3] == recorded[1:3] and (not current[3] or not recorded[3] or current[3] == recorded[3])
+
+    def _same_object(self, current: list[int] | None, recorded: list[int] | None) -> bool:
+        """Check whether a timestamp-changing entry is still the staged inode.
+
+        Args:
+            current (list[int] | None): Current entry identity.
+            recorded (list[int] | None): Staged identity persisted in the journal.
+
+        Returns:
+            bool: Whether both identities refer to the same entry in this journal scope.
+        """
+        if current is None or recorded is None:
+            return False
+        return current[1] == recorded[1] if self.portable else current[:2] == recorded[:2]
+
+    @staticmethod
+    def _content_matches(path: Path, proof: ReplacementPublication) -> bool:
+        """Check content when the journal has a staged-content fingerprint.
+
+        Args:
+            path (Path): Current staged or published entry.
+            proof (ReplacementPublication): Publication evidence from the journal.
+
+        Returns:
+            bool: True for legacy evidence without a digest or matching v5 content.
+        """
+        expected = proof.get("staged_digest")
+        return expected is None or _content_digest(path) == expected
 
     def _move_without_overwriting(self, source: Path, target: Path) -> None:
         """Move a recovery entry without overwriting a name created between checks.
@@ -301,7 +408,15 @@ def rollback_replacements(journal: SnapshotTransactionJournal, entries: list[Rep
         TransactionRecoveryError: Conflicts remain or the recorded rollback phase is invalid.
     """
     tracked = journal.tracks_publication
-    swaps = [ReplacementSwap(entry, tracked=tracked, portable=journal.portable_swap) for entry in entries]
+    swaps = [
+        ReplacementSwap(
+            entry,
+            tracked=tracked,
+            portable=journal.portable_swap,
+            content_tracked=journal.tracks_content,
+        )
+        for entry in entries
+    ]
     data = journal.payload["payload"]
     if tracked and "rollback_swaps_complete" in data:
         if data["rollback_swaps_complete"] is not True or any(entry_exists(swap.backup) for swap in swaps):
@@ -385,7 +500,12 @@ def _recover_snapshot_tree(journal: SnapshotTransactionJournal, state: str) -> N
     if state in {"prepared", "rollback_decided"}:
         rollback_replacements(journal, [entry])
     else:
-        ReplacementSwap(entry, tracked=journal.tracks_publication, portable=journal.portable_swap).complete(committed=state == "committed")
+        ReplacementSwap(
+            entry,
+            tracked=journal.tracks_publication,
+            portable=journal.portable_swap,
+            content_tracked=journal.tracks_content,
+        ).complete(committed=state == "committed")
         if state == "commit_decided":
             journal.set_state("committed")
     journal.cleanup()

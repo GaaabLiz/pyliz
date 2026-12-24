@@ -19,6 +19,7 @@ from pylizlib.core.os.snap.storage.journal.models import (
     LOCAL_DESTINATION_OPERATIONS,
     PORTABLE_JOURNAL_OPERATIONS,
     PORTABLE_JOURNAL_VERSION,
+    PORTABLE_JOURNAL_VERSIONS,
     TRACKED_REPLACEMENT_OPERATIONS,
     TRANSACTION_DIRECTORY,
     VALID_STATES,
@@ -83,7 +84,7 @@ class SnapshotTransactionJournal:
 
         Notes:
             A non-empty payload dictionary is retained by reference; None or an empty dictionary uses a new empty
-            mapping, matching the existing truthiness rule. Version 4 binds local-folder recovery to its
+            mapping, matching the existing truthiness rule. Version 5 binds local-folder recovery to its
             initiating computer and locates shared data relative to the catalogue.
         """
         scope_root = Path(scope_root).resolve(strict=False)
@@ -145,16 +146,25 @@ class SnapshotTransactionJournal:
         Returns:
             bool: True for tracked replacement operations in v3 and later.
         """
-        return self.payload.get("version") in {3, PORTABLE_JOURNAL_VERSION} and self.payload.get("operation") in TRACKED_REPLACEMENT_OPERATIONS
+        return self.payload.get("version") in {3, *PORTABLE_JOURNAL_VERSIONS} and self.payload.get("operation") in TRACKED_REPLACEMENT_OPERATIONS
+
+    @property
+    def tracks_content(self) -> bool:
+        """Check whether replacement recovery must verify staged file contents.
+
+        Returns:
+            bool: True for v5 tracked replacement operations.
+        """
+        return self.payload.get("version") == PORTABLE_JOURNAL_VERSION and self.payload.get("operation") in TRACKED_REPLACEMENT_OPERATIONS
 
     @property
     def portable_swap(self) -> bool:
         """Check whether the swap is entirely within one shared catalogue scope.
 
         Returns:
-            bool: True for v4 snapshot and sync swaps, whose paths may be observed on different mounts.
+            bool: True for portable snapshot and sync swaps, whose paths may be observed on different mounts.
         """
-        return self.payload.get("version") == PORTABLE_JOURNAL_VERSION and self.payload.get("operation") in {"snapshot_tree", "sync"}
+        return self.payload.get("version") in PORTABLE_JOURNAL_VERSIONS and self.payload.get("operation") in {"snapshot_tree", "sync"}
 
     def set_state(self, state: str) -> None:
         """Atomically persist the next recovery decision.
