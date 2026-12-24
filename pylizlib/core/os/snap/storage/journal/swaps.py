@@ -61,21 +61,20 @@ def _content_digest(path: Path) -> str:
             for block in iter(lambda: source.read(1024 * 1024), b""):
                 digest.update(block)
             after = os.fstat(source.fileno())
-        if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
-            after.st_size,
-            after.st_mtime_ns,
-            after.st_ctime_ns,
-        ):
+        changed = (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns)
+        if os.name != "nt":
+            changed = changed or before.st_ctime_ns != after.st_ctime_ns
+        if changed:
             raise OSError(f"Transaction file '{path}' changed while fingerprinting it.")
         return f"file:{digest.hexdigest()}"
     if stat.S_ISDIR(before.st_mode):
         manifest = fingerprint_tree(path)
         serialized = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
         after = path.lstat()
-        if not os.path.samestat(before, after) or (
-            before.st_mtime_ns,
-            before.st_ctime_ns,
-        ) != (after.st_mtime_ns, after.st_ctime_ns):
+        changed = before.st_mtime_ns != after.st_mtime_ns
+        if os.name != "nt":
+            changed = changed or before.st_ctime_ns != after.st_ctime_ns
+        if not os.path.samestat(before, after) or changed:
             raise OSError(f"Transaction tree '{path}' changed while fingerprinting it.")
         return f"directory:{hashlib.sha256(serialized.encode('utf-8')).hexdigest()}"
     raise TransactionRecoveryError(f"Cannot fingerprint unsupported transaction entry '{path}'.")
@@ -213,7 +212,7 @@ class ReplacementSwap:
             FileExistsError: Another process occupied a name before the exclusive rename.
         """
         proof = self.publication
-        if proof is None or not self._same_identity(_identity(self.stage), proof["staged"]) or not self._content_matches(self.stage, proof):
+        if proof is None or not self._same_published(self.stage, proof):
             raise self._conflict("the staging copy does not match the publication record")
         if entry_exists(self.backup):
             if not self._same_identity(_identity(self.backup), proof["original"]):
@@ -226,7 +225,7 @@ class ReplacementSwap:
                 raise self._conflict("the entry moved to backup does not match the original")
 
         rename_and_sync(self.stage, self.destination, exclusive=True)
-        if not self._same_identity(_identity(self.destination), proof["staged"]) or not self._content_matches(self.destination, proof):
+        if not self._same_published(self.destination, proof):
             raise self._conflict("the published entry does not match the staging copy")
 
     def rollback(self) -> None:
@@ -255,7 +254,7 @@ class ReplacementSwap:
             same_object = self._same_object(destination_identity, proof["staged"])
             if stage_identity is None and same_object and not self._content_matches(self.destination, proof):
                 raise self._conflict("the published content changed after publication")
-            published = stage_identity is None and self._same_identity(destination_identity, proof["staged"])
+            published = stage_identity is None and self._same_published(self.destination, proof)
             if published:
                 if self.had_original and not have_backup:
                     raise self._conflict("the original backup is missing")
@@ -302,7 +301,7 @@ class ReplacementSwap:
         if not entry_exists(self.destination):
             raise self._conflict("the published destination is missing")
         if proof is not None and not committed:
-            if not self._same_identity(_identity(self.destination), proof["staged"]) or not self._content_matches(self.destination, proof):
+            if not self._same_published(self.destination, proof):
                 raise self._conflict("the destination does not match the published copy")
             if entry_exists(self.backup) and not self._same_identity(_identity(self.backup), proof["original"]):
                 raise self._conflict("the backup does not match the original")
@@ -349,6 +348,24 @@ class ReplacementSwap:
         """
         expected = proof.get("staged_digest")
         return expected is None or _content_digest(path) == expected
+
+    def _same_published(self, path: Path, proof: ReplacementPublication) -> bool:
+        """Verify a staged entry by stable object identity and content where recorded.
+
+        Renaming a file can change timestamp fields on some filesystems. A v5
+        SHA-256 fingerprint is the authoritative content check across that move.
+
+        Args:
+            path (Path): Staging or destination name to verify.
+            proof (ReplacementPublication): Publication evidence from the journal.
+
+        Returns:
+            bool: Whether the entry is the staged object and has the recorded content.
+        """
+        identity = _identity(path)
+        if proof.get("staged_digest") is None:
+            return self._same_identity(identity, proof["staged"])
+        return self._same_object(identity, proof["staged"]) and self._content_matches(path, proof)
 
     def _move_without_overwriting(self, source: Path, target: Path) -> None:
         """Move a recovery entry without overwriting a name created between checks.
