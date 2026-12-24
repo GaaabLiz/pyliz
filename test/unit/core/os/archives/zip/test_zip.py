@@ -6,8 +6,7 @@ import zipfile
 
 import pytest
 
-from pylizlib.core.os.archives.zip import publication
-from pylizlib.core.os.archives.zip.extraction import extract_zip
+from pylizlib.core.os.archives.zip import ZipExtractionCancelled, extract_zip, publication
 from pylizlib.core.os.archives.zip.publication import write_verified_zip_exclusive
 from pylizlib.core.os.archives.zip.validation import validate_zip_archive
 
@@ -38,6 +37,28 @@ def test_preflight_rejects_traversal_before_creating_destination(tmp_path):
     with pytest.raises(ValueError, match="escapes"):
         extract_zip(archive, destination)
     assert not destination.exists()
+
+
+def test_extraction_can_be_cancelled_while_copying_a_member(tmp_path):
+    archive = tmp_path / "large.zip"
+    payload = b"payload" * (1024 * 512)
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as stream:
+        stream.writestr("large.bin", payload)
+
+    checks = 0
+
+    def should_cancel():
+        nonlocal checks
+        checks += 1
+        return checks >= 5
+
+    destination = tmp_path / "extracted"
+    with pytest.raises(ZipExtractionCancelled, match="cancelled"):
+        extract_zip(archive, destination, is_cancelled=should_cancel)
+
+    partial_member = destination / "large.bin"
+    assert partial_member.exists()
+    assert 0 < partial_member.stat().st_size < len(payload)
 
 
 def test_verified_zip_accepts_a_deflate_compression_level(tmp_path, monkeypatch):
