@@ -93,14 +93,14 @@ class _PreparedReplacement:
 class PublicationError(ValueError):
     """Publication encountered a conflict and retained the previous file."""
 
-    def __init__(self, path: Path, recovery_path: Path, published: bool, cause: Exception):
+    def __init__(self, path: Path, recovery_path: Path, published: bool, cause: BaseException):
         """Describe the state of a failed publication.
 
         Args:
             path (Path): Destination being replaced.
             recovery_path (Path): Retained previous file.
             published (bool): Whether the replacement was already published.
-            cause (Exception): Underlying error.
+            cause (BaseException): Underlying error.
 
         Returns:
             None: Details are exposed on the exception.
@@ -116,13 +116,13 @@ class PublicationError(ValueError):
 class PartialReplacementError(ValueError):
     """An edit failed after the batch had already started publishing."""
 
-    def __init__(self, path: Path, changes: Sequence[ReplacementChange], cause: Exception):
+    def __init__(self, path: Path, changes: Sequence[ReplacementChange], cause: BaseException):
         """Describe failed and completed destinations in a batch.
 
         Args:
             path (Path): Destination whose edit failed.
             changes (Sequence[ReplacementChange]): Previous successfully published edits.
-            cause (Exception): Underlying error.
+            cause (BaseException): Underlying error.
 
         Returns:
             None: Details are exposed on the exception.
@@ -174,7 +174,8 @@ def replace_text_files(
         protected (Sequence[Path]): Entries and directories excluded from editing.
         confirmed_targets (Sequence[ReplacementTarget] | None): Expected target identities.
         before_publish (Callable[[PublicationIntent], None] | None): Called after staging and
-            immediately before exchange. The caller may durably record identities or reject the edit.
+            immediately before exchange. The caller may durably record identities or reject the
+            edit. If it raises, the target remains unchanged and the staged file is cleaned up.
 
     Returns:
         tuple[ReplacementChange, ...]: Published changes and recovery locations.
@@ -248,7 +249,7 @@ def _publish_batch(
                 previous = _publish_file(item, max_size, recovery_prefix)
             else:
                 previous = _publish_file(item, max_size, recovery_prefix, before_publish)
-        except (OSError, ValueError) as error:
+        except Exception as error:
             if target_count == 1:
                 raise
             raise PartialReplacementError(item.path, changes, error) from error
@@ -409,7 +410,7 @@ def _publish_file(item: _PreparedReplacement, max_size: int, recovery_prefix: st
 
         # Open handles in other applications still address this inode after the exchange.
         return previous
-    except (OSError, ValueError) as error:
+    except BaseException as error:
         if previous.exists() or previous.is_symlink():
             if os.path.samestat(staged, previous.lstat()):
                 previous.unlink()
