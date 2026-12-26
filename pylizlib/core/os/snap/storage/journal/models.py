@@ -34,16 +34,19 @@ class MetadataPaths(TypedDict):
 
 
 class ReplacementPublication(TypedDict):
-    """Identify the staged and original entries and staged content before publication.
+    """Identify staged and original entries and their content before publication.
 
     Attributes:
         staged (list[int]): Device, inode, modification time and birth time of the staged entry.
         original (list[int] | None): Same identity for the live entry, or None if it did not exist.
         staged_digest (NotRequired[str]): Content fingerprint of the staged file or tree in v5 journals.
+        original_digest (NotRequired[str | None]): Content fingerprint of the retained original, or None when absent.
     """
 
     staged: list[int]
     original: list[int] | None
+    staged_digest: NotRequired[str]
+    original_digest: NotRequired[str | None]
 
 
 class ReplacementEntry(TypedDict):

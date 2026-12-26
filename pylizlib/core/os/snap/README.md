@@ -540,10 +540,14 @@ mount assigns a different device number. Filesystems must expose a consistent
 file ID and modification time for recovery from another mount. If identity
 cannot be verified, recovery preserves the journal and the available copies.
 Tracked v5 swaps also record SHA-256 fingerprints for staged files and complete
-directory trees. If content at the published inode changes before an
-uncommitted swap is recovered, recovery leaves that version at the destination,
-keeps the original backup, and retains the journal for review. Version 4
-journals remain readable with their earlier identity-only checks.
+directory trees, plus the original copy when a destination is being replaced.
+If content at the published inode changes before an uncommitted swap is
+recovered, recovery leaves that version at the destination, keeps the original
+backup, and retains the journal for review. If the retained original changes
+while recovery is pending, recovery preserves that backup and the journal
+instead of deleting the late save. Older v5 journals without an original
+fingerprint are kept for review whenever their original backup still exists.
+Version 4 journals remain readable with their earlier identity-only checks.
 
 A journal that targets local folders records the initiating computer.
 Installation, associated-folder removal and associated-folder restore require
