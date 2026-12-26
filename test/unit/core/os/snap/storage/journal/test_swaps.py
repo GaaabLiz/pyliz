@@ -145,6 +145,39 @@ def test_rollback_detects_same_inode_content_change(tmp_path, entry_type):
     assert original_path.read_text() == "original"
 
 
+@pytest.mark.parametrize("timing", ["before_move", "after_move"])
+def test_rollback_preserves_content_changed_while_parking_tree(replacement_plan, monkeypatch, timing):
+    scope, journal, entries = replacement_plan
+    swaps.publish_replacements(journal)
+    entry = entries[0]
+    destination = Path(entry["destination"])
+    stage = Path(entry["stage"])
+    backup = Path(entry["backup"])
+    destination_file = destination / "content"
+    staged_identity = destination_file.stat()
+    rename = swaps.rename_and_sync
+
+    def interleave_write(source, target, **kwargs):
+        if source == destination and target == stage:
+            if timing == "before_move":
+                destination_file.write_text("changed during rollback")
+            rename(source, target, **kwargs)
+            if timing == "after_move":
+                (stage / "content").write_text("changed during rollback")
+            return
+        rename(source, target, **kwargs)
+
+    monkeypatch.setattr(swaps, "rename_and_sync", interleave_write)
+    with pytest.raises(TransactionRecoveryError, match="changed while it was being parked"):
+        recover_pending_transactions(scope)
+
+    staged_file = stage / "content"
+    assert os.path.samestat(staged_identity, staged_file.stat())
+    assert staged_file.read_text() == "changed during rollback"
+    assert (backup / "content").read_text() == "original"
+    assert journal.path.is_file()
+
+
 def test_rollback_resumes_partial_staging_cleanup(replacement_plan, monkeypatch):
     scope, journal, entries = replacement_plan
     swaps.publish_replacements(journal)
