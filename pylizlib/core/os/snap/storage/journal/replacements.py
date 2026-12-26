@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.filesystem.entries import remove_entry as _remove_path
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.domain import validate_directory_component
@@ -231,17 +232,23 @@ def _complete_replacements(journal: SnapshotTransactionJournal, data: dict, *, c
         swap.complete(committed=committed)
 
 
-def _cleanup_replacements(data: dict) -> None:
-    """Delete backups and staging only after the journal records committed state.
+def _cleanup_replacements(data: dict, *, preserve_originals: bool = False) -> None:
+    """Delete staging after commit and optionally retain displaced external originals.
 
     Args:
         data (dict): Operation-specific payload, validated before destructive recovery actions.
+        preserve_originals (bool): Keep displaced user directories at their generated backup paths so late writes
+            through handles opened before publication remain recoverable.
 
     Returns:
         None: No return value; failure handling follows this operation's contract.
     """
     for entry in data.get("entries", []):
-        _remove_path(Path(entry["backup"]))
+        backup = Path(entry["backup"])
+        if preserve_originals and entry.get("had_original") is True:
+            logger.info("Retained original directory for manual review and deletion path=%s", backup)
+        else:
+            _remove_path(backup)
         _remove_path(Path(entry["stage"]))
     for path in data.get("staging_roots", []):
         _remove_path(Path(path))
@@ -463,7 +470,7 @@ def recover_manifest_restore(journal: SnapshotTransactionJournal, state: str, da
         _complete_replacements(journal, data, committed=state == "committed")
         if state == "commit_decided":
             journal.set_state("committed")
-        _cleanup_replacements(data)
+        _cleanup_replacements(data, preserve_originals=True)
         journal.cleanup()
         return
     raise TransactionRecoveryError("Manifest restore journal has an unsupported state.")
@@ -505,5 +512,5 @@ def recover_replacements(journal: SnapshotTransactionJournal, state: str, data: 
                 records = [InstalledCopy(item["folder_id"], Path(item["path"])) for item in data["installed_destinations"]]
                 InstalledCopyRegistry.for_catalogue(storage.path_catalogue, storage.settings).register(storage.snapshot.id, records, installation_id=data.get("installation_id", ""))
             journal.set_state("committed")
-        _cleanup_replacements(data)
+        _cleanup_replacements(data, preserve_originals=operation in {"install", "restore_associations"})
         journal.cleanup()

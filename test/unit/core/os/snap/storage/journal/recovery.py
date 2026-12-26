@@ -1,8 +1,10 @@
 """Exercise each recovery decision through the compatibility entry point."""
 
+import os
+
 import pytest
 
-from pylizlib.core.os.snap.storage.journal.swaps import ReplacementSwap
+from pylizlib.core.os.snap.storage.journal.swaps import ReplacementSwap, publish_replacements
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, TransactionRecoveryError, recover_pending_transactions
 
 
@@ -65,7 +67,67 @@ def test_standalone_manifest_restore_preserves_the_decided_version(tmp_path, sta
     expected = "new" if state in {"commit_decided", "committed"} else "old"
     assert (target / "content").read_text() == expected
     assert not stage.exists()
-    assert not backup.exists()
+    assert backup.exists() is (state in {"commit_decided", "committed"})
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows sharing flags prevent this open-handle race.")
+def test_restore_recovery_keeps_original_after_late_save_in_final_cleanup(tmp_path, monkeypatch):
+    """A save after final verification remains reachable through the retained backup."""
+    scope = tmp_path / "catalogue"
+    scope.mkdir()
+    target = tmp_path / "live"
+    stage = tmp_path / "live_staging_test"
+    backup = tmp_path / "live_bck_test"
+    target.mkdir()
+    stage.mkdir()
+    original = target / "content"
+    original.write_text("old")
+    (stage / "content").write_text("new")
+    entry = {"folder_id": "stable", "stage": str(stage), "destination": str(target), "backup": str(backup), "had_original": True}
+    entry["publication"] = ReplacementSwap(entry).record()
+    journal = SnapshotTransactionJournal.begin(scope, "restore_associations_manifest", {"entries": [entry]})
+    with original.open("r+b") as editor:
+        publish_replacements(journal)
+        journal.set_state("commit_decided")
+        cleanup = SnapshotTransactionJournal.cleanup
+
+        def save_before_workspace_cleanup(self):
+            if self.workspace == journal.workspace:
+                editor.seek(0)
+                editor.write(b"late save")
+                editor.truncate()
+                editor.flush()
+            cleanup(self)
+
+        monkeypatch.setattr(SnapshotTransactionJournal, "cleanup", save_before_workspace_cleanup)
+        assert recover_pending_transactions(scope) == ["restore_associations_manifest"]
+
+    assert (target / "content").read_text() == "new"
+    assert (backup / "content").read_text() == "late save"
+    assert not journal.workspace.exists()
+
+
+def test_install_finalization_retains_original_and_removes_staging(tmp_path):
+    """Normal finalization keeps external originals available for manual review."""
+    scope = tmp_path / "catalogue"
+    scope.mkdir()
+    target = tmp_path / "live"
+    stage = tmp_path / "live_staging_test"
+    backup = tmp_path / "live_bck_test"
+    target.mkdir()
+    stage.mkdir()
+    backup.mkdir()
+    (backup / "content").write_text("old")
+    (stage / "content").write_text("new")
+    entry = {"folder_id": "stable", "stage": str(stage), "destination": str(target), "backup": str(backup), "had_original": True}
+    journal = SnapshotTransactionJournal.begin(scope, "install", {"entries": [entry]})
+    journal.set_state("committed")
+
+    assert journal.finalize([backup, stage], "Installation")
+
+    assert (backup / "content").read_text() == "old"
+    assert not stage.exists()
+    assert not journal.workspace.exists()
 
 
 def test_journal_logs_only_persisted_decisions(tmp_path, monkeypatch, caplog):

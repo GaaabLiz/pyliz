@@ -189,10 +189,12 @@ class SnapshotTransactionJournal:
         logger.debug("Snapshot transaction operation=%s journal=%s state=%s", self.payload.get("operation"), self.workspace.name, state)
 
     def finalize(self, cleanup_paths=(), operation: str = "Snapshot operation") -> bool:
-        """Remove committed leftovers and keep the journal if any removal fails.
+        """Remove committed staging and keep the journal if any removal fails.
 
         Args:
             cleanup_paths (Iterable[Path]): Committed backup/staging paths to remove before deleting the journal.
+                Original directories displaced by install and restore operations are retained for manual review and
+                deletion because applications may still write through handles opened before publication.
             operation (str): Operation discriminator; determines which path and recovery policy applies.
 
         Returns:
@@ -207,9 +209,14 @@ class SnapshotTransactionJournal:
         """
         report_phase(SnapshotOperationPhase.FINALIZING)
         failed = False
+        retained = set(self._retained_original_paths())
         for path in cleanup_paths:
+            path = Path(path)
+            if path in retained:
+                logger.info("Retained original directory for manual review and deletion path=%s", path)
+                continue
             try:
-                _remove_path(Path(path))
+                _remove_path(path)
             except OSError as error:
                 failed = True
                 logger.warning(f"{operation} committed, but could not remove '{path}': {error}")
@@ -226,6 +233,18 @@ class SnapshotTransactionJournal:
             pass
         logger.debug("Finalized snapshot transaction operation=%s journal=%s", self.payload.get("operation"), self.workspace.name)
         return True
+
+    def _retained_original_paths(self) -> tuple[Path, ...]:
+        """List external originals that must outlive the publication journal.
+
+        Returns:
+            tuple[Path, ...]: Displaced install and restore targets retained at their generated backup paths.
+        """
+        if self.payload.get("operation") not in {"install", "restore_associations", "restore_associations_manifest"}:
+            return ()
+        data = self.payload.get("payload")
+        entries = data.get("entries", []) if isinstance(data, dict) else []
+        return tuple(Path(entry["backup"]) for entry in entries if isinstance(entry, dict) and entry.get("had_original") is True and isinstance(entry.get("backup"), str))
 
     def update_payload(self, **values) -> None:
         """Persist additional staged paths or plan entries before publication.
