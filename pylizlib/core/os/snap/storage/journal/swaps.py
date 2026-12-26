@@ -271,6 +271,15 @@ class ReplacementSwap:
             stage_identity = _identity(self.stage)
             if stage_identity is not None and not self._same_identity(stage_identity, proof["staged"]):
                 raise self._conflict(f"unexpected entry at staging path '{self.stage}'")
+            if stage_identity is not None:
+                # A previous recovery attempt may already have parked the
+                # published tree here. Recheck it on every retry before the
+                # caller can remove staging; directory identity alone does
+                # not detect edits to children.
+                if proof.get("staged_digest") is None:
+                    raise self._conflict("staged content cannot be verified before rollback cleanup")
+                if not self._same_published(self.stage, proof):
+                    raise self._conflict("the staged content changed before rollback resumed")
             if have_backup and not self._same_identity(_identity(self.backup), proof["original"]):
                 raise self._conflict("the backup does not match the original")
             destination_identity = _identity(self.destination)
