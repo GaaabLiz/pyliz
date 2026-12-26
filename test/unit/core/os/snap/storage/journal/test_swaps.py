@@ -178,6 +178,32 @@ def test_rollback_preserves_content_changed_while_parking_tree(replacement_plan,
     assert journal.path.is_file()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows sharing flags prevent this open-handle race.")
+@pytest.mark.parametrize("state", ["commit_decided", "committed"])
+def test_committed_recovery_preserves_late_writes_to_original_backup(replacement_plan, state):
+    scope, journal, entries = replacement_plan
+    entry = entries[0]
+    destination = Path(entry["destination"])
+    backup = Path(entry["backup"])
+    original = destination / "content"
+    with original.open("r+b") as editor:
+        swaps.publish_replacements(journal)
+        editor.seek(0)
+        editor.write(b"late save")
+        editor.truncate()
+        editor.flush()
+        journal.set_state("commit_decided")
+        if state == "committed":
+            journal.set_state("committed")
+
+        with pytest.raises(TransactionRecoveryError, match="original backup content changed"):
+            recover_pending_transactions(scope)
+
+    assert (destination / "content").read_text() == "incoming"
+    assert (backup / "content").read_text() == "late save"
+    assert journal.path.is_file()
+
+
 def test_rollback_resumes_partial_staging_cleanup(replacement_plan, monkeypatch):
     scope, journal, entries = replacement_plan
     swaps.publish_replacements(journal)

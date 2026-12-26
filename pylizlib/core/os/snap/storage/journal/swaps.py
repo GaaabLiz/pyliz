@@ -92,6 +92,21 @@ def _valid_identity(value: object) -> bool:
     return isinstance(value, list) and len(value) == 4 and all(type(part) is int for part in value) and value[1] > 0
 
 
+def _valid_content_digest(value: object) -> bool:
+    """Check a persisted file or directory fingerprint.
+
+    Args:
+        value (object): Journal value to validate.
+
+    Returns:
+        bool: Whether the value contains a supported kind and SHA-256 digest.
+    """
+    if not isinstance(value, str) or ":" not in value:
+        return False
+    kind, digest = value.split(":", 1)
+    return kind in {"file", "directory"} and len(digest) == 64 and all(character in "0123456789abcdef" for character in digest)
+
+
 def rename_and_sync(source: Path, target: Path, **options) -> None:
     """Recheck remote identity before moving a journalled tree.
 
@@ -160,15 +175,15 @@ class ReplacementSwap:
             if not (_valid_identity(proof["original"]) if self.had_original else proof["original"] is None):
                 raise self._conflict("invalid original identity")
             staged_digest = proof.get("staged_digest")
-            if staged_digest is not None and (
-                not isinstance(staged_digest, str)
-                or not (staged_digest.startswith("file:") or staged_digest.startswith("directory:"))
-                or any(character not in "0123456789abcdef" for character in staged_digest.split(":", 1)[1])
-                or len(staged_digest.split(":", 1)[1]) != 64
-            ):
+            if staged_digest is not None and not _valid_content_digest(staged_digest):
                 raise self._conflict("invalid staged content fingerprint")
             if content_tracked and staged_digest is None:
                 raise self._conflict("staged content fingerprint is missing")
+            original_digest = proof.get("original_digest")
+            if original_digest is not None and (not self.had_original or not _valid_content_digest(original_digest)):
+                raise self._conflict("invalid original content fingerprint")
+            if content_tracked and self.had_original and original_digest is None:
+                raise self._conflict("original content fingerprint is missing")
             self.publication = proof
 
     def record(self) -> ReplacementPublication:
@@ -199,6 +214,7 @@ class ReplacementSwap:
             "staged": staged,
             "original": original,
             "staged_digest": _content_digest(self.stage),
+            "original_digest": _content_digest(self.original) if self.had_original else None,
         }
 
     def publish(self) -> None:
@@ -217,12 +233,14 @@ class ReplacementSwap:
         if entry_exists(self.backup):
             if not self._same_identity(_identity(self.backup), proof["original"]):
                 raise self._conflict("the backup does not match the original")
+            self._verify_original_backup(proof)
         elif self.had_original:
             if not self._same_identity(_identity(self.original), proof["original"]):
                 raise self._conflict("the original changed before publication")
             rename_and_sync(self.original, self.backup, exclusive=True)
             if not self._same_identity(_identity(self.backup), proof["original"]):
                 raise self._conflict("the entry moved to backup does not match the original")
+            self._verify_original_backup(proof)
 
         rename_and_sync(self.stage, self.destination, exclusive=True)
         if not self._same_published(self.destination, proof):
@@ -299,14 +317,19 @@ class ReplacementSwap:
                 if entry_exists(self.destination) or entry_exists(self.original):
                     raise self._conflict("the legacy journal cannot identify the occupied destination")
                 self._move_without_overwriting(self.stage, self.destination)
+            if proof is not None:
+                self._verify_original_backup(proof)
+            elif entry_exists(self.backup):
+                raise self._conflict("the journal cannot verify original backup content before cleanup")
             return
         if not entry_exists(self.destination):
             raise self._conflict("the published destination is missing")
-        if proof is not None and not committed:
-            if not self._same_published(self.destination, proof):
+        if proof is not None:
+            if not committed and not self._same_published(self.destination, proof):
                 raise self._conflict("the destination does not match the published copy")
-            if entry_exists(self.backup) and not self._same_identity(_identity(self.backup), proof["original"]):
-                raise self._conflict("the backup does not match the original")
+            self._verify_original_backup(proof)
+        elif entry_exists(self.backup):
+            raise self._conflict("the journal cannot verify original backup content before cleanup")
 
     def _same_identity(self, current: list[int] | None, recorded: list[int] | None) -> bool:
         """Compare durable entry evidence within the appropriate filesystem boundary.
@@ -350,6 +373,28 @@ class ReplacementSwap:
         """
         expected = proof.get("staged_digest")
         return expected is None or _content_digest(path) == expected
+
+    def _verify_original_backup(self, proof: ReplacementPublication) -> None:
+        """Confirm the retained original still matches its pre-publication contents.
+
+        Args:
+            proof (ReplacementPublication): Persisted identity and content evidence.
+
+        Returns:
+            None: When the backup is absent or still matches the recorded original.
+
+        Raises:
+            TransactionRecoveryError: The backup is unexpected, changed or unverifiable.
+        """
+        if not entry_exists(self.backup):
+            return
+        if not self.had_original or not self._same_identity(_identity(self.backup), proof["original"]):
+            raise self._conflict("the backup does not match the original")
+        expected = proof.get("original_digest")
+        if expected is None:
+            raise self._conflict("the original backup has no content fingerprint")
+        if _content_digest(self.backup) != expected:
+            raise self._conflict("the original backup content changed after publication")
 
     def _same_published(self, path: Path, proof: ReplacementPublication) -> bool:
         """Verify a staged entry by stable object identity and content where recorded.
