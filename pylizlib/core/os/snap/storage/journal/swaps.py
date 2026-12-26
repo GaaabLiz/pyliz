@@ -265,6 +265,8 @@ class ReplacementSwap:
                 if not self._same_identity(_identity(self.stage), proof["staged"]):
                     self._move_without_overwriting(self.stage, self.destination)
                     raise self._conflict("the destination changed while it was being moved back to staging")
+                if not self._same_published(self.stage, proof):
+                    raise self._conflict("the published content changed while it was being parked for rollback")
 
         if have_backup:
             if entry_exists(self.destination) or entry_exists(self.original):
