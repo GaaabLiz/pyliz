@@ -89,7 +89,12 @@ def _valid_identity(value: object) -> bool:
     Returns:
         bool: Whether all fields are integers and the inode is usable.
     """
-    return isinstance(value, list) and len(value) == 4 and all(type(part) is int for part in value) and value[1] > 0
+    if not isinstance(value, list) or len(value) != 4:
+        return False
+    if not all(type(part) is int for part in value):
+        return False
+    inode = value[1]
+    return type(inode) is int and inode > 0
 
 
 def _valid_content_digest(value: object) -> bool:
@@ -452,9 +457,10 @@ def publish_replacements(journal: SnapshotTransactionJournal) -> None:
     """
     report_phase(SnapshotOperationPhase.PUBLISHING)
     entries = journal.payload["payload"]["entries"]
-    recorded = [dict(entry, publication=ReplacementSwap(entry).record()) for entry in entries]
-    journal.update_payload(entries=recorded)
-    for entry in recorded:
+    for entry in entries:
+        entry["publication"] = ReplacementSwap(entry).record()
+    journal.update_payload(entries=entries)
+    for entry in entries:
         ReplacementSwap(entry).publish()
 
 
