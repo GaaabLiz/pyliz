@@ -107,6 +107,41 @@ def test_recovery_preserves_modified_published_tree_and_original_backup(replacem
     assert journal.path.is_file()
 
 
+def test_rollback_preserves_write_seen_during_published_tree_fingerprint(replacement_plan, monkeypatch):
+    scope, journal, entries = replacement_plan
+    entry = entries[0]
+    destination = Path(entry["destination"])
+    stage = Path(entry["stage"])
+    (stage / "nested").mkdir()
+    (stage / "nested" / "second").write_bytes(b"later")
+    swaps.publish_replacements(journal)
+    changed = False
+    fingerprint_tree = swaps.fingerprint_tree
+
+    def fingerprint_with_concurrent_write(path, **kwargs):
+        nonlocal changed
+        if path == destination:
+            first = path / "content"
+
+            def mutate_after_first_file(total: int) -> None:
+                nonlocal changed
+                if total > len(b"incoming") and not changed:
+                    first.write_text("user edit during recovery", encoding="utf-8")
+                    changed = True
+
+            return fingerprint_tree(path, progress_callback=mutate_after_first_file)
+        return fingerprint_tree(path, **kwargs)
+
+    monkeypatch.setattr(swaps, "fingerprint_tree", fingerprint_with_concurrent_write)
+    with pytest.raises(TransactionRecoveryError, match="changed while fingerprinting"):
+        recover_pending_transactions(scope)
+
+    assert changed
+    assert (destination / "content").read_text(encoding="utf-8") == "user edit during recovery"
+    assert (Path(entry["backup"]) / "content").read_text(encoding="utf-8") == "original"
+    assert journal.path.is_file()
+
+
 @pytest.mark.parametrize("entry_type", ["file", "directory"])
 def test_rollback_detects_same_inode_content_change(tmp_path, entry_type):
     destination = tmp_path / "destination"
