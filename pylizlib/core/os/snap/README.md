@@ -63,6 +63,13 @@ top-level entry replacements and their rollback copies; it does not create a
 recursive backup of the entire destination. An alternate adapter should expose
 `published` and `durability_confirmed` on post-publication write exceptions.
 
+After a committed install or associated-directory restore, each displaced local
+directory remains beside its destination with a generated name ending in
+`_bck_<id>`. An application can still save through a file handle opened before
+the directory was moved, so the library keeps these copies for manual review
+and deletion. The library does not apply a retention limit or remove these
+copies automatically.
+
 Explicit backups and restores of associated directories require every expected
 association to be present. If a source or an archive folder is missing,
 `SnapshotIncompleteError` is raised; `missing_folders` contains the missing
