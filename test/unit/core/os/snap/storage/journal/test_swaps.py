@@ -178,6 +178,50 @@ def test_rollback_preserves_content_changed_while_parking_tree(replacement_plan,
     assert journal.path.is_file()
 
 
+def test_rollback_retry_preserves_content_changed_in_already_parked_stage(replacement_plan):
+    scope, journal, entries = replacement_plan
+    swaps.publish_replacements(journal)
+    entry = entries[0]
+    destination = Path(entry["destination"])
+    stage = Path(entry["stage"])
+    backup = Path(entry["backup"])
+
+    journal.set_state("rollback_decided")
+    swaps.rename_and_sync(destination, stage, exclusive=True)
+    (stage / "content").write_text("changed between recovery attempts")
+
+    with pytest.raises(TransactionRecoveryError, match="staged content changed before rollback resumed"):
+        recover_pending_transactions(scope)
+
+    assert (stage / "content").read_text() == "changed between recovery attempts"
+    assert (backup / "content").read_text() == "original"
+    assert not destination.exists()
+    assert journal.path.is_file()
+
+
+def test_legacy_rollback_refuses_to_delete_unverifiable_parked_stage(replacement_plan):
+    scope, journal, entries = replacement_plan
+    swaps.publish_replacements(journal)
+    entry = entries[0]
+    destination = Path(entry["destination"])
+    stage = Path(entry["stage"])
+    backup = Path(entry["backup"])
+    entry["publication"].pop("staged_digest")
+    entry["publication"].pop("original_digest")
+    journal.payload["version"] = 4
+    journal.set_state("rollback_decided")
+    swaps.rename_and_sync(destination, stage, exclusive=True)
+    (stage / "content").write_text("legacy stage edit")
+    journal.update_payload(entries=entries)
+
+    with pytest.raises(TransactionRecoveryError, match="cannot be verified"):
+        recover_pending_transactions(scope)
+
+    assert (stage / "content").read_text() == "legacy stage edit"
+    assert (backup / "content").read_text() == "original"
+    assert journal.path.is_file()
+
+
 @pytest.mark.skipif(os.name == "nt", reason="Windows sharing flags prevent this open-handle race.")
 @pytest.mark.parametrize("state", ["commit_decided", "committed"])
 def test_committed_recovery_preserves_late_writes_to_original_backup(replacement_plan, state):
