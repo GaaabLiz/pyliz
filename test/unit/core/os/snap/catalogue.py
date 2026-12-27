@@ -11,6 +11,7 @@ import pytest
 
 from pylizlib.core.data.gen import gen_random_string
 from pylizlib.core.os.snap import (
+    RetainedOriginal,
     SnapshotCatalogueStatistics,
     SnapshotFileInfo,
     SnapshotIntegrityError,
@@ -24,6 +25,7 @@ from pylizlib.core.os.snap.domain import (
     SnapshotSettings,
 )
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
 from test.support.snapshot import (
     BACKUP_PATH,
     CATALOGUE_PATH,
@@ -87,6 +89,34 @@ def test_backup_count_shares_zip_detection_with_listing(tmp_path):
         assert catalogue.get_backup_count() == 1
         validate_zip.assert_not_called()
         read_archive_metadata.assert_not_called()
+
+
+def test_catalogue_exposes_manual_management_for_retained_originals(tmp_path):
+    """The facade lists and removes one identity-checked retained original."""
+    catalogue = SnapshotCatalogue(tmp_path / "catalogue", SnapshotSettings())
+    source = tmp_path / "source"
+    source.mkdir()
+    original = source / "config"
+    retained = source / "config_bck_ABC123"
+    original.write_text("new", encoding="utf-8")
+    retained.write_text("old", encoding="utf-8")
+    RetainedOriginalRegistry.for_catalogue(catalogue.path_catalogue, catalogue.settings).register_transaction(
+        "snapshot-1",
+        "transaction-1",
+        "install",
+        [{"destination": str(original), "backup": str(retained), "had_original": True}],
+    )
+
+    [record] = catalogue.list_retained_originals()
+
+    assert isinstance(record, RetainedOriginal)
+    assert record.original_path == original
+    assert record.retained_path == retained
+    catalogue.delete_retained_original(record.record_id)
+
+    assert catalogue.list_retained_originals() == ()
+    assert not retained.exists()
+    assert original.read_text(encoding="utf-8") == "new"
 
 
 def _write_legacy_snapshot(catalogue: SnapshotCatalogue, source: Path) -> Path:
