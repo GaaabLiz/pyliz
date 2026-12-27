@@ -92,6 +92,17 @@ manual: an interrupted removal keeps a same-directory tombstone and registry
 entry so the same call can safely resume. The method does not delete a path
 whose identity changed after it was registered.
 
+Use `SnapshotCatalogue.inspect_retained_originals()` when a management screen
+must also show stale registry entries. It rechecks each path and adds a status:
+`valid`, `delete_pending`, `missing`, `unavailable`, `identity_changed`,
+`conflict`, or `forget_pending`. Calling it again retries the check after a
+drive is remounted or permissions change. For a stale entry,
+`forget_retained_original_reference(record_id)` removes only its registry
+reference and never changes filesystem contents. A still-valid copy must be
+removed with `delete_retained_original()` instead. Reference removal records a
+retryable intent first, so an interrupted update remains visible and can be
+finished by retrying the same call.
+
 Explicit backups and restores of associated directories require every expected
 association to be present. If a source or an archive folder is missing,
 `SnapshotIncompleteError` is raised; `missing_folders` contains the missing

@@ -243,6 +243,7 @@ def test_delete_keeps_record_and_data_when_removal_is_interrupted(tmp_path, monk
         registry.delete(record.record_id)
 
     [pending] = registry.active_records()
+    assert pending.status == "delete_pending"
     tombstone = pending.retained_path
     assert tombstone.name.startswith(".pyliz-delete-")
     assert not retained.exists()
@@ -281,6 +282,114 @@ def test_delete_rejects_a_reused_retained_path_without_touching_user_data(tmp_pa
         registry.delete(record.record_id)
 
     assert retained.read_text(encoding="utf-8") == "user data"
+
+
+@pytest.mark.parametrize(("replacement", "expected_status"), [("missing", "missing"), ("changed", "identity_changed")])
+def test_inspection_keeps_stale_references_available_for_manual_review(tmp_path, replacement, expected_status):
+    """Missing and reused paths remain inspectable without becoming active exclusions."""
+    catalogue = tmp_path / "catalogue"
+    catalogue.mkdir()
+    source = tmp_path / "source"
+    source.mkdir()
+    original = source / "config"
+    retained = source / "config_bck_ABC123"
+    original.write_text("new", encoding="utf-8")
+    retained.write_text("old", encoding="utf-8")
+    registry = RetainedOriginalRegistry.for_catalogue(catalogue, SnapshotSettings())
+    registry.register_transaction("snapshot-1", "transaction-1", "install", [{"destination": str(original), "backup": str(retained), "had_original": True}])
+    [registered] = registry.active_records()
+
+    retained.unlink()
+    if replacement == "changed":
+        retained.write_text("user data", encoding="utf-8")
+
+    [stale] = registry.inspect_records()
+
+    assert stale.record_id == registered.record_id
+    assert stale.status == expected_status
+    assert registry.active_records() == ()
+    assert registry.active_paths() == ()
+
+
+def test_forget_reference_removes_registry_only_and_preserves_reused_path(tmp_path):
+    """An explicit stale-reference removal never deletes a user entry at the old name."""
+    catalogue = tmp_path / "catalogue"
+    catalogue.mkdir()
+    source = tmp_path / "source"
+    source.mkdir()
+    original = source / "config"
+    retained = source / "config_bck_ABC123"
+    original.write_text("new", encoding="utf-8")
+    retained.write_text("old", encoding="utf-8")
+    registry = RetainedOriginalRegistry.for_catalogue(catalogue, SnapshotSettings())
+    registry.register_transaction("snapshot-1", "transaction-1", "install", [{"destination": str(original), "backup": str(retained), "had_original": True}])
+    [registered] = registry.active_records()
+    retained.unlink()
+    retained.write_text("user data", encoding="utf-8")
+
+    registry.forget_reference(registered.record_id)
+
+    assert registry.inspect_records() == ()
+    assert registry._read()["records"] == []
+    assert all(record["record_id"] != registered.record_id for record in registry._read_shared()["records"])
+    assert retained.read_text(encoding="utf-8") == "user data"
+    assert original.read_text(encoding="utf-8") == "new"
+
+
+def test_forget_reference_is_retryable_after_registry_write_failure(tmp_path, monkeypatch):
+    """A durable intent keeps a failed reference removal visible and safe to retry."""
+    catalogue = tmp_path / "catalogue"
+    catalogue.mkdir()
+    source = tmp_path / "source"
+    source.mkdir()
+    original = source / "config"
+    retained = source / "config_bck_ABC123"
+    original.write_text("new", encoding="utf-8")
+    retained.write_text("old", encoding="utf-8")
+    registry = RetainedOriginalRegistry.for_catalogue(catalogue, SnapshotSettings())
+    registry.register_transaction("snapshot-1", "transaction-1", "install", [{"destination": str(original), "backup": str(retained), "had_original": True}])
+    [registered] = registry.active_records()
+    retained.unlink()
+
+    real_write = registry._write
+
+    def fail_local_update(_data):
+        raise OSError("simulated registry update failure")
+
+    monkeypatch.setattr(registry, "_write", fail_local_update)
+    with pytest.raises(OSError, match="simulated registry update failure"):
+        registry.forget_reference(registered.record_id)
+
+    [pending] = registry.inspect_records()
+    assert pending.status == "forget_pending"
+    assert retained.exists() is False
+
+    monkeypatch.setattr(registry, "_write", real_write)
+    registry.forget_reference(registered.record_id)
+
+    assert registry.inspect_records() == ()
+    assert registry._read()["records"] == []
+    assert all(record["record_id"] != registered.record_id for record in registry._read_shared()["records"])
+
+
+def test_forget_reference_refuses_a_still_valid_copy(tmp_path):
+    """Valid retained data must use identity-checked deletion, not reference removal."""
+    catalogue = tmp_path / "catalogue"
+    catalogue.mkdir()
+    source = tmp_path / "source"
+    source.mkdir()
+    original = source / "config"
+    retained = source / "config_bck_ABC123"
+    original.write_text("new", encoding="utf-8")
+    retained.write_text("old", encoding="utf-8")
+    registry = RetainedOriginalRegistry.for_catalogue(catalogue, SnapshotSettings())
+    registry.register_transaction("snapshot-1", "transaction-1", "install", [{"destination": str(original), "backup": str(retained), "had_original": True}])
+    [registered] = registry.active_records()
+
+    with pytest.raises(ValueError, match="still matches"):
+        registry.forget_reference(registered.record_id)
+
+    assert retained.read_text(encoding="utf-8") == "old"
 
 
 def test_register_transaction_retry_preserves_original_record_timestamp(tmp_path):

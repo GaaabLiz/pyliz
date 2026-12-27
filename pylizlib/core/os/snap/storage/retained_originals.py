@@ -48,6 +48,8 @@ class RetainedOriginal:
         owner (str): Hashed client identity that created the local retained copy.
         entry_type (str): ``file`` or ``directory`` as observed without following links.
         created_at (str): UTC ISO timestamp for ordering and support diagnostics.
+        status (str): Current state: valid, delete_pending, missing, unavailable, identity_changed, conflict or
+            forget_pending.
     """
 
     record_id: str
@@ -61,6 +63,7 @@ class RetainedOriginal:
     owner: str
     entry_type: str
     created_at: str
+    status: str = "valid"
 
 
 class RetainedOriginalRegistry:
@@ -282,6 +285,22 @@ class RetainedOriginalRegistry:
             OSError: A path inspection failed for a reason other than absence.
             ValueError: The persisted registry is malformed.
         """
+        return tuple(record for record in self.inspect_records() if record.status in {"valid", "delete_pending"})
+
+    def inspect_records(self) -> tuple[RetainedOriginal, ...]:
+        """Return every owned record with its current identity status.
+
+        The status is recomputed from the filesystem on each call. Missing or
+        replaced paths stay visible here so callers can offer a reference-only
+        removal action without mistaking another entry for a retained copy.
+
+        Returns:
+            tuple[RetainedOriginal, ...]: All records for this catalogue and client, including stale references.
+
+        Raises:
+            OSError: A registry cannot be read or an unexpected filesystem access error occurs.
+            ValueError: A registry document or record is malformed.
+        """
         active = []
         from pylizlib.core.os.snap.storage.journal.record import recovery_owner
 
@@ -289,34 +308,84 @@ class RetainedOriginalRegistry:
         local_records = self._read()["records"]
         self._merge_shared_records(local_records)
         shared_records = [record for record in self._read_shared()["records"] if record.get("catalogue_path") == self.catalogue_path.as_posix()]
+        shared_by_id = {record["record_id"]: record for record in shared_records}
         candidates = {record["record_id"]: record for record in (*local_records, *shared_records)}
         for record in candidates.values():
             if record["owner"] != owner:
                 continue
-            candidate_paths = [Path(record["retained_path"])]
-            if isinstance(record.get("deletion_path"), str):
-                candidate_paths.append(Path(record["deletion_path"]))
-            path = next(
-                (candidate for candidate in candidate_paths if self._matches_record(candidate, record)),
-                None,
-            )
-            if path is not None:
-                active.append(
-                    RetainedOriginal(
-                        record["record_id"],
-                        record["snapshot_id"],
-                        record["operation_id"],
-                        record["operation"],
-                        Path(record["original_path"]),
-                        path,
-                        record["device"],
-                        record["inode"],
-                        record["owner"],
-                        record["entry_type"],
-                        record["created_at"],
-                    )
+            shared = shared_by_id.get(record["record_id"])
+            status, path = self._record_status(record, forget_pending=shared is not None and shared.get("forget_pending") is True)
+            active.append(
+                RetainedOriginal(
+                    record["record_id"],
+                    record["snapshot_id"],
+                    record["operation_id"],
+                    record["operation"],
+                    Path(record["original_path"]),
+                    path,
+                    record["device"],
+                    record["inode"],
+                    record["owner"],
+                    record["entry_type"],
+                    record["created_at"],
+                    status,
                 )
+            )
         return tuple(active)
+
+    def _record_status(self, record: dict, *, forget_pending: bool = False) -> tuple[str, Path]:
+        """Classify one persisted record and select its verified path when available.
+
+        Args:
+            record (dict): Validated retained-original registry entry.
+            forget_pending (bool): Whether the shared registry has a durable reference-removal intent.
+
+        Returns:
+            tuple[str, Path]: Status and a verified retained or deletion-staging path when one exists.
+        """
+        retained = Path(record["retained_path"])
+        if forget_pending:
+            return "forget_pending", retained
+
+        retained_status = self._path_status(retained, record)
+        deletion_value = record.get("deletion_path")
+        if not isinstance(deletion_value, str):
+            return retained_status, retained
+
+        deletion = Path(deletion_value)
+        deletion_status = self._path_status(deletion, record)
+        if deletion_status == "valid":
+            if retained_status == "valid":
+                return "conflict", retained
+            return "delete_pending", deletion
+        if deletion_status != "missing":
+            return deletion_status, retained
+        return retained_status, retained
+
+    @staticmethod
+    def _path_status(path: Path, record: dict) -> str:
+        """Check a candidate path without following its final entry or parent links.
+
+        Args:
+            path (Path): Persisted retained or deletion-staging path.
+            record (dict): Expected device, inode and entry type.
+
+        Returns:
+            str: valid, missing, unavailable or identity_changed.
+        """
+        try:
+            assert_no_link_components(path)
+            info = path.lstat()
+        except FileNotFoundError:
+            return "missing"
+        except ValueError:
+            return "identity_changed"
+        except OSError:
+            return "unavailable"
+        expected_type = stat.S_IFDIR if record["entry_type"] == "directory" else stat.S_IFREG
+        if info.st_dev == record["device"] and info.st_ino == record["inode"] and stat.S_IFMT(info.st_mode) == expected_type:
+            return "valid"
+        return "identity_changed"
 
     def active_paths(self) -> tuple[Path, ...]:
         """Return exact active paths for source exclusion and compatibility.
@@ -345,6 +414,8 @@ class RetainedOriginalRegistry:
         )
         for records, default_catalogue in registry_sources:
             for record in records:
+                if record.get("forget_pending") is True:
+                    continue
                 record_id = record["record_id"]
                 record_catalogue = record.get("catalogue_path", default_catalogue)
                 if (record_catalogue, record_id) == selected_key:
@@ -392,6 +463,14 @@ class RetainedOriginalRegistry:
             if record is not None:
                 data["records"].append(record)
         if record is None:
+            raise KeyError(record_id)
+        if record.get("forget_pending") is True:
+            raise KeyError(record_id)
+        shared_record = next(
+            (item for item in self._read_shared()["records"] if item["record_id"] == record_id and item.get("catalogue_path") == self.catalogue_path.as_posix()),
+            None,
+        )
+        if shared_record is not None and shared_record.get("forget_pending") is True:
             raise KeyError(record_id)
         if record["owner"] != recovery_owner():
             raise ValueError("The retained original belongs to another client.")
@@ -447,6 +526,49 @@ class RetainedOriginalRegistry:
         remove_entry(deletion)
         sync_directory(deletion.parent)
         data["records"].remove(record)
+        self._write(data)
+        self._remove_shared_record(record_id)
+
+    def forget_reference(self, record_id: str) -> None:
+        """Remove an obsolete registry reference without modifying any filesystem entry.
+
+        A shared ``forget_pending`` marker is written first so a crash between
+        the catalogue and shared-index updates cannot make the stale reference
+        active again. Retrying this method finishes the registry-only removal.
+
+        Args:
+            record_id (str): Stable identifier of a stale retained-original reference.
+
+        Returns:
+            None: After the selected reference is absent from both registries.
+
+        Raises:
+            KeyError: The reference is absent from both registries.
+            ValueError: The reference belongs to another client or still identifies a retained copy.
+            OSError: A registry update failed; retrying the same identifier is safe.
+        """
+        from pylizlib.core.os.snap.storage.journal.record import recovery_owner
+
+        data = self._read()
+        local_record = next((item for item in data["records"] if item["record_id"] == record_id), None)
+        shared_data = self._read_shared()
+        shared_record = next(
+            (item for item in shared_data["records"] if item["record_id"] == record_id and item.get("catalogue_path") == self.catalogue_path.as_posix()),
+            None,
+        )
+        record = shared_record or local_record
+        if record is None:
+            raise KeyError(record_id)
+        if record["owner"] != recovery_owner():
+            raise ValueError("The retained original belongs to another client.")
+        if shared_record is not None and shared_record.get("forget_pending") is True:
+            pass
+        elif self._record_status(record)[0] in {"valid", "delete_pending"}:
+            raise ValueError("The retained original still matches its recorded identity; delete it explicitly instead.")
+
+        self._merge_shared_records([record])
+        self._mark_shared_forget_pending(record_id)
+        data["records"] = [item for item in data["records"] if item["record_id"] != record_id]
         self._write(data)
         self._remove_shared_record(record_id)
 
@@ -555,6 +677,8 @@ class RetainedOriginalRegistry:
         owner = recovery_owner()
         active = []
         for record in records:
+            if record.get("forget_pending") is True:
+                continue
             if record.get("owner") != owner:
                 continue
             candidates = [Path(record["retained_path"])]
@@ -597,6 +721,8 @@ class RetainedOriginalRegistry:
                     data["records"].append(dict(record))
                     by_id[key] = data["records"][-1]
                     continue
+                if existing.get("forget_pending") is True:
+                    continue
                 stable_fields = (
                     "snapshot_id",
                     "operation_id",
@@ -638,6 +764,31 @@ class RetainedOriginalRegistry:
         with FileLock(self._shared_lock_path()):
             data = self._read_document(self.shared_path)
             data["records"] = [record for record in data["records"] if not (record["record_id"] == record_id and record.get("catalogue_path") == self.catalogue_path.as_posix())]
+            self._write_document(self.shared_path, data)
+
+    def _mark_shared_forget_pending(self, record_id: str) -> None:
+        """Persist a retryable intent before removing a stale shared record.
+
+        Args:
+            record_id (str): Record that is being removed from both indexes.
+
+        Returns:
+            None: The matching shared entry is marked for removal.
+
+        Raises:
+            KeyError: No shared record exists for this catalogue and identifier.
+        """
+        self.shared_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        assert_no_link_components(self.shared_path.parent)
+        with FileLock(self._shared_lock_path()):
+            data = self._read_document(self.shared_path)
+            record = next(
+                (item for item in data["records"] if item["record_id"] == record_id and item.get("catalogue_path") == self.catalogue_path.as_posix()),
+                None,
+            )
+            if record is None:
+                raise KeyError(record_id)
+            record["forget_pending"] = True
             self._write_document(self.shared_path, data)
 
     def _read(self) -> dict:
@@ -702,6 +853,9 @@ class RetainedOriginalRegistry:
                 or not Path(deletion_path).name.startswith(".pyliz-delete-")
             ):
                 raise ValueError(f"Retained-original registry '{path}' contains an invalid deletion path.")
+            forget_pending = record.get("forget_pending")
+            if forget_pending is not None and type(forget_pending) is not bool:
+                raise ValueError(f"Retained-original registry '{path}' contains an invalid forget marker.")
             identity = (record.get("catalogue_path", ""), record["record_id"])
             if identity in seen:
                 raise ValueError(f"Retained-original registry '{path}' contains duplicate records.")
