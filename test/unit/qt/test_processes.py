@@ -245,7 +245,7 @@ def test_conpty_adapter_uses_keyword_only_read_and_preserves_cmd_text(tmp_path, 
             assert not blocking
             return "hello"
 
-    monkeypatch.setitem(sys.modules, "winpty", SimpleNamespace(PTY=Pty))
+    monkeypatch.setitem(sys.modules, "winpty", SimpleNamespace(PTY=Pty, WinptyError=RuntimeError))
     spec = ShellCommand("cmd.exe", ShellFamily.CMD, 'echo "two words"', tmp_path)
     terminal = _WindowsTerminal(spec, ["cmd.exe"], {})
     assert terminal.read(4096) == "hello"
@@ -259,16 +259,17 @@ def test_conpty_cleanup_handles_process_exit_during_cancellation():
 
     terminal = _WindowsTerminal.__new__(_WindowsTerminal)
     terminal.pty = Mock()
+    terminal._native_error = RuntimeError
     terminal.pty.iseof.return_value = True
     terminal.close()
     terminal.pty.cancel_io.assert_not_called()
 
     terminal.pty.iseof.return_value = False
-    terminal.pty.cancel_io.side_effect = OSError("Element not found.")
+    terminal.pty.cancel_io.side_effect = RuntimeError("Element not found.")
     terminal.pty.isalive.return_value = False
     terminal.close()
     terminal.pty.cancel_io.assert_called_once()
 
     terminal.pty.isalive.return_value = True
-    with pytest.raises(OSError, match="Element not found"):
+    with pytest.raises(RuntimeError, match="Element not found"):
         terminal.close()
