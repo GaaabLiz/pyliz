@@ -37,6 +37,38 @@ def test_registry_tracks_exact_retained_paths_and_rejects_reused_names(tmp_path)
     assert retained.read_text(encoding="utf-8") == "user-created data"
 
 
+def test_legacy_catalogue_records_are_promoted_to_shared_exclusions(tmp_path):
+    catalogue_a = tmp_path / "catalogue-a"
+    catalogue_a.mkdir()
+    catalogue_b = tmp_path / "catalogue-b"
+    catalogue_b.mkdir()
+    source = tmp_path / "source"
+    source.mkdir()
+    original = source / "settings.txt"
+    original.write_text("new content", encoding="utf-8")
+    retained = source / "settings.txt_bck_ABC123"
+    retained.write_text("old content", encoding="utf-8")
+    registry_a = RetainedOriginalRegistry.for_catalogue(catalogue_a, SnapshotSettings())
+    registry_a.register_transaction(
+        "snapshot-1",
+        "transaction-1",
+        "install",
+        [{"destination": str(original), "backup": str(retained), "had_original": True}],
+    )
+
+    # Simulate the per-catalogue registry created by a release before the shared index.
+    local = registry_a._read()
+    local["records"][0].pop("catalogue_path")
+    registry_a._write(local)
+    shared = registry_a._read_document(registry_a.shared_path)
+    shared["records"] = []
+    registry_a._write_document(registry_a.shared_path, shared)
+
+    assert registry_a.paths_below((source,)) == (retained,)
+    registry_b = RetainedOriginalRegistry.for_catalogue(catalogue_b, SnapshotSettings())
+    assert registry_b.paths_below((source,)) == (retained,)
+
+
 @pytest.mark.parametrize("entry_type", ["file", "directory"])
 def test_delete_removes_only_the_selected_retained_entry(tmp_path, entry_type):
     """Manual deletion handles files and directories after checking recorded identity."""
@@ -66,6 +98,8 @@ def test_delete_removes_only_the_selected_retained_entry(tmp_path, entry_type):
 
     assert not retained.exists()
     assert registry.active_records() == ()
+    other_catalogue = RetainedOriginalRegistry.for_catalogue(tmp_path / "other-catalogue", SnapshotSettings())
+    assert other_catalogue.paths_below((source,)) == ()
     if entry_type == "directory":
         assert original.is_dir()
     else:
