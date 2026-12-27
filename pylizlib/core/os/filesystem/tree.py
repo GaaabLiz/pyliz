@@ -57,8 +57,7 @@ def is_excluded_source_directory(path: Path) -> bool:
     """
     absolute = path.absolute()
     matches = any(
-        prefixes and path.name.startswith(prefixes) and any(absolute != root and absolute.is_relative_to(root) for root in roots)
-        for roots, prefixes, _exact_paths in _excluded_sources.get()
+        prefixes and path.name.startswith(prefixes) and any(absolute != root and absolute.is_relative_to(root) for root in roots) for roots, prefixes, _exact_paths in _excluded_sources.get()
     )
     return matches and not is_link_or_junction(path) and path.is_dir()
 
