@@ -1350,6 +1350,26 @@ class SnapshotCatalogue:
             report_phase(SnapshotOperationPhase.READING)
             return RetainedOriginalRegistry.for_catalogue(self.path_catalogue, self.settings).active_records()
 
+    def inspect_retained_originals(self) -> tuple[RetainedOriginal, ...]:
+        """List retained-original references with freshly checked filesystem statuses.
+
+        Unlike :meth:`list_retained_originals`, this includes records whose paths
+        are missing, unavailable or now identify another entry. Statuses are
+        recalculated on every call, so calling this method again rechecks paths
+        after a drive is remounted or permissions change.
+
+        Returns:
+            tuple[RetainedOriginal, ...]: All retained references owned by this client, including stale records.
+
+        Raises:
+            SnapshotBusyError: Another catalogue operation owns the storage gate.
+            OSError: A registry cannot be read or an unexpected filesystem access error occurs.
+            ValueError: The retained-original registry is malformed.
+        """
+        with self._access(write=False):
+            report_phase(SnapshotOperationPhase.READING)
+            return RetainedOriginalRegistry.for_catalogue(self.path_catalogue, self.settings).inspect_records()
+
     def delete_retained_original(self, record_id: str) -> None:
         """Delete one explicitly selected retained original after validating its identity.
 
@@ -1371,6 +1391,28 @@ class SnapshotCatalogue:
         """
         with self._access(write=True):
             RetainedOriginalRegistry.for_catalogue(self.path_catalogue, self.settings).delete(record_id)
+
+    def forget_retained_original_reference(self, record_id: str) -> None:
+        """Remove a stale registry reference while leaving every filesystem entry untouched.
+
+        Use this for a missing, inaccessible or identity-changed entry returned by
+        :meth:`inspect_retained_originals`. A still-valid retained copy must be
+        removed through :meth:`delete_retained_original` instead.
+
+        Args:
+            record_id (str): Stable identifier returned by :meth:`inspect_retained_originals`.
+
+        Returns:
+            None: After the stale record is removed from the local and shared registries.
+
+        Raises:
+            KeyError: The selected retained-original reference is absent.
+            SnapshotBusyError: Another catalogue operation owns the storage gate.
+            OSError: A registry update failed; retrying the same identifier is safe.
+            ValueError: The reference is owned by another client or still identifies a retained copy.
+        """
+        with self._access(write=True):
+            RetainedOriginalRegistry.for_catalogue(self.path_catalogue, self.settings).forget_reference(record_id)
 
     @contextmanager
     def _access(self, *, write: bool = True, allow_unavailable: bool = False) -> Iterator[None]:

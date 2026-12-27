@@ -262,13 +262,16 @@ def test_merge_retains_originals_without_syncing_or_backing_them_up(snapshot_wor
     for _cycle in range(5):
         result = catalogue.install_with_result(snapshot, clear_destination=False)
         retained = registry.active_paths()
-        assert len(retained) == _cycle + 1
+        assert len(retained) == 1
         assert all(path.parent == source for path in retained)
 
-        assert result.backup_path is not None
-        with ZipFile(result.backup_path) as archive:
-            member_parts = {Path(name).name for name in archive.namelist()}
-        assert not {path.name for path in retained} & member_parts
+        if _cycle == 0:
+            assert result.backup_path is not None
+            with ZipFile(result.backup_path) as archive:
+                member_parts = {Path(name).name for name in archive.namelist()}
+            assert not {path.name for path in retained} & member_parts
+        else:
+            assert result.backup_path is None
 
         if _cycle == 0:
             captured_after_install = catalogue.create_snapshot(snap_id="captured-after-install", name="Captured after install", directory_paths=[source])
@@ -279,7 +282,7 @@ def test_merge_retains_originals_without_syncing_or_backing_them_up(snapshot_wor
         assert snapshot is not None
         assert set(snapshot.directories[0].integrity_manifest) == expected_manifest
 
-    assert len(list(source.iterdir())) == 5 + 1
+    assert len(list(source.iterdir())) == 2
     assert not list(catalogue.path_catalogue.rglob("journal.json"))
 
 

@@ -119,6 +119,36 @@ def test_catalogue_exposes_manual_management_for_retained_originals(tmp_path):
     assert original.read_text(encoding="utf-8") == "new"
 
 
+def test_catalogue_inspects_and_forgets_stale_retained_original_references(tmp_path):
+    """The public facade exposes stale reference status and forgets only its registry row."""
+    catalogue = SnapshotCatalogue(tmp_path / "catalogue", SnapshotSettings())
+    source = tmp_path / "source"
+    source.mkdir()
+    original = source / "config"
+    retained = source / "config_bck_ABC123"
+    original.write_text("new", encoding="utf-8")
+    retained.write_text("old", encoding="utf-8")
+    RetainedOriginalRegistry.for_catalogue(catalogue.path_catalogue, catalogue.settings).register_transaction(
+        "snapshot-1",
+        "transaction-1",
+        "install",
+        [{"destination": str(original), "backup": str(retained), "had_original": True}],
+    )
+    [registered] = catalogue.list_retained_originals()
+    retained.unlink()
+    retained.write_text("user data", encoding="utf-8")
+
+    [stale] = catalogue.inspect_retained_originals()
+
+    assert stale.record_id == registered.record_id
+    assert stale.status == "identity_changed"
+    assert catalogue.list_retained_originals() == ()
+    catalogue.forget_retained_original_reference(stale.record_id)
+
+    assert catalogue.inspect_retained_originals() == ()
+    assert retained.read_text(encoding="utf-8") == "user data"
+
+
 def _write_legacy_snapshot(catalogue: SnapshotCatalogue, source: Path) -> Path:
     """Write pre-manifest metadata with a legacy index-and-basename storage name."""
     path = catalogue.path_catalogue / "legacy"
