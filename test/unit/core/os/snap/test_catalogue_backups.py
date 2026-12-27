@@ -90,6 +90,43 @@ class TestSnapshotCatalogueBackupAndRestore(unittest.TestCase):
         target_file.write_text("CORRUPTED")
         self.cat.restore_backup(backup_zip)
         self.assertEqual(target_file.read_text(), original_content)
+        [retained] = self.cat.list_retained_originals()
+        self.assertEqual(retained.snapshot_id, snap.id)
+        self.assertEqual(retained.original_path, source_dir)
+        self.assertEqual((retained.retained_path / target_file.name).read_text(), "CORRUPTED")
+
+    def test_associated_restore_recovery_registers_retained_original_idempotently(self):
+        from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
+
+        snap = make_snapshot("RestoreADRecovery", self._src, n=1)
+        self.cat.add(snap)
+        source_dir = Path(snap.directories[0].original_path)
+        target_file = source_dir / "br1_file.txt"
+        manager = SnapshotManager(snap, CATALOGUE_PATH, self.settings)
+        archive = manager.create_backup(BACKUP_PATH, "recovery", BackupType.ASSOCIATED_DIRECTORIES)
+        target_file.write_text("CORRUPTED")
+
+        register = RetainedOriginalRegistry.register_transaction
+        calls = 0
+
+        def fail_first_registration(registry, snapshot_id, operation_id, operation, entries):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise OSError("simulated registry write failure")
+            return register(registry, snapshot_id, operation_id, operation, entries)
+
+        with patch.object(RetainedOriginalRegistry, "register_transaction", fail_first_registration):
+            with self.assertRaises(OSError):
+                self.cat.restore_backup(archive)
+            self.assertTrue((source_dir / target_file.name).is_file())
+            self.assertEqual(recover_pending_transactions(CATALOGUE_PATH), ["restore_associations_manifest"])
+
+        [retained] = self.cat.list_retained_originals()
+        self.assertEqual(retained.snapshot_id, snap.id)
+        self.assertEqual(retained.original_path, source_dir)
+        self.assertEqual((retained.retained_path / target_file.name).read_text(), "CORRUPTED")
+        self.assertEqual(calls, 2)
 
     def test_restore_uses_configured_archive_staging_volume(self):
         from unittest.mock import patch

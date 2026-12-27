@@ -233,3 +233,24 @@ def test_delete_rejects_a_reused_retained_path_without_touching_user_data(tmp_pa
         registry.delete(record.record_id)
 
     assert retained.read_text(encoding="utf-8") == "user data"
+
+
+def test_register_transaction_retry_preserves_original_record_timestamp(tmp_path):
+    catalogue = tmp_path / "catalogue"
+    catalogue.mkdir()
+    source = tmp_path / "source"
+    source.mkdir()
+    destination = source / "config"
+    retained = source / "config_bck_ABC123"
+    destination.write_text("new", encoding="utf-8")
+    retained.write_text("old", encoding="utf-8")
+    registry = RetainedOriginalRegistry.for_catalogue(catalogue, SnapshotSettings())
+    entries = [{"destination": str(destination), "backup": str(retained), "had_original": True}]
+
+    registry.register_transaction("snapshot-1", "transaction-1", "restore_associations_manifest", entries)
+    [original_record] = registry.active_records()
+    registry.register_transaction("snapshot-1", "transaction-1", "restore_associations_manifest", entries)
+    [retried_record] = registry.active_records()
+
+    assert retried_record.record_id == original_record.record_id
+    assert retried_record.created_at == original_record.created_at

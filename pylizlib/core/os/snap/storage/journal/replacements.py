@@ -478,6 +478,17 @@ def recover_manifest_restore(
         _complete_replacements(journal, data, committed=state == "committed")
         if state == "commit_decided":
             journal.set_state("committed")
+        snapshot_id = data.get("snapshot_id")
+        if snapshot_id is not None:
+            if not isinstance(snapshot_id, str) or not snapshot_id:
+                raise TransactionRecoveryError("Manifest restore journal has an invalid snapshot ID.")
+            retained_registry = retained_registry or RetainedOriginalRegistry(journal.scope_root)
+            retained_registry.register_transaction(
+                snapshot_id,
+                journal.workspace.name,
+                "restore_associations_manifest",
+                data["entries"],
+            )
         _cleanup_replacements(data, preserve_originals=True)
         journal.cleanup()
         return

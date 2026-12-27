@@ -22,6 +22,7 @@ from pylizlib.core.os.snap.storage.journal.recovery import SnapshotRecoveryServi
 from pylizlib.core.os.snap.storage.journal.swaps import publish_replacements
 from pylizlib.core.os.snap.storage.paths import assert_no_operational_storage, get_snapshot_path
 from pylizlib.core.os.snap.storage.publication import publish_snapshot_tree, validate_staged_snapshot_tree
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
 
@@ -78,15 +79,31 @@ class AssociationRestorer:
         """
         associations, origin_os = self.planner.associations_from(metadata)
         tasks = self.planner.build(temp_dir_path, associations, destination_mapping, metadata.manifest_name, origin_os)
-        self.execute(tasks, archive_path=archive_path, before_publish=before_publish)
+        snapshot_id = metadata.info.snapshot_id
+        if not snapshot_id:
+            raise ValueError("Could not determine snapshot ID from associated-directories archive metadata.")
+        self.execute(
+            tasks,
+            snapshot_id=snapshot_id,
+            archive_path=archive_path,
+            before_publish=before_publish,
+        )
 
     @coordinated("path_catalogue")
-    def execute(self, tasks: list[AssociationRestoreTask], *, archive_path: Path | None = None, before_publish: Callable[[], None] | None = None) -> None:
+    def execute(
+        self,
+        tasks: list[AssociationRestoreTask],
+        *,
+        snapshot_id: str,
+        archive_path: Path | None = None,
+        before_publish: Callable[[], None] | None = None,
+    ) -> None:
         """Persist recovery paths, stage every copy, publish, then finalize.
 
         Args:
             tasks (list[AssociationRestoreTask]): Complete AD restore plan with distinct extracted source, sibling
                 staging, target and backup paths.
+            snapshot_id (str): Snapshot identity embedded in the validated associated-directories archive.
             archive_path (Path | None): Input ZIP to keep outside the restored directories.
             before_publish (Callable[[], None] | None): Optional verification callback before changing destinations.
 
@@ -100,6 +117,8 @@ class AssociationRestorer:
             Every owned path is journaled before copying. All copies finish before the first destination swap. Failure
             follows the existing rollback decision, while final cleanup runs only after committed state.
         """
+        if not isinstance(snapshot_id, str) or not snapshot_id:
+            raise ValueError("An associated-directories restore requires a snapshot ID.")
         scope = local_restore_scope(self.path_catalogue, self.settings)
         context = (self.path_catalogue, self.settings) if scope is not None else None
         if scope is not None:
@@ -108,7 +127,7 @@ class AssociationRestorer:
         journal = SnapshotTransactionJournal.begin(
             scope or self.path_catalogue,
             "restore_associations_manifest",
-            {"entries": []},
+            {"entries": [], "snapshot_id": snapshot_id},
             client_id=client_identity(self.path_catalogue, self.settings),
             catalogue=self.path_catalogue,
         )
@@ -160,6 +179,12 @@ class AssociationRestorer:
                 e.add_note(f"Persistent recovery journal retained at '{journal.path}': {rollback_error}")
             raise IOError(f"Failed to restore associated directories: {e}") from e
 
+        RetainedOriginalRegistry.for_catalogue(self.path_catalogue, self.settings).register_transaction(
+            snapshot_id,
+            journal.workspace.name,
+            "restore_associations_manifest",
+            entries,
+        )
         journal.finalize([path for task in tasks for path in (task.backup_dest, task.staged_dir)], "Associated-directories restore")
 
     def _stage_copies(self, tasks: list[AssociationRestoreTask]) -> None:

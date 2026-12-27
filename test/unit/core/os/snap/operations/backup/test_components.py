@@ -135,7 +135,7 @@ def test_restore_stages_every_copy_before_modifying_targets(tmp_path, monkeypatc
     assert all(task.staged_dir.parent == task.destination.parent for task in tasks)
 
     with pytest.raises(OSError, match="second copy failed"):
-        AssociationRestorer(planner).execute(tasks)
+        AssociationRestorer(planner).execute(tasks, snapshot_id="snapshot")
 
     assert [(task.destination / "content").read_text() for task in tasks] == ["old", "old"]
     assert all(not task.staged_dir.exists() and not task.backup_dest.exists() for task in tasks)
