@@ -16,6 +16,7 @@ from pylizlib.core.os.snap.integrity import SnapshotIntegrityError
 from pylizlib.core.os.snap.manager import SnapshotManager
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopy, InstalledCopyRegistry
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
 from test.support.snapshot import (
     CATALOGUE_PATH,
     SOURCE_DATA_PATH,
@@ -59,6 +60,42 @@ class TestSnapshotManagerInstall(SnapshotManagerTestHelper):
         # extra.txt should still exist because we didn't clear
         self.assertTrue((original_dir / "extra.txt").exists())
         self.assertTrue((original_dir / "i1_file.txt").exists())
+
+    def test_repeated_install_does_not_retain_identical_destination_again(self):
+        snap = make_snapshot("MgrInstallUnchanged", self._src, n=1)
+        mgr = self._mgr(snap)
+        mgr.create()
+        destination = Path(snap.directories[0].original_path)
+        (destination / "extra.txt").write_text("removed by the first install")
+
+        mgr.install(clear_destination=True)
+        [retained_after_change] = RetainedOriginalRegistry.for_catalogue(CATALOGUE_PATH, mgr.settings).active_records()
+        self.assertIn("extra.txt", {path.name for path in retained_after_change.retained_path.iterdir()})
+
+        mgr.install(clear_destination=True)
+
+        records = RetainedOriginalRegistry.for_catalogue(CATALOGUE_PATH, mgr.settings).active_records()
+        self.assertEqual([record.record_id for record in records], [retained_after_change.record_id])
+        self.assertFalse((destination / "extra.txt").exists())
+
+    def test_repeated_merge_install_does_not_retain_identical_entry_again(self):
+        snap = make_snapshot("MgrInstallMergeUnchanged", self._src, n=1)
+        mgr = self._mgr(snap)
+        mgr.create()
+        destination = Path(snap.directories[0].original_path)
+        target_file = destination / "i1_file.txt"
+        target_file.write_text("changed before the first merge")
+        (destination / "unrelated.txt").write_text("preserved by merge")
+
+        mgr.install(clear_destination=False)
+        [retained_after_change] = RetainedOriginalRegistry.for_catalogue(CATALOGUE_PATH, mgr.settings).active_records()
+        self.assertEqual(retained_after_change.retained_path.read_text(), "changed before the first merge")
+
+        mgr.install(clear_destination=False)
+
+        records = RetainedOriginalRegistry.for_catalogue(CATALOGUE_PATH, mgr.settings).active_records()
+        self.assertEqual([record.record_id for record in records], [retained_after_change.record_id])
+        self.assertEqual((destination / "unrelated.txt").read_text(), "preserved by merge")
 
     def test_install_rolls_back_if_staging_fails(self):
         snap = make_snapshot("MgrInstallFail", self._src, n=1)

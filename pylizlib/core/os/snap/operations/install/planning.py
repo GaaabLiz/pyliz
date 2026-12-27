@@ -18,7 +18,7 @@ from pylizlib.core.os.snap.storage.client_paths import mapped_paths_for
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.destinations import validate_destructive_destinations
 from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry
-from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
+from pylizlib.core.os.snap.storage.tree import assert_no_symlinks, is_link_or_junction
 
 
 @dataclass(frozen=True)
@@ -185,6 +185,146 @@ def plan_install_merge_entries(replacements: list[InstallReplacement]) -> list[R
                     entry["original_name"] = aliases[0]
             entries.append(entry)
     return entries
+
+
+def filter_unchanged_install_entries(entries: list[ReplacementEntry]) -> list[ReplacementEntry]:
+    """Omit replacements whose current entry already matches the staged install exactly.
+
+    Args:
+        entries (list[ReplacementEntry]): Planned whole-root or merge-child replacements after staging.
+
+    Returns:
+        list[ReplacementEntry]: Entries that still need publication; existing directories are not retained as
+            previous versions when their file bytes, entry names, permission modes and modification times match.
+    """
+    changed = []
+    for entry in entries:
+        if entry["had_original"] and not (isinstance(entry.get("original_name"), str) and entry["original_name"] != Path(entry["destination"]).name):
+            if _same_install_entry(Path(entry["stage"]), Path(entry["destination"])):
+                continue
+        changed.append(entry)
+    return changed
+
+
+def _same_install_entry(first: Path, second: Path) -> bool:
+    """Compare a staged and live tree without following links or trusting names alone.
+
+    Args:
+        first (Path): Staged entry copied from the snapshot.
+        second (Path): Existing destination entry.
+
+    Returns:
+        bool: Whether both entries have equivalent type, mode and contents and remained stable while inspected.
+    """
+    try:
+        first_info = first.lstat()
+        second_info = second.lstat()
+        if is_link_or_junction(first) or is_link_or_junction(second):
+            return False
+        first_type = stat.S_IFMT(first_info.st_mode)
+        second_type = stat.S_IFMT(second_info.st_mode)
+        if first_type != second_type or first_type not in (stat.S_IFDIR, stat.S_IFREG):
+            return False
+        if stat.S_IMODE(first_info.st_mode) != stat.S_IMODE(second_info.st_mode):
+            return False
+        if first_type == stat.S_IFREG:
+            if first_info.st_size != second_info.st_size or first_info.st_mtime_ns != second_info.st_mtime_ns:
+                return False
+            return _same_install_file(first, second, first_info, second_info)
+        if not _same_install_directory(first, second, first_info, second_info):
+            return False
+        return _same_observed_entry(first, first_info) and _same_observed_entry(second, second_info)
+    except (OSError, ValueError):
+        return False
+
+
+def _same_install_directory(first: Path, second: Path, first_info: os.stat_result, second_info: os.stat_result) -> bool:
+    """Compare directory names and recursively compare children.
+
+    Args:
+        first (Path): Staged directory.
+        second (Path): Existing destination directory.
+        first_info (os.stat_result): Initial staged directory observation.
+        second_info (os.stat_result): Initial destination directory observation.
+
+    Returns:
+        bool: Whether both directories have the same direct names and stable equivalent children.
+    """
+    if not stat.S_ISDIR(first_info.st_mode) or not stat.S_ISDIR(second_info.st_mode):
+        return False
+    with os.scandir(first) as first_entries:
+        first_names = sorted(entry.name for entry in first_entries)
+    with os.scandir(second) as second_entries:
+        second_names = sorted(entry.name for entry in second_entries)
+    if first_names != second_names:
+        return False
+    for name in first_names:
+        if not _same_install_entry(first / name, second / name):
+            return False
+    return _same_observation(first_info, first.lstat()) and _same_observation(second_info, second.lstat())
+
+
+def _same_install_file(first: Path, second: Path, first_info: os.stat_result, second_info: os.stat_result) -> bool:
+    """Compare regular file bytes through stable, no-follow descriptors.
+
+    Args:
+        first (Path): Staged regular file.
+        second (Path): Existing destination regular file.
+        first_info (os.stat_result): Initial staged file observation.
+        second_info (os.stat_result): Initial destination file observation.
+
+    Returns:
+        bool: Whether contents match and both entries remain unchanged during the read.
+    """
+    if not stat.S_ISREG(first_info.st_mode) or not stat.S_ISREG(second_info.st_mode) or first_info.st_size != second_info.st_size:
+        return False
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+    with os.fdopen(os.open(first, flags), "rb") as first_stream, os.fdopen(os.open(second, flags), "rb") as second_stream:
+        first_open = os.fstat(first_stream.fileno())
+        second_open = os.fstat(second_stream.fileno())
+        if not _same_observation(first_info, first_open) or not _same_observation(second_info, second_open):
+            return False
+        while True:
+            first_chunk = first_stream.read(1024 * 1024)
+            second_chunk = second_stream.read(1024 * 1024)
+            if first_chunk != second_chunk:
+                return False
+            if not first_chunk:
+                break
+        return (
+            _same_observation(first_open, os.fstat(first_stream.fileno()))
+            and _same_observation(second_open, os.fstat(second_stream.fileno()))
+            and _same_observation(first_open, first.lstat())
+            and _same_observation(second_open, second.lstat())
+        )
+
+
+def _same_observed_entry(path: Path, expected: os.stat_result) -> bool:
+    """Check that an entry still matches the stat observation used for comparison.
+
+    Args:
+        path (Path): Entry to inspect again.
+        expected (os.stat_result): Observation captured before directory traversal.
+
+    Returns:
+        bool: Whether identity and relevant metadata are unchanged.
+    """
+    return _same_observation(expected, path.lstat())
+
+
+def _same_observation(before: os.stat_result, after: os.stat_result) -> bool:
+    """Compare identity and mutation-sensitive metadata from two stat observations.
+
+    Args:
+        before (os.stat_result): Initial observation.
+        after (os.stat_result): Later observation.
+
+    Returns:
+        bool: Whether the entry stayed the same object with the same mode, size and timestamps.
+    """
+    return (
+        os.path.samestat(before, after) and before.st_mode == after.st_mode and before.st_size == after.st_size and before.st_mtime_ns == after.st_mtime_ns and before.st_ctime_ns == after.st_ctime_ns
+    )
 
 
 def build_install_journal_payload(replacements: list[InstallReplacement], staging_roots: list[Path], clear_destination: bool) -> dict:
