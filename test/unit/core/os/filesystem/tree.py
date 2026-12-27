@@ -91,3 +91,16 @@ def test_tree_enumerators_are_lazy_and_propagate_scan_failures(tmp_path, monkeyp
     with pytest.raises(OSError, match="scan denied"):
         next(entries)
     scan.assert_called_once_with(tmp_path)
+
+
+def test_nested_source_exclusions_keep_outer_scope(tmp_path):
+    outer = tmp_path / "outer"
+    inner = tmp_path / "inner"
+    outer.touch()
+    inner.touch()
+
+    with exclude_source_directories((tmp_path,), (), exact_paths=(outer,)):
+        with exclude_source_directories((tmp_path,), (), exact_paths=(inner,)):
+            assert list(iter_tree_entries_strict(tmp_path)) == []
+        assert list(iter_tree_entries_strict(tmp_path)) == [inner]
+    assert set(iter_tree_entries_strict(tmp_path)) == {outer, inner}

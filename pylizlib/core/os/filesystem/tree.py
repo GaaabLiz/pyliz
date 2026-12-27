@@ -9,7 +9,7 @@ from pathlib import Path
 
 from pylizlib.core.os.paths.containment import assert_destination_outside_source as assert_destination_outside_source
 
-_excluded_sources: ContextVar[tuple[tuple[Path, ...], tuple[str, ...], tuple[Path, ...]]] = ContextVar("excluded_source_directories", default=((), (), ()))
+_excluded_sources: ContextVar[tuple[tuple[tuple[Path, ...], tuple[str, ...], tuple[Path, ...]], ...]] = ContextVar("excluded_source_directories", default=())
 
 
 @contextmanager
@@ -29,7 +29,8 @@ def exclude_source_directories(roots: Iterable[Path], prefixes: tuple[str, ...],
         ValueError: A prefix is empty or contains a path separator.
 
     Notes:
-        The roots themselves, links, junctions and files are never excluded.
+        Nested scopes retain the exclusions established by their callers. Prefixes only match real
+        directories below the roots.
     """
     if any(not prefix or "/" in prefix or "\\" in prefix for prefix in prefixes):
         raise ValueError("Directory exclusion prefixes must be nonempty basenames.")
@@ -37,7 +38,8 @@ def exclude_source_directories(roots: Iterable[Path], prefixes: tuple[str, ...],
     normalized_exact_paths = tuple(Path(path).absolute() for path in exact_paths)
     if any(not any(path.is_relative_to(root) for root in normalized_roots) for path in normalized_exact_paths):
         raise ValueError("Exact source exclusions must be descendants of an excluded source root.")
-    token = _excluded_sources.set((normalized_roots, prefixes, normalized_exact_paths))
+    scope = (normalized_roots, prefixes, normalized_exact_paths)
+    token = _excluded_sources.set((*_excluded_sources.get(), scope))
     try:
         yield
     finally:
@@ -53,11 +55,12 @@ def is_excluded_source_directory(path: Path) -> bool:
     Returns:
         bool: Whether the entry is a real directory covered by the current exclusion scope.
     """
-    roots, prefixes, _exact_paths = _excluded_sources.get()
-    if not prefixes or not path.name.startswith(prefixes):
-        return False
     absolute = path.absolute()
-    return any(absolute != root and absolute.is_relative_to(root) for root in roots) and not is_link_or_junction(path) and path.is_dir()
+    matches = any(
+        prefixes and path.name.startswith(prefixes) and any(absolute != root and absolute.is_relative_to(root) for root in roots)
+        for roots, prefixes, _exact_paths in _excluded_sources.get()
+    )
+    return matches and not is_link_or_junction(path) and path.is_dir()
 
 
 def is_excluded_source_entry(path: Path) -> bool:
@@ -70,8 +73,7 @@ def is_excluded_source_entry(path: Path) -> bool:
         bool: Whether an exact registered path or configured real directory is excluded.
     """
     absolute = Path(path).absolute()
-    _roots, _prefixes, exact_paths = _excluded_sources.get()
-    if any(absolute == excluded or absolute.is_relative_to(excluded) for excluded in exact_paths):
+    if any(absolute.is_relative_to(excluded) for _, _, exact_paths in _excluded_sources.get() for excluded in exact_paths):
         return True
     return is_excluded_source_directory(path)
 
