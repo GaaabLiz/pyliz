@@ -411,3 +411,24 @@ def test_register_transaction_retry_preserves_original_record_timestamp(tmp_path
 
     assert retried_record.record_id == original_record.record_id
     assert retried_record.created_at == original_record.created_at
+
+
+def test_nested_record_lookup_follows_identity_after_external_move(tmp_path):
+    owner = RetainedOriginalRegistry(tmp_path / "catalogue")
+    owner.path.parent.mkdir()
+    source = tmp_path / "source"
+    source.mkdir()
+    retained = source / "original_bck"
+    retained.write_text("original", encoding="utf-8")
+    owner.register_transaction(
+        "snapshot",
+        "install",
+        "install",
+        [{"destination": str(source / "original"), "backup": str(retained), "had_original": True}],
+    )
+    record_id = owner.active_records()[0].record_id
+    recovery = tmp_path / "previous"
+    source.rename(recovery)
+
+    other = RetainedOriginalRegistry(tmp_path / "other_catalogue")
+    assert other.nested_record_ids(recovery) == (record_id,)
