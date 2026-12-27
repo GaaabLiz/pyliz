@@ -280,7 +280,7 @@ def _iter_entries_strict(
                 path = Path(entry.path)
                 if is_excluded_source_entry(path):
                     continue
-                entry_stat = entry.stat(follow_symlinks=False)
+                entry_stat = path.lstat() if os.name == "nt" else entry.stat(follow_symlinks=False)
                 mode = entry_stat.st_mode
                 if stat.S_ISLNK(mode) or is_link_or_junction(path):
                     raise ValueError(f"Directory tree contains symbolic link '{path}'.")
