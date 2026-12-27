@@ -69,6 +69,7 @@ from pylizlib.core.os.snap.storage.remote import (
     RemoteIdentityUnavailable,
     RemoteShareMismatch,
 )
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginal
 from pylizlib.core.os.snap.utils import SnapshotUtils
 
 __all__ = [
@@ -139,4 +140,5 @@ __all__ = [
     "SnapshotModifiedFile",
     "SnapshotFileComparison",
     "SnapshotTextDiffRow",
+    "RetainedOriginal",
 ]

@@ -8,7 +8,11 @@ import stat
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
+from pylizlib.core.os.filesystem.durability import rename_and_sync, sync_directory
+from pylizlib.core.os.filesystem.entries import entry_exists, remove_entry
+from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.domain import SnapshotSettings
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.client_state import client_state_root, stable_identity
@@ -220,11 +224,11 @@ class RetainedOriginalRegistry:
         data["records"] = list(records.values())
         self._write(data)
 
-    def active_paths(self) -> tuple[Path, ...]:
-        """Return retained entries whose current path still has the recorded identity.
+    def active_records(self) -> tuple[RetainedOriginal, ...]:
+        """Return owned retained records whose exact filesystem identity still matches.
 
         Returns:
-            tuple[Path, ...]: Exact retained paths that can safely be omitted from a source traversal.
+            tuple[RetainedOriginal, ...]: Valid, locally owned retained copies available for review or deletion.
 
         Raises:
             OSError: A path inspection failed for a reason other than absence.
@@ -237,15 +241,104 @@ class RetainedOriginalRegistry:
         for record in self._read()["records"]:
             if record["owner"] != owner:
                 continue
-            path = Path(record["retained_path"])
-            try:
-                info = path.lstat()
-            except FileNotFoundError:
-                continue
-            expected_type = stat.S_IFDIR if record["entry_type"] == "directory" else stat.S_IFREG
-            if info.st_dev == record["device"] and info.st_ino == record["inode"] and stat.S_IFMT(info.st_mode) == expected_type:
-                active.append(path)
+            candidates = [Path(record["retained_path"])]
+            if isinstance(record.get("deletion_path"), str):
+                candidates.append(Path(record["deletion_path"]))
+            path = next((candidate for candidate in candidates if self._matches_record(candidate, record)), None)
+            if path is not None:
+                active.append(
+                    RetainedOriginal(
+                        record["record_id"],
+                        record["snapshot_id"],
+                        record["operation_id"],
+                        record["operation"],
+                        Path(record["original_path"]),
+                        path,
+                        record["device"],
+                        record["inode"],
+                        record["owner"],
+                        record["entry_type"],
+                        record["created_at"],
+                    )
+                )
         return tuple(active)
+
+    def active_paths(self) -> tuple[Path, ...]:
+        """Return exact active paths for source exclusion and compatibility."""
+        return tuple(record.retained_path for record in self.active_records())
+
+    def delete(self, record_id: str) -> None:
+        """Delete one explicitly selected retained copy after identity verification.
+
+        The deletion intent and unique same-directory tombstone path are written
+        before the rename. A retry can finish an interrupted directory removal
+        without losing the registry reference or touching a reused user path.
+        """
+        from pylizlib.core.os.snap.storage.journal.record import recovery_owner
+
+        data = self._read()
+        record = next(
+            (item for item in data["records"] if item["record_id"] == record_id),
+            None,
+        )
+        if record is None:
+            raise KeyError(record_id)
+        if record["owner"] != recovery_owner():
+            raise ValueError("The retained original belongs to another client.")
+
+        retained = Path(record["retained_path"])
+        deletion_value = record.get("deletion_path")
+        if deletion_value is None:
+            if not self._matches_record(retained, record):
+                raise ValueError("The retained original is missing or changed identity before deletion.")
+            deletion = retained.with_name(f".pyliz-delete-{uuid4().hex}")
+            if entry_exists(deletion):
+                raise FileExistsError(deletion)
+            record["deletion_path"] = deletion.as_posix()
+            self._write(data)
+        else:
+            if not isinstance(deletion_value, str) or not Path(deletion_value).is_absolute():
+                raise ValueError("The retained-original deletion path is invalid.")
+            deletion = Path(deletion_value)
+            if deletion.parent != retained.parent or not deletion.name.startswith(".pyliz-delete-"):
+                raise ValueError("The retained-original deletion path is outside its original parent.")
+
+        if entry_exists(deletion):
+            if not self._matches_record(deletion, record):
+                raise ValueError("The retained-original deletion path changed identity.")
+            if self._matches_record(retained, record):
+                raise ValueError("The retained original exists at both paths; review it manually.")
+        elif self._matches_record(retained, record):
+            assert_no_link_components(retained)
+            rename_and_sync(retained, deletion, exclusive=True)
+            if not self._matches_record(deletion, record):
+                if not entry_exists(retained):
+                    rename_and_sync(deletion, retained, exclusive=True)
+                raise ValueError("The retained original changed identity while moving to deletion staging.")
+        elif deletion_value is not None:
+            # The tombstone and retained path are both absent after a removal
+            # that completed before the registry update; finish that update.
+            data["records"].remove(record)
+            self._write(data)
+            return
+        else:  # defensive: deletion_value was validated above
+            raise ValueError("The retained original is missing or changed identity before deletion.")
+
+        assert_no_link_components(deletion)
+        remove_entry(deletion)
+        sync_directory(deletion.parent)
+        data["records"].remove(record)
+        self._write(data)
+
+    @staticmethod
+    def _matches_record(path: Path, record: dict) -> bool:
+        """Verify one retained or deletion-staging path without following links."""
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return False
+        expected_type = stat.S_IFDIR if record["entry_type"] == "directory" else stat.S_IFREG
+        return info.st_dev == record["device"] and info.st_ino == record["inode"] and stat.S_IFMT(info.st_mode) == expected_type
 
     def paths_below(self, roots: tuple[Path, ...]) -> tuple[Path, ...]:
         """Select active retained entries nested below any supplied source root.
@@ -293,6 +386,14 @@ class RetainedOriginalRegistry:
                 raise ValueError(f"Retained-original registry '{self.path}' contains an invalid entry identity.")
             if not Path(record["original_path"]).is_absolute() or not Path(record["retained_path"]).is_absolute():
                 raise ValueError(f"Retained-original registry '{self.path}' contains a relative path.")
+            deletion_path = record.get("deletion_path")
+            if deletion_path is not None and (
+                not isinstance(deletion_path, str)
+                or not Path(deletion_path).is_absolute()
+                or Path(deletion_path).parent != Path(record["retained_path"]).parent
+                or not Path(deletion_path).name.startswith(".pyliz-delete-")
+            ):
+                raise ValueError(f"Retained-original registry '{self.path}' contains an invalid deletion path.")
             if record["record_id"] in seen:
                 raise ValueError(f"Retained-original registry '{self.path}' contains duplicate records.")
             seen.add(record["record_id"])

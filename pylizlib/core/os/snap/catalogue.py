@@ -50,6 +50,7 @@ from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopyRegistry
 from pylizlib.core.os.snap.storage.remote import RemoteCatalogueIdentity
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginal, RetainedOriginalRegistry
 from pylizlib.core.os.snap.storage.snapshot_identity import ensure_snapshot_identity, read_snapshot_identity
 
 if TYPE_CHECKING:
@@ -1318,6 +1319,46 @@ class SnapshotCatalogue:
         with self._access(write=False):
             report_phase(SnapshotOperationPhase.READING)
             return find_snapshot_directory(self.path_catalogue, snap, self.settings)
+
+    def list_retained_originals(self) -> tuple[RetainedOriginal, ...]:
+        """List retained originals owned by this client and still at their recorded identity.
+
+        The records describe copies preserved after a published snapshot operation,
+        including a deletion tombstone when a previous manual deletion was interrupted.
+        Their contents are not scanned, so this query stays inexpensive for large trees.
+
+        Returns:
+            tuple[RetainedOriginal, ...]: Locally owned retained copies available for review.
+
+        Raises:
+            SnapshotBusyError: Another catalogue operation owns the storage gate.
+            ValueError: The retained-original registry is malformed.
+        """
+        with self._access(write=False):
+            report_phase(SnapshotOperationPhase.READING)
+            return RetainedOriginalRegistry.for_catalogue(self.path_catalogue, self.settings).active_records()
+
+    def delete_retained_original(self, record_id: str) -> None:
+        """Delete one explicitly selected retained original after validating its identity.
+
+        Deletion is deliberately manual. The registry records a unique same-directory
+        tombstone before moving data, so retrying after an interrupted removal resumes
+        only that exact retained entry and cannot delete a user entry that reused its name.
+
+        Args:
+            record_id (str): Stable identifier returned by :meth:`list_retained_originals`.
+
+        Returns:
+            None: After the selected retained copy and its registry entry are removed.
+
+        Raises:
+            KeyError: The selected retained-original record is absent.
+            SnapshotBusyError: Another catalogue operation owns the storage gate.
+            OSError: A filesystem or registry write operation fails.
+            ValueError: The selected path changed identity or its record is invalid.
+        """
+        with self._access(write=True):
+            RetainedOriginalRegistry.for_catalogue(self.path_catalogue, self.settings).delete(record_id)
 
     @contextmanager
     def _access(self, *, write: bool = True, allow_unavailable: bool = False) -> Iterator[None]:
