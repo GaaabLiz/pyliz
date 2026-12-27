@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import stat
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -107,14 +108,20 @@ class RetainedOriginalRegistry:
             raise ValueError("The retained-original registry directory cannot be redirected.")
         return cls(directory, catalogue_path=path_catalogue)
 
-    def register_transaction(self, snapshot_id: str, operation_id: str, operation: str, entries: list[dict]) -> None:
+    def register_transaction(
+        self,
+        snapshot_id: str,
+        operation_id: str,
+        operation: str,
+        entries: Iterable[Mapping[str, object]],
+    ) -> None:
         """Register each still-present original retained by a committed transaction.
 
         Args:
             snapshot_id (str): Snapshot whose destination was published.
             operation_id (str): Transaction ID used to make retries idempotent.
             operation (str): Operation label stored for diagnostics.
-            entries (list[dict]): Validated replacement entries from the persistent journal.
+            entries (Iterable[Mapping[str, object]]): Validated replacement entries from the persistent journal.
 
         Returns:
             None: Records are atomically persisted; absent originals need no record.
@@ -130,9 +137,11 @@ class RetainedOriginalRegistry:
         records = {record["record_id"]: record for record in data["records"]}
         created_at = datetime.now(timezone.utc).isoformat()
         for entry in entries:
-            if not isinstance(entry, dict) or entry.get("had_original") is not True or not isinstance(entry.get("backup"), str):
+            backup = entry.get("backup")
+            destination = entry.get("destination")
+            if entry.get("had_original") is not True or not isinstance(backup, str) or not isinstance(destination, str):
                 continue
-            retained_path = Path(entry["backup"]).absolute()
+            retained_path = Path(backup).absolute()
             try:
                 info = retained_path.lstat()
             except FileNotFoundError:
@@ -145,12 +154,12 @@ class RetainedOriginalRegistry:
                 continue
             identity_key = f"{operation_id}\0{retained_path.as_posix()}"
             record_id = hashlib.sha256(identity_key.encode("utf-8")).hexdigest()
-            records[record_id] = {
+            record = {
                 "record_id": record_id,
                 "snapshot_id": snapshot_id,
                 "operation_id": operation_id,
                 "operation": operation,
-                "original_path": Path(entry["destination"]).absolute().as_posix(),
+                "original_path": Path(destination).absolute().as_posix(),
                 "retained_path": retained_path.as_posix(),
                 "device": info.st_dev,
                 "inode": info.st_ino,
@@ -159,6 +168,23 @@ class RetainedOriginalRegistry:
                 "created_at": created_at,
                 "catalogue_path": self.catalogue_path.as_posix(),
             }
+            previous = records.get(record_id)
+            if previous is not None:
+                stable_fields = (
+                    "snapshot_id",
+                    "operation_id",
+                    "operation",
+                    "original_path",
+                    "retained_path",
+                    "device",
+                    "inode",
+                    "owner",
+                    "entry_type",
+                )
+                if any(previous.get(key) != record[key] for key in stable_fields):
+                    raise ValueError("Retained-original recovery record conflicts with its existing registry entry.")
+                record["created_at"] = previous["created_at"]
+            records[record_id] = record
         data["records"] = list(records.values())
         self._merge_shared_records(data["records"])
         self._write(data)
