@@ -52,7 +52,7 @@ def fingerprint_tree(
                 if is_excluded_source_entry(entry_path):
                     continue
                 relative = entry_path.relative_to(root).as_posix()
-                entry_info = entry.stat(follow_symlinks=False)
+                entry_info = entry_path.lstat() if os.name == "nt" else entry.stat(follow_symlinks=False)
                 mode = entry_info.st_mode
                 if stat.S_ISLNK(mode) or _is_link_or_junction(entry_path):
                     raise ValueError(f"Verified copy does not accept symbolic links: '{entry.path}'.")
