@@ -921,17 +921,24 @@ class SnapshotCatalogue:
         """
         self.sync_with_result(snap_id, message_callback=message_callback)
 
-    def get_sync_plan(self, snap_id: str) -> SnapshotSyncPlan:
+    def get_sync_plan(
+        self,
+        snap_id: str,
+        *,
+        additional_excluded_source_entries: Collection[tuple[Path, int, int]] = (),
+    ) -> SnapshotSyncPlan:
         """Read live sources and their impact on the snapshot for confirmation.
 
         Args:
             snap_id (str): ID of the snapshot whose stored copies would be updated.
+            additional_excluded_source_entries (Collection[tuple[Path, int, int]]): Exact retained paths and
+                filesystem identities to omit from source inspection.
 
         Returns:
-            SnapshotSyncPlan: Current sources and paths that would empty a populated stored copy.
+            SnapshotSyncPlan: Current sources, exclusions and paths that would empty a populated stored copy.
         """
         with self._access(write=False):
-            return self._synchronizer(snap_id).get_plan()
+            return self._synchronizer(snap_id).get_plan(additional_excluded_source_entries)
 
     def sync_with_result(
         self,
@@ -940,6 +947,7 @@ class SnapshotCatalogue:
         *,
         expected_plan: SnapshotSyncPlan | None = None,
         backup_before_update: bool = False,
+        additional_excluded_source_entries: Collection[tuple[Path, int, int]] | None = None,
     ) -> SnapshotSyncResult:
         """Capture local folders and report any pre-update archives.
 
@@ -949,6 +957,9 @@ class SnapshotCatalogue:
             expected_plan (SnapshotSyncPlan | None): Previously confirmed plan, required to empty a populated
                 copy.
             backup_before_update (bool): Archive existing live folders and the stored snapshot before copying.
+            additional_excluded_source_entries (Collection[tuple[Path, int, int]] | None): Exact retained paths and
+                filesystem identities to omit from source inspection and capture. A supplied plan carries these
+                exclusions forward when this argument is omitted.
 
         Returns:
             SnapshotSyncResult: Published stored-snapshot and local-folder archives, if created.
@@ -958,6 +969,7 @@ class SnapshotCatalogue:
                 message_callback,
                 expected_plan=expected_plan,
                 backup_before_update=backup_before_update,
+                additional_excluded_source_entries=additional_excluded_source_entries,
             )
 
     def get_associated_paths_for_removal(self, snap_id: str) -> list[Path]:

@@ -191,6 +191,14 @@ optional pre-update backup. The synchronizer rechecks it before copying and
 before replacing any stored copy. It uses the same emptying check for the live
 sources and the staged replacements.
 
+An application that keeps its own verified recovery trees can also pass
+`additional_excluded_source_entries` to `get_sync_plan()` and
+`sync_with_result()`. Each entry is `(absolute_path, device, inode)`; the
+library excludes that exact filesystem object only while its identity still
+matches. The confirmed plan carries these entries forward and is rejected if
+the paths or identities change before synchronization, so a new user entry at
+a previously registered path is not silently omitted.
+
 For interactive backup cleanup, call the catalogue's get_backup_cleanup_plan()
 and display its paths. Pass the confirmed selection as expected_plan to
 clear_managed_backups(). The library checks the selected file identities under
