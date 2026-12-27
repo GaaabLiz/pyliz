@@ -685,7 +685,12 @@ def test_install_journal_restores_original_after_process_stops_mid_swap(tmp_path
 
     recover_storage_transactions(manager._storage())
     assert (source / "value.txt").read_text() == "live version"
-    assert list(source.parent.glob(f"{source.name}_bck_*")) == []
+    from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
+
+    [retained] = RetainedOriginalRegistry.for_catalogue(manager.path_catalogue, manager.settings).active_paths()
+    assert retained.parent == source.parent
+    assert retained.name.startswith(f"{source.name}_bck_")
+    assert (retained / "value.txt").read_text() == "stored"
     assert list(source.parent.glob(f"{source.name}_staging_*")) == []
     assert not (manager.path_snapshot / ".pyliz_transactions").exists()
 
@@ -753,7 +758,12 @@ def test_sync_journal_restores_stored_copy_after_process_stops_mid_swap(tmp_path
 
     recover_storage_transactions(manager._storage())
     assert (stored_copy / "value.txt").read_text() == "stored"
-    assert list(manager.path_snapshot.glob(f"{stored_copy.name}_bck_*")) == []
+    from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
+
+    [retained] = RetainedOriginalRegistry.for_catalogue(manager.path_catalogue, manager.settings).active_paths()
+    assert retained.parent == manager.path_snapshot
+    assert retained.name.startswith(f"{stored_copy.name}_bck_")
+    assert (retained / "value.txt").read_text() == "new live version"
     assert list(manager.path_snapshot.glob(f"{stored_copy.name}_staging_*")) == []
     assert not (manager.path_snapshot / ".pyliz_transactions").exists()
 

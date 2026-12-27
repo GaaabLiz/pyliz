@@ -21,7 +21,7 @@ RETAINED_ORIGINALS_VERSION = 1
 
 @dataclass(frozen=True)
 class RetainedOriginal:
-    """One original displaced by a committed publication and kept for manual review.
+    """One displaced or rolled-back tree kept for manual review.
 
     Attributes:
         record_id (str): Stable identifier derived from the transaction and retained path.
@@ -51,7 +51,7 @@ class RetainedOriginal:
 
 
 class RetainedOriginalRegistry:
-    """Atomically record original copies that must stay outside later captures.
+    """Atomically record retained trees that must stay outside later captures.
 
     The registry lives beside the catalogue's other local state, never inside
     an associated source tree. Exact path and file identity checks prevent a
@@ -143,6 +143,80 @@ class RetainedOriginalRegistry:
                 "entry_type": entry_type,
                 "created_at": created_at,
             }
+        data["records"] = list(records.values())
+        self._write(data)
+
+    def _register_rollback_transaction(self, operation_id: str, operation: str, entries: list[dict]) -> None:
+        """Register staged trees parked after rollback for manual recovery.
+
+        Args:
+            operation_id (str): Transaction workspace identifier used for idempotent records.
+            operation (str): Operation label stored for diagnostics.
+            entries (list[dict]): Validated replacement entries whose staged trees now occupy their backup paths.
+
+        Returns:
+            None: Every present rollback copy is atomically registered by exact path and identity.
+
+        Raises:
+            OSError: A retained path cannot be inspected or the registry cannot be published.
+            ValueError: Existing registry contents or an entry is malformed.
+        """
+        from pylizlib.core.os.snap.storage.journal.record import recovery_owner
+
+        data = self._read()
+        owner = recovery_owner()
+        records = {record["record_id"]: record for record in data["records"]}
+        created_at = datetime.now(timezone.utc).isoformat()
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise ValueError("Rollback recovery entry must be an object.")
+            snapshot_id = entry.get("folder_id")
+            destination = entry.get("destination")
+            retained_value = entry.get("backup")
+            if not isinstance(snapshot_id, str) or not snapshot_id or not isinstance(destination, str) or not isinstance(retained_value, str):
+                raise ValueError("Rollback recovery entry has invalid paths or identity.")
+            retained_path = Path(retained_value).absolute()
+            try:
+                info = retained_path.lstat()
+            except FileNotFoundError:
+                continue
+            if stat.S_ISDIR(info.st_mode):
+                entry_type = "directory"
+            elif stat.S_ISREG(info.st_mode):
+                entry_type = "file"
+            else:
+                raise ValueError(f"Unsupported rollback recovery entry: {retained_path}")
+            record_id = hashlib.sha256(f"{operation_id}\0{retained_path.as_posix()}".encode("utf-8")).hexdigest()
+            record = {
+                "record_id": record_id,
+                "snapshot_id": snapshot_id,
+                "operation_id": operation_id,
+                "operation": operation,
+                "original_path": Path(destination).absolute().as_posix(),
+                "retained_path": retained_path.as_posix(),
+                "device": info.st_dev,
+                "inode": info.st_ino,
+                "owner": owner,
+                "entry_type": entry_type,
+                "created_at": created_at,
+            }
+            previous = records.get(record_id)
+            if previous is not None:
+                stable_fields = (
+                    "snapshot_id",
+                    "operation_id",
+                    "operation",
+                    "original_path",
+                    "retained_path",
+                    "device",
+                    "inode",
+                    "owner",
+                    "entry_type",
+                )
+                if any(previous.get(key) != record[key] for key in stable_fields):
+                    raise ValueError("Rollback recovery record conflicts with its existing registry entry.")
+                record["created_at"] = previous["created_at"]
+            records[record_id] = record
         data["records"] = list(records.values())
         self._write(data)
 

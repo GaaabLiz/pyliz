@@ -27,6 +27,7 @@ from pylizlib.core.os.snap.storage.journal.replacements import (
     recover_replacements,
 )
 from pylizlib.core.os.snap.storage.journal.swaps import _recover_snapshot_tree
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
 from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
 
@@ -203,7 +204,8 @@ class SnapshotRecoveryService:
                     raise TransactionRecoveryError("Local restore contains a relative destination.")
                 validate_destructive_destinations(targets, catalogue_path=catalogue, origin_os=None, operation="recover local restore", backup_path=settings.backup_path)
                 validate_backup_separation((path for _, path in targets), settings.client_state_directory)
-            recover_manifest_restore(journal, state, data)
+            registry = RetainedOriginalRegistry.for_catalogue(*client_context) if client_context is not None else RetainedOriginalRegistry(journal.scope_root)
+            recover_manifest_restore(journal, state, data, retained_registry=registry)
             return
         if storage is None:
             raise TransactionRecoveryError(f"Transaction '{operation}' requires snapshot metadata context.")

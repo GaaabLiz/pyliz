@@ -445,7 +445,13 @@ class ReplacementValidator:
                 raise TransactionRecoveryError("Replacement journal staging root is outside its generated staging paths.")
 
 
-def recover_manifest_restore(journal: SnapshotTransactionJournal, state: str, data: dict) -> None:
+def recover_manifest_restore(
+    journal: SnapshotTransactionJournal,
+    state: str,
+    data: dict,
+    *,
+    retained_registry: RetainedOriginalRegistry | None = None,
+) -> None:
     """Recover a standalone AD restore without requiring catalogue snapshot metadata.
 
     Args:
@@ -464,7 +470,8 @@ def recover_manifest_restore(journal: SnapshotTransactionJournal, state: str, da
     """
     _validate_manifest_restore_entries(data, journal.workspace)
     if state in {"prepared", "rollback_decided"}:
-        rollback_replacements(journal, data["entries"])
+        retained_registry = retained_registry or RetainedOriginalRegistry(journal.scope_root)
+        rollback_replacements(journal, data["entries"], retained_registry=retained_registry)
         journal.cleanup()
         return
     if state in {"commit_decided", "committed"}:
@@ -495,7 +502,8 @@ def recover_replacements(journal: SnapshotTransactionJournal, state: str, data: 
     """
     _validate_replacement_entries(operation, data, storage, journal.workspace)
     if state in {"prepared", "rollback_decided"}:
-        rollback_replacements(journal, data["entries"])
+        registry = RetainedOriginalRegistry.for_catalogue(storage.path_catalogue, storage.settings)
+        rollback_replacements(journal, data["entries"], retained_registry=registry)
         for path in data.get("staging_roots", []):
             _remove_path(Path(path))
         if state == "rollback_decided" and data.get("metadata"):

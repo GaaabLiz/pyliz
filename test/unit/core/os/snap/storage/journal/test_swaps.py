@@ -283,25 +283,44 @@ def test_committed_recovery_preserves_late_writes_to_original_backup(replacement
     assert journal.path.is_file()
 
 
-def test_rollback_resumes_partial_staging_cleanup(replacement_plan, monkeypatch):
+@pytest.mark.skipif(os.name == "nt", reason="Windows sharing flags prevent this open-handle race.")
+def test_rollback_cleanup_retry_preserves_late_write_in_published_copy(replacement_plan, monkeypatch):
     scope, journal, entries = replacement_plan
     swaps.publish_replacements(journal)
+    destination = Path(entries[0]["destination"])
+    backup = Path(entries[0]["backup"])
     stage = Path(entries[0]["stage"])
-    remove_entry = swaps.remove_entry
+    published_file = destination / "content"
+    journal.set_state("rollback_decided")
+    cleanup = SnapshotTransactionJournal.cleanup
 
-    def fail_during_cleanup(path):
-        if path == stage:
-            (stage / "content").unlink()
+    def interrupt_journal_cleanup(transaction):
+        if transaction.workspace == journal.workspace:
             raise PermissionError("cleanup interrupted")
-        remove_entry(path)
+        cleanup(transaction)
 
-    with monkeypatch.context() as m:
-        m.setattr(swaps, "remove_entry", fail_during_cleanup)
-        with pytest.raises(TransactionRecoveryError, match="cleanup interrupted"):
-            recover_pending_transactions(scope)
+    with published_file.open("r+b") as editor:
+        with monkeypatch.context() as patch:
+            patch.setattr(SnapshotTransactionJournal, "cleanup", interrupt_journal_cleanup)
+            with pytest.raises(TransactionRecoveryError, match="cleanup interrupted"):
+                recover_pending_transactions(scope)
 
-    for entry in entries:
-        assert (Path(entry["destination"]) / "content").read_text() == "original"
+        for entry in entries:
+            assert (Path(entry["destination"]) / "content").read_text() == "original"
+            assert not Path(entry["stage"]).exists()
+            assert (Path(entry["backup"]) / "content").read_text() == "incoming"
+
+        editor.seek(0)
+        editor.write(b"late save")
+        editor.truncate()
+        editor.flush()
+
+    assert journal.path.is_file()
     assert recover_pending_transactions(scope) == ["restore_associations_manifest"]
     assert not stage.exists()
     assert not journal.path.exists()
+    assert (destination / "content").read_text() == "original"
+    assert (backup / "content").read_text() == "late save"
+    from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
+
+    assert set(RetainedOriginalRegistry(scope).active_paths()) == {Path(entry["backup"]) for entry in entries}
