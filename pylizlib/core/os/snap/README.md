@@ -68,7 +68,13 @@ directory remains beside its destination with a generated name ending in
 `_bck_<id>`. An application can still save through a file handle opened before
 the directory was moved, so the library keeps these copies for manual review
 and deletion. The library does not apply a retention limit or remove these
-copies automatically.
+copies automatically. The local retained-original registry records each exact
+path and filesystem identity. Later snapshot captures, synchronization and
+associated-directory backups omit only entries whose identity still matches a
+registered copy; user files with similar names remain ordinary source data.
+Copies made by releases before this registry existed cannot be classified
+safely from their names alone, so they remain visible until a user reviews or
+removes them manually.
 
 Explicit backups and restores of associated directories require every expected
 association to be present. If a source or an archive folder is missing,

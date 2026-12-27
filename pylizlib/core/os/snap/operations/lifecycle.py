@@ -18,6 +18,7 @@ from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordin
 from pylizlib.core.os.snap.storage.destinations import validate_associations_outside_backups
 from pylizlib.core.os.snap.storage.install_registry import InstalledCopyRegistry
 from pylizlib.core.os.snap.storage.publication import publish_snapshot_tree, publish_staged_snapshot_tree, validate_staged_snapshot_tree
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, recover_storage_transactions
 from pylizlib.core.os.snap.storage.tree import assert_destination_outside_source
 
@@ -248,6 +249,7 @@ class SnapshotLifecycle:
 
         # We need to distribute the progress among directories if there are multiple.
         total_dirs = len(self.storage.snapshot.directories)
+        retained = RetainedOriginalRegistry.for_catalogue(self.storage.path_catalogue, self.storage.settings)
         for i, snap_dir in enumerate(self.storage.snapshot.directories):
             logger.debug(
                 "Capturing snapshot association id=%s folder_id=%s source=%s destination=%s strategy=%s",
@@ -271,7 +273,12 @@ class SnapshotLifecycle:
                 report_directory_progress(progress_callback, i, total_dirs, copied, total)
 
             manifest = {}
-            with exclude_source_directories((Path(snap_dir.original_path),), self.storage.settings.local_source_excluded_directory_prefixes):
+            source_root = Path(snap_dir.original_path)
+            with exclude_source_directories(
+                (source_root,),
+                self.storage.settings.local_source_excluded_directory_prefixes,
+                exact_paths=retained.paths_below((source_root,)),
+            ):
                 snap_dir.copy_install_to(
                     staging_path,
                     progress_callback=dir_progress if progress_callback else None,

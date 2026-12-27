@@ -10,7 +10,7 @@ from pathlib import Path
 
 from pylizlib.core.log.pylizLogger import logger
 from pylizlib.core.os.archives.zip.publication import write_verified_zip_exclusive as _write_verified_zip_exclusive
-from pylizlib.core.os.filesystem.tree import is_link_or_junction
+from pylizlib.core.os.filesystem.tree import exclude_source_directories, is_link_or_junction
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.domain import BackupType, SnapDirAssociation, Snapshot
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
@@ -24,6 +24,7 @@ from pylizlib.core.os.snap.storage.client_paths import mapped_paths_for
 from pylizlib.core.os.snap.storage.context import SnapshotStorage
 from pylizlib.core.os.snap.storage.coordination import coordinated
 from pylizlib.core.os.snap.storage.paths import CLIENT_PATHS_DIRECTORY, assert_no_operational_storage
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
 from pylizlib.core.os.snap.storage.transactions import recover_storage_transactions
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks, iter_tree_entries_strict
 
@@ -457,11 +458,14 @@ def iter_associated_archive_members(storage: SnapshotStorage, associations: list
         raise SnapshotIncompleteError("Associated-directory backup", missing_folders)
 
     entries = []
+    retained = RetainedOriginalRegistry.for_catalogue(storage.path_catalogue, storage.settings) if not captured else None
     for association, folder in sources:
         entries.append((folder, Path(association.directory_name)))
         try:
-            for tree_entry in iter_tree_entries_strict(folder):
-                entries.append((tree_entry, Path(association.directory_name) / tree_entry.relative_to(folder)))
+            exact_paths = () if retained is None else retained.paths_below((folder,))
+            with exclude_source_directories((folder,), (), exact_paths=exact_paths):
+                for tree_entry in iter_tree_entries_strict(folder):
+                    entries.append((tree_entry, Path(association.directory_name) / tree_entry.relative_to(folder)))
         except (FileNotFoundError, NotADirectoryError):
             missing_folders.append(association.original_path)
 

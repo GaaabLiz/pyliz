@@ -9,16 +9,18 @@ from pathlib import Path
 
 from pylizlib.core.os.paths.containment import assert_destination_outside_source as assert_destination_outside_source
 
-_excluded_sources: ContextVar[tuple[tuple[Path, ...], tuple[str, ...]]] = ContextVar("excluded_source_directories", default=((), ()))
+_excluded_sources: ContextVar[tuple[tuple[Path, ...], tuple[str, ...], tuple[Path, ...]]] = ContextVar("excluded_source_directories", default=((), (), ()))
 
 
 @contextmanager
-def exclude_source_directories(roots: Iterable[Path], prefixes: tuple[str, ...]) -> Iterator[None]:
+def exclude_source_directories(roots: Iterable[Path], prefixes: tuple[str, ...], *, exact_paths: Iterable[Path] = ()) -> Iterator[None]:
     """Ignore matching real directories below the given source roots for the current operation.
 
     Args:
         roots (Iterable[Path]): Live source roots whose descendants may be omitted.
         prefixes (tuple[str, ...]): Directory name prefixes to omit below those roots.
+        exact_paths (Iterable[Path]): Exact registered files or directories to omit below the roots. Directory
+            descendants are omitted as part of the same entry; names are not interpreted as patterns.
 
     Yields:
         None: Run operations with the exclusions enabled in the current context.
@@ -31,7 +33,11 @@ def exclude_source_directories(roots: Iterable[Path], prefixes: tuple[str, ...])
     """
     if any(not prefix or "/" in prefix or "\\" in prefix for prefix in prefixes):
         raise ValueError("Directory exclusion prefixes must be nonempty basenames.")
-    token = _excluded_sources.set((tuple(Path(root).absolute() for root in roots), prefixes))
+    normalized_roots = tuple(Path(root).absolute() for root in roots)
+    normalized_exact_paths = tuple(Path(path).absolute() for path in exact_paths)
+    if any(not any(path.is_relative_to(root) for root in normalized_roots) for path in normalized_exact_paths):
+        raise ValueError("Exact source exclusions must be descendants of an excluded source root.")
+    token = _excluded_sources.set((normalized_roots, prefixes, normalized_exact_paths))
     try:
         yield
     finally:
@@ -47,11 +53,27 @@ def is_excluded_source_directory(path: Path) -> bool:
     Returns:
         bool: Whether the entry is a real directory covered by the current exclusion scope.
     """
-    roots, prefixes = _excluded_sources.get()
+    roots, prefixes, _exact_paths = _excluded_sources.get()
     if not prefixes or not path.name.startswith(prefixes):
         return False
     absolute = path.absolute()
     return any(absolute != root and absolute.is_relative_to(root) for root in roots) and not is_link_or_junction(path) and path.is_dir()
+
+
+def is_excluded_source_entry(path: Path) -> bool:
+    """Check whether the active scope excludes this exact entry or a named directory.
+
+    Args:
+        path (Path): Candidate child of a live source root.
+
+    Returns:
+        bool: Whether an exact registered path or configured real directory is excluded.
+    """
+    absolute = Path(path).absolute()
+    _roots, _prefixes, exact_paths = _excluded_sources.get()
+    if any(absolute == excluded or absolute.is_relative_to(excluded) for excluded in exact_paths):
+        return True
+    return is_excluded_source_directory(path)
 
 
 def require_no_excluded_source_directories(root: Path, prefixes: tuple[str, ...], *, original_name: str | None = None) -> None:
@@ -210,10 +232,10 @@ def assert_no_symlinks(root: Path) -> None:
             raise ValueError(f"Directory tree contains symbolic link '{current}'.")
         with os.scandir(current) as entries:
             for entry in entries:
-                mode = entry.stat(follow_symlinks=False).st_mode
                 entry_path = Path(entry.path)
-                if stat.S_ISDIR(mode) and is_excluded_source_directory(entry_path):
+                if is_excluded_source_entry(entry_path):
                     continue
+                mode = entry.stat(follow_symlinks=False).st_mode
                 if stat.S_ISLNK(mode) or is_link_or_junction(entry_path):
                     raise ValueError(f"Directory tree contains symbolic link '{entry.path}'.")
                 if stat.S_ISDIR(mode):
@@ -254,11 +276,11 @@ def _iter_entries_strict(
     while pending:
         with os.scandir(pending.pop()) as entries:
             for entry in entries:
+                path = Path(entry.path)
+                if is_excluded_source_entry(path):
+                    continue
                 entry_stat = entry.stat(follow_symlinks=False)
                 mode = entry_stat.st_mode
-                path = Path(entry.path)
-                if stat.S_ISDIR(mode) and is_excluded_source_directory(path):
-                    continue
                 if stat.S_ISLNK(mode) or is_link_or_junction(path):
                     raise ValueError(f"Directory tree contains symbolic link '{path}'.")
                 if entry_filter is not None and not entry_filter(path, entry_stat):
