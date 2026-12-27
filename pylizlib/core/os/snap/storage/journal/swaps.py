@@ -272,11 +272,10 @@ class ReplacementSwap:
             stage_identity = _identity(self.stage)
             if stage_identity is not None and not self._same_identity(stage_identity, proof["staged"]):
                 raise self._conflict(f"unexpected entry at staging path '{self.stage}'")
+
+            # A previous recovery attempt may have parked the published tree here.
+            # Recheck its contents on every retry before removing staging.
             if stage_identity is not None:
-                # A previous recovery attempt may already have parked the
-                # published tree here. Recheck it on every retry before the
-                # caller can remove staging; directory identity alone does
-                # not detect edits to children.
                 if proof.get("staged_digest") is None:
                     raise self._conflict("staged content cannot be verified before rollback cleanup")
                 if not self._same_published(self.stage, proof):
@@ -480,11 +479,20 @@ def publish_replacements(journal: SnapshotTransactionJournal) -> None:
 
 
 def _rollback_retained_ids(data: dict, entries: list[ReplacementEntry]) -> list[str]:
-    """Select staged entries that may have been visible to another process."""
+    """Select staged entries that may have been visible to another process.
+
+    Args:
+        data (dict): Journal payload containing any per-entry publication states.
+        entries (list[ReplacementEntry]): Validated replacement entries.
+
+    Returns:
+        list[str]: Folder IDs whose staged data must be retained on rollback.
+    """
     states = data.get("publication_states")
     entry_ids = [entry["folder_id"] for entry in entries]
     if isinstance(states, dict) and all(folder_id in states for folder_id in entry_ids):
         return [folder_id for folder_id in entry_ids if states[folder_id] in ("publishing", "published")]
+
     # Older journals did not persist per-entry publication progress.
     return [entry["folder_id"] for entry in entries if isinstance(entry.get("publication"), dict)]
 
@@ -500,7 +508,7 @@ def rollback_replacements(
     Args:
         journal (SnapshotTransactionJournal): Active rollback journal.
         entries (list[ReplacementEntry]): Validated paths and any recorded publication identities.
-        retained_registry: Optional registry that preserves published staging copies after rollback.
+        retained_registry (RetainedOriginalRegistry | None): Optional registry that preserves published staging copies after rollback.
 
     Returns:
         None: Once every swap has rolled back and its temporary or retained copies are durable.

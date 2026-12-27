@@ -460,6 +460,7 @@ def recover_manifest_restore(
         state (str): Known journal decision; validation of names does not impose a new transition graph.
         data (dict): Decoded JSON value or metadata mapping; fields are validated without implicit schema
             coercion.
+        retained_registry (RetainedOriginalRegistry | None): Override for the registry that owns displaced entries.
 
     Returns:
         None: No return value.
