@@ -322,9 +322,11 @@ def _same_observation(before: os.stat_result, after: os.stat_result) -> bool:
     Returns:
         bool: Whether the entry stayed the same object with the same mode, size and timestamps.
     """
-    return (
-        os.path.samestat(before, after) and before.st_mode == after.st_mode and before.st_size == after.st_size and before.st_mtime_ns == after.st_mtime_ns and before.st_ctime_ns == after.st_ctime_ns
-    )
+    if not os.path.samestat(before, after) or stat.S_IFMT(before.st_mode) != stat.S_IFMT(after.st_mode):
+        return False
+    if before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns:
+        return False
+    return os.name == "nt" or (before.st_mode == after.st_mode and before.st_ctime_ns == after.st_ctime_ns)
 
 
 def build_install_journal_payload(replacements: list[InstallReplacement], staging_roots: list[Path], clear_destination: bool) -> dict:
