@@ -31,6 +31,7 @@ from pylizlib.core.os.snap.storage.journal.install_completion import complete_lo
 from pylizlib.core.os.snap.storage.journal.metadata import publish_staged_metadata
 from pylizlib.core.os.snap.storage.journal.models import MetadataPaths, ReplacementEntry
 from pylizlib.core.os.snap.storage.journal.swaps import publish_replacements
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
 from pylizlib.core.os.snap.storage.transactions import (
     SnapshotTransactionJournal,
     prepare_snapshot_metadata,
@@ -427,6 +428,12 @@ class SnapshotInstaller:
             registry_records = [InstalledCopy(record["folder_id"], Path(record["path"])) for record in journal.payload["payload"].get("installed_destinations", [])]
             InstalledCopyRegistry.for_catalogue(self.storage.path_catalogue, self.storage.settings).register(
                 self.storage.snapshot.id, registry_records, installation_id=journal.payload["payload"].get("installation_id", "")
+            )
+            RetainedOriginalRegistry.for_catalogue(self.storage.path_catalogue, self.storage.settings).register_transaction(
+                self.storage.snapshot.id,
+                journal.payload["payload"].get("installation_id", "") or journal.workspace.name,
+                "install",
+                journal.payload["payload"].get("entries", []),
             )
         except Exception as error:
             metadata_published, durability_confirmed = _adapter_publication_flags(error)

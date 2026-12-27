@@ -26,6 +26,7 @@ from pylizlib.core.os.snap.storage.coordination import catalogue_access, coordin
 from pylizlib.core.os.snap.storage.journal.metadata import publish_staged_metadata
 from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry
 from pylizlib.core.os.snap.storage.journal.swaps import publish_replacements
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
 from pylizlib.core.os.snap.storage.transactions import SnapshotTransactionJournal, prepare_snapshot_metadata, recover_storage_transactions
 from pylizlib.core.os.snap.storage.tree import assert_no_symlinks
 
@@ -293,6 +294,7 @@ class SnapshotSynchronizer:
             RuntimeError: Copying a source failed, with the copy error retained as the cause.
         """
         manifests: dict[str, IntegrityManifest] = {}
+        retained = RetainedOriginalRegistry.for_catalogue(self.storage.path_catalogue, self.storage.settings)
         for replacement in replacements:
             system_path = replacement.system_path
             staging_dir = replacement.staging_dir
@@ -302,7 +304,11 @@ class SnapshotSynchronizer:
             try:
                 manifest: IntegrityManifest = {}
                 manifests[replacement.dir_assoc.folder_id] = manifest
-                with exclude_source_directories((system_path,), self.storage.settings.local_source_excluded_directory_prefixes):
+                with exclude_source_directories(
+                    (system_path,),
+                    self.storage.settings.local_source_excluded_directory_prefixes,
+                    exact_paths=retained.paths_below((system_path,)),
+                ):
                     self.storage.settings.copy_strategy.copy_directory(
                         system_path,
                         staging_dir,

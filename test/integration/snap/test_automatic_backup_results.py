@@ -7,6 +7,7 @@ import pytest
 
 from pylizlib.core.os.snap import BackupType, SnapshotCatalogue, SnapshotManager, SnapshotSettings, SourceChangedError
 from pylizlib.core.os.snap.operations.backup.service import SnapshotArchiveService
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
 
 
 def test_install_reports_skipped_and_partial_backups(snapshot_workspace: Path) -> None:
@@ -230,7 +231,11 @@ def test_merge_backup_uses_real_local_spelling(snapshot_workspace: Path, monkeyp
         assert local.read_text(encoding="utf-8") == "changed after backup"
     else:
         result = catalogue.install_with_result(snapshot, clear_destination=False)
-        assert [file.name for file in source.iterdir()] == ["Settings.txt"]
+        source_names = {file.name for file in source.iterdir()}
+        retained = RetainedOriginalRegistry.for_catalogue(catalogue.path_catalogue, catalogue.settings).active_paths()
+        assert "Settings.txt" in source_names
+        assert len(source_names) == 2
+        assert {path.name for path in retained} == source_names - {"Settings.txt"}
         assert captured.read_text(encoding="utf-8") == "captured"
         assert result.backup_path is not None
         with ZipFile(result.backup_path) as archive:
@@ -238,7 +243,43 @@ def test_merge_backup_uses_real_local_spelling(snapshot_workspace: Path, monkeyp
             assert archive.read(member) == b"before merge"
 
 
-def test_merge_commit_cleans_rollback_copies_before_sync(snapshot_workspace: Path) -> None:
+def test_merge_retains_originals_without_syncing_or_backing_them_up(snapshot_workspace: Path) -> None:
+    source = snapshot_workspace / "source"
+    source.mkdir()
+    (source / "settings.txt").write_text("captured", encoding="utf-8")
+    catalogue = SnapshotCatalogue(snapshot_workspace / "catalogue", SnapshotSettings())
+    snapshot = catalogue.create_snapshot(snap_id="sample", name="Sample", directory_paths=[source])
+    (source / "settings.txt").write_text("old", encoding="utf-8")
+    catalogue.settings.backup_path = snapshot_workspace / "backups"
+    catalogue.settings.backup_pre_install = True
+
+    registry = RetainedOriginalRegistry.for_catalogue(catalogue.path_catalogue, catalogue.settings)
+    expected_manifest = {".", "settings.txt"}
+    for _cycle in range(5):
+        result = catalogue.install_with_result(snapshot, clear_destination=False)
+        retained = registry.active_paths()
+        assert len(retained) == _cycle + 1
+        assert all(path.parent == source for path in retained)
+
+        assert result.backup_path is not None
+        with ZipFile(result.backup_path) as archive:
+            member_parts = {Path(name).name for name in archive.namelist()}
+        assert not {path.name for path in retained} & member_parts
+
+        if _cycle == 0:
+            captured_after_install = catalogue.create_snapshot(snap_id="captured-after-install", name="Captured after install", directory_paths=[source])
+            assert set(captured_after_install.directories[0].integrity_manifest) == expected_manifest
+
+        catalogue.sync_with_result(snapshot.id)
+        snapshot = catalogue.get_by_id(snapshot.id)
+        assert snapshot is not None
+        assert set(snapshot.directories[0].integrity_manifest) == expected_manifest
+
+    assert len(list(source.iterdir())) == 5 + 1
+    assert not list(catalogue.path_catalogue.rglob("journal.json"))
+
+
+def test_merge_sync_excludes_registered_originals_but_keeps_similar_user_names(snapshot_workspace: Path) -> None:
     source = snapshot_workspace / "source"
     source.mkdir()
     (source / "settings.txt").write_text("captured", encoding="utf-8")
@@ -252,11 +293,18 @@ def test_merge_commit_cleans_rollback_copies_before_sync(snapshot_workspace: Pat
 
     catalogue.install(snapshot, clear_destination=False)
 
-    assert set(item.name for item in source.iterdir()) == {"settings.txt", "assets", "manual_bck_notes.txt"}
+    source_names = {item.name for item in source.iterdir()}
+    assert {"settings.txt", "assets", "manual_bck_notes.txt"} <= source_names
+    backup_names = source_names - {"settings.txt", "assets", "manual_bck_notes.txt"}
+    assert len(backup_names) == 2
+    assert all("_bck_" in name for name in backup_names)
     assert (source / "manual_bck_notes.txt").read_text(encoding="utf-8") == "keep"
+    retained = RetainedOriginalRegistry.for_catalogue(catalogue.path_catalogue, catalogue.settings).active_paths()
+    assert {path.name for path in retained} == backup_names
     assert not list(catalogue.path_catalogue.rglob("journal.json"))
 
     catalogue.sync_with_result(snapshot.id)
     updated = catalogue.get_by_id(snapshot.id)
     assert updated is not None
-    assert set(updated.directories[0].integrity_manifest) == {".", "settings.txt", "assets", "assets/new.txt", "manual_bck_notes.txt"}
+    expected_manifest = {".", "settings.txt", "assets", "assets/new.txt", "manual_bck_notes.txt"}
+    assert set(updated.directories[0].integrity_manifest) == expected_manifest

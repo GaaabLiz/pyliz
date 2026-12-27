@@ -14,6 +14,7 @@ from pylizlib.core.os.snap.storage.journal.install_completion import complete_lo
 from pylizlib.core.os.snap.storage.journal.metadata import _publish_new_metadata, _restore_old_metadata, _validate_metadata_paths
 from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
 from pylizlib.core.os.snap.storage.journal.swaps import ReplacementSwap, rollback_replacements
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
 from pylizlib.core.os.snap.storage.tree import is_link_or_junction
 
 
@@ -503,9 +504,16 @@ def recover_replacements(journal: SnapshotTransactionJournal, state: str, data: 
         return
     if state in {"commit_decided", "committed"}:
         _complete_replacements(journal, data, committed=state == "committed")
+        if operation in {"install", "restore_associations"}:
+            RetainedOriginalRegistry.for_catalogue(storage.path_catalogue, storage.settings).register_transaction(
+                storage.snapshot.id,
+                data.get("installation_id") or journal.workspace.name,
+                operation,
+                data.get("entries", []),
+            )
         if state == "commit_decided":
             if operation == "install" and data.get("local_install") is True:
-                complete_local_install(storage, data)
+                complete_local_install(storage, data, operation_id=data.get("installation_id") or journal.workspace.name)
             else:
                 _publish_new_metadata(journal, data, storage)
             if operation == "install" and not data.get("local_install") and "installed_destinations" in data:

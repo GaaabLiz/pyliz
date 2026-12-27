@@ -6,9 +6,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from pylizlib.core.os.filesystem.tree import assert_no_symlinks, iter_files_strict, iter_tree_entries_strict, iter_tree_entry_stats_strict
+from pylizlib.core.os.filesystem.fingerprints import fingerprint_tree
+from pylizlib.core.os.filesystem.tree import assert_no_symlinks, exclude_source_directories, iter_files_strict, iter_tree_entries_strict, iter_tree_entry_stats_strict
 from pylizlib.core.os.paths.containment import assert_destination_outside_source
 from pylizlib.core.os.paths.identity import same_filesystem_entry
+from pylizlib.core.os.snap.copy_strategy import SequentialFileCopyStrategy
 
 
 def test_tree_preserves_empty_directories_and_omits_root(tmp_path):
@@ -21,6 +23,30 @@ def test_tree_preserves_empty_directories_and_omits_root(tmp_path):
     assert metadata.keys() == {tmp_path / "empty", tmp_path / "file"}
     assert metadata[tmp_path / "file"].st_size == len(b"content")
     assert assert_no_symlinks(tmp_path) is None
+
+
+def test_exact_source_exclusions_skip_registered_entries_and_keep_similar_names(tmp_path):
+    """Only exact registered recovery entries disappear from scans and copies."""
+    source = tmp_path / "source"
+    source.mkdir()
+    registered_file = source / "settings.txt_bck_ABC123"
+    registered_file.write_text("retained original", encoding="utf-8")
+    registered_directory = source / "assets_bck_DEF456"
+    registered_directory.mkdir()
+    (registered_directory / "old.bin").write_bytes(b"old")
+    user_file = source / "manual_bck_notes.txt"
+    user_file.write_text("user data", encoding="utf-8")
+    copied = tmp_path / "copy"
+    copied_manifest = {}
+
+    with exclude_source_directories((source,), (), exact_paths=(registered_file, registered_directory)):
+        assert set(iter_tree_entries_strict(source)) == {user_file}
+        assert set(fingerprint_tree(source)) == {".", "manual_bck_notes.txt"}
+        assert assert_no_symlinks(source) is None
+        SequentialFileCopyStrategy().copy_directory(source, copied, manifest=copied_manifest)
+
+    assert set(item.name for item in copied.iterdir()) == {"manual_bck_notes.txt"}
+    assert set(copied_manifest) == {".", "manual_bck_notes.txt"}
 
 
 def test_recursive_copy_and_filesystem_aliases(tmp_path):

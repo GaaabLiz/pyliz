@@ -14,7 +14,7 @@ from typing import ContextManager
 
 from pylizlib.core.os.filesystem.fingerprints import fingerprint_tree
 from pylizlib.core.os.filesystem.metadata import TreeMetadataCopier, copy_extended_attributes, copy_posix_owner_group
-from pylizlib.core.os.filesystem.tree import is_excluded_source_directory
+from pylizlib.core.os.filesystem.tree import is_excluded_source_entry
 from pylizlib.core.os.snap.callbacks import CopyProgressCallback, MessageCallback
 from pylizlib.core.os.snap.callbacks import CopyProgressCallback as ProgressCallback
 from pylizlib.core.os.snap.copying.session import _FileCopySession
@@ -177,9 +177,9 @@ class SequentialFileCopyStrategy(DirectoryCopyStrategy):
             with os.scandir(source) as entries:
                 for entry in entries:
                     source_item = Path(entry.path)
-                    mode = entry.stat(follow_symlinks=False).st_mode
-                    if stat.S_ISDIR(mode) and is_excluded_source_directory(source_item):
+                    if is_excluded_source_entry(source_item):
                         continue
+                    mode = entry.stat(follow_symlinks=False).st_mode
                     if stat.S_ISLNK(mode) or is_link_or_junction(source_item):
                         raise ValueError(f"Directory copy does not accept symbolic links: '{source_item}'.")
                     destination_item = destination / entry.name
@@ -192,7 +192,7 @@ class SequentialFileCopyStrategy(DirectoryCopyStrategy):
                             destination_item,
                             symlinks=True,
                             copy_function=session.copy_file,
-                            ignore=lambda directory, names: [name for name in names if is_excluded_source_directory(Path(directory) / name)],
+                            ignore=lambda directory, names: [name for name in names if is_excluded_source_entry(Path(directory) / name)],
                         )
                     elif stat.S_ISREG(mode):
                         session.copy_file(str(source_item), str(destination_item))
@@ -244,9 +244,11 @@ class SequentialFileCopyStrategy(DirectoryCopyStrategy):
 
         # os.walk does not descend into symlink directories unless asked.
         for current, directories, files in os.walk(source, onerror=raise_walk_error):
-            directories[:] = [name for name in directories if not (Path(current) / name).is_symlink() and not is_excluded_source_directory(Path(current) / name)]
+            directories[:] = [name for name in directories if not (Path(current) / name).is_symlink() and not is_excluded_source_entry(Path(current) / name)]
             for name in files:
-                total += (Path(current) / name).stat().st_size
+                path = Path(current) / name
+                if not is_excluded_source_entry(path):
+                    total += path.stat().st_size
         return total
 
 
