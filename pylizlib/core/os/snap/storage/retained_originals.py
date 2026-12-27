@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import stat
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from pylizlib.core.os.filesystem.birthtime import birthtime_ns
 from pylizlib.core.os.filesystem.durability import rename_and_sync, sync_directory
 from pylizlib.core.os.filesystem.entries import entry_exists, remove_entry
 from pylizlib.core.os.filesystem.locking import FileLock
@@ -174,6 +176,7 @@ class RetainedOriginalRegistry:
                 "retained_path": retained_path.as_posix(),
                 "device": info.st_dev,
                 "inode": info.st_ino,
+                "birthtime_ns": birthtime_ns(retained_path, info),
                 "owner": owner,
                 "entry_type": entry_type,
                 "created_at": created_at,
@@ -195,6 +198,7 @@ class RetainedOriginalRegistry:
                 if any(previous.get(key) != record[key] for key in stable_fields):
                     raise ValueError("Retained-original recovery record conflicts with its existing registry entry.")
                 record["created_at"] = previous["created_at"]
+                record["birthtime_ns"] = previous.get("birthtime_ns")
             records[record_id] = record
         for old_root, new_root in moved_roots:
             self._rebase_record_paths(records.values(), old_root, new_root)
@@ -254,6 +258,7 @@ class RetainedOriginalRegistry:
                 "retained_path": retained_path.as_posix(),
                 "device": info.st_dev,
                 "inode": info.st_ino,
+                "birthtime_ns": birthtime_ns(retained_path, info),
                 "owner": owner,
                 "entry_type": entry_type,
                 "created_at": created_at,
@@ -275,6 +280,7 @@ class RetainedOriginalRegistry:
                 if any(previous.get(key) != record[key] for key in stable_fields):
                     raise ValueError("Rollback recovery record conflicts with its existing registry entry.")
                 record["created_at"] = previous["created_at"]
+                record["birthtime_ns"] = previous.get("birthtime_ns")
             records[record_id] = record
         data["records"] = list(records.values())
         self._merge_shared_records(data["records"])
@@ -387,8 +393,7 @@ class RetainedOriginalRegistry:
             return "identity_changed"
         except OSError:
             return "unavailable"
-        expected_type = stat.S_IFDIR if record["entry_type"] == "directory" else stat.S_IFREG
-        if info.st_dev == record["device"] and info.st_ino == record["inode"] and stat.S_IFMT(info.st_mode) == expected_type:
+        if RetainedOriginalRegistry._matches_identity(path, info, record):
             return "valid"
         return "identity_changed"
 
@@ -434,13 +439,15 @@ class RetainedOriginalRegistry:
                 if (record_catalogue, record_id) == selected_key:
                     continue
                 identity = (record["device"], record["inode"])
-                tracked.setdefault(identity, set()).add(record_id)
+                tracked.setdefault(identity, []).append(record)
 
         if not tracked:
             return ()
         nested = set()
-        for _entry, metadata in iter_tree_entry_stats_strict(path):
-            nested.update(tracked.get((metadata.st_dev, metadata.st_ino), ()))
+        for entry, metadata in iter_tree_entry_stats_strict(path):
+            for record in tracked.get((metadata.st_dev, metadata.st_ino), ()):
+                if self._matches_identity(entry, metadata, record):
+                    nested.add(record["record_id"])
         return tuple(sorted(nested))
 
     def delete(self, record_id: str, *, validate_removal: Callable[[Path], None] | None = None) -> None:
@@ -606,8 +613,33 @@ class RetainedOriginalRegistry:
             info = path.lstat()
         except FileNotFoundError:
             return False
+        return RetainedOriginalRegistry._matches_identity(path, info, record)
+
+    @staticmethod
+    def _matches_identity(path: Path, info: os.stat_result, record: dict) -> bool:
+        """Check inode identity and reject a newer object that reused its inode.
+
+        Args:
+            path (Path): Candidate path.
+            info (os.stat_result): Non-following metadata of the candidate.
+            record (dict): Persisted identity and registration timestamp.
+
+        Returns:
+            bool: Whether the candidate still identifies the registered object.
+        """
         expected_type = stat.S_IFDIR if record["entry_type"] == "directory" else stat.S_IFREG
-        return info.st_dev == record["device"] and info.st_ino == record["inode"] and stat.S_IFMT(info.st_mode) == expected_type
+        if (info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode)) != (record["device"], record["inode"], expected_type):
+            return False
+        observed_birth = birthtime_ns(path, info)
+        registered_birth = record.get("birthtime_ns")
+        if registered_birth is not None:
+            return observed_birth == registered_birth
+        if observed_birth is None:
+            return True
+
+        # Older records predate creation timestamps. A later birth still proves reuse.
+        registered_at = datetime.fromisoformat(record["created_at"])
+        return observed_birth // 1000 <= round(registered_at.timestamp() * 1_000_000)
 
     def _rebase_record_paths(self, records, old_root: Path, new_root: Path) -> bool:
         """Update retained paths carried inside a directory moved by a committed replacement.
