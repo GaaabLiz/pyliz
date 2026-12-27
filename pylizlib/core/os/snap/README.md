@@ -80,6 +80,14 @@ Copies made by releases before this registry existed cannot be classified
 safely from their names alone, so they remain visible until a user reviews or
 removes them manually.
 
+`SnapshotCatalogue.list_retained_originals()` lists the copies owned by the
+current client, including their operation, source destination, path and
+creation time. `delete_retained_original(record_id)` removes only the selected
+copy after checking its recorded filesystem identity. Deletion is explicit and
+manual: an interrupted removal keeps a same-directory tombstone and registry
+entry so the same call can safely resume. The method does not delete a path
+whose identity changed after it was registered.
+
 Explicit backups and restores of associated directories require every expected
 association to be present. If a source or an archive folder is missing,
 `SnapshotIncompleteError` is raised; `missing_folders` contains the missing
