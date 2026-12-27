@@ -41,6 +41,7 @@ from pylizlib.core.os.snap.searcher import (
     SnapshotSearchParams,
 )
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
 from pylizlib.core.os.snap.utils import SnapshotUtils
 from test.support.snapshot import (
     create_source_dirs,
@@ -147,24 +148,36 @@ class TestIntegrationCleanupFailures(unittest.TestCase):
                 raise PermissionError("backup cleanup interrupted after deleting a file")
             return real_rmtree(path, *args, **kwargs)
 
-        with patch("shutil.rmtree", side_effect=fail_after_deleting_one_file):
-            with self.assertLogs("PylizLib", level="WARNING") as logs:
-                if operation == "install":
-                    self.mgr.install()
-                elif operation == "update":
-                    self.mgr.update_associated_dirs_from_system()
-                else:
-                    self.cat.restore_backup(backup_zip)
+        def run_operation():
+            if operation == "install":
+                self.mgr.install()
+            elif operation == "update":
+                self.mgr.update_associated_dirs_from_system()
+            else:
+                self.cat.restore_backup(backup_zip)
 
-        self.assertEqual(len(damaged_backups), 1)
-        self.assertTrue(damaged_backups[0].is_dir())
-        self.assertIn(str(damaged_backups[0]), " ".join(logs.output))
+        with patch("shutil.rmtree", side_effect=fail_after_deleting_one_file):
+            if operation in {"install", "restore_ad"}:
+                run_operation()
+                self.assertEqual(damaged_backups, [])
+                if operation == "install":
+                    records = RetainedOriginalRegistry.for_catalogue(self.cat.path_catalogue, self.cat.settings).active_records()
+                    self.assertEqual({record.original_path for record in records}, set(expected))
+                    self.assertEqual({record.operation for record in records}, {"install"})
+                    self.assertTrue(all(record.retained_path.is_dir() for record in records))
+            else:
+                with self.assertLogs("PylizLib", level="WARNING") as logs:
+                    run_operation()
+                self.assertEqual(len(damaged_backups), 1)
+                self.assertTrue(damaged_backups[0].is_dir())
+                self.assertIn(str(damaged_backups[0]), " ".join(logs.output))
         for target, files in expected.items():
             self.assertEqual({p.name: p.read_bytes() for p in target.iterdir()}, files)
-        # Other backups are still cleaned even when the first cleanup fails.
+        # Retained originals stay registered for manual deletion; other rollback copies
+        # still exercise post-commit cleanup and its warning path.
         if operation == "restore_sd":
             self.assertEqual(list(CATALOGUE_PATH.glob(".pyliz_transactions/*/original")), damaged_backups)
-        else:
+        elif operation == "update":
             self.assertEqual(list(damaged_backups[0].parent.glob("*_bck_*")), damaged_backups)
         loaded = SnapshotSerializer.from_json(self.mgr.path_snapshot_json)
         if operation == "install":
@@ -172,13 +185,13 @@ class TestIntegrationCleanupFailures(unittest.TestCase):
         elif operation == "update":
             self.assertIsNotNone(loaded.date_last_modified)
 
-    def test_install_keeps_new_copies_when_backup_cleanup_fails(self):
+    def test_install_retains_original_copies_for_manual_review(self):
         self._check_partial_cleanup_failure("install")
 
     def test_update_keeps_new_copies_when_backup_cleanup_fails(self):
         self._check_partial_cleanup_failure("update")
 
-    def test_restore_ad_keeps_new_copies_when_backup_cleanup_fails(self):
+    def test_restore_ad_does_not_run_post_commit_backup_cleanup(self):
         self._check_partial_cleanup_failure("restore_ad")
 
     def test_restore_sd_keeps_new_copy_when_backup_cleanup_fails(self):
