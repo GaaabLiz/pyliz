@@ -227,7 +227,11 @@ def test_merge_backup_uses_real_local_spelling(snapshot_workspace: Path, monkeyp
         monkeypatch.setattr(SnapshotArchiveService, "create_backup_for_existing_associations", write_late)
         with pytest.raises(SourceChangedError, match="changed after backup"):
             catalogue.install_with_result(snapshot, clear_destination=False)
-        assert [file.name for file in source.iterdir()] == ["settings.txt"]
+        [retained_copy] = RetainedOriginalRegistry.for_catalogue(catalogue.path_catalogue, catalogue.settings).active_paths()
+        assert retained_copy.parent == source
+        assert retained_copy.name.startswith("Settings.txt_bck_")
+        assert {file for file in source.iterdir()} == {local, retained_copy}
+        assert retained_copy.read_text(encoding="utf-8") == "captured"
         assert local.read_text(encoding="utf-8") == "changed after backup"
     else:
         result = catalogue.install_with_result(snapshot, clear_destination=False)

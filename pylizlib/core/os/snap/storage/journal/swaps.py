@@ -16,6 +16,7 @@ from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
 from pylizlib.core.os.snap.storage.coordination import verify_catalogue_publication
 from pylizlib.core.os.snap.storage.journal.models import ReplacementEntry, ReplacementPublication
 from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal, TransactionRecoveryError
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
 
 
 def _identity(path: Path) -> list[int] | None:
@@ -468,20 +469,41 @@ def publish_replacements(journal: SnapshotTransactionJournal) -> None:
     entries = journal.payload["payload"]["entries"]
     for entry in entries:
         entry["publication"] = ReplacementSwap(entry).record()
-    journal.update_payload(entries=entries)
+    publication_states = {entry["folder_id"]: "staged" for entry in entries}
+    journal.update_payload(entries=entries, publication_states=publication_states)
     for entry in entries:
+        publication_states[entry["folder_id"]] = "publishing"
+        journal.update_payload(publication_states=publication_states)
         ReplacementSwap(entry).publish()
+        publication_states[entry["folder_id"]] = "published"
+        journal.update_payload(publication_states=publication_states)
 
 
-def rollback_replacements(journal: SnapshotTransactionJournal, entries: list[ReplacementEntry]) -> None:
+def _rollback_retained_ids(data: dict, entries: list[ReplacementEntry]) -> list[str]:
+    """Select staged entries that may have been visible to another process."""
+    states = data.get("publication_states")
+    entry_ids = [entry["folder_id"] for entry in entries]
+    if isinstance(states, dict) and all(folder_id in states for folder_id in entry_ids):
+        return [folder_id for folder_id in entry_ids if states[folder_id] in ("publishing", "published")]
+    # Older journals did not persist per-entry publication progress.
+    return [entry["folder_id"] for entry in entries if isinstance(entry.get("publication"), dict)]
+
+
+def rollback_replacements(
+    journal: SnapshotTransactionJournal,
+    entries: list[ReplacementEntry],
+    *,
+    retained_registry: RetainedOriginalRegistry | None = None,
+) -> None:
     """Restore independent targets and record that only staging cleanup remains.
 
     Args:
         journal (SnapshotTransactionJournal): Active rollback journal.
         entries (list[ReplacementEntry]): Validated paths and any recorded publication identities.
+        retained_registry: Optional registry that preserves published staging copies after rollback.
 
     Returns:
-        None: Once every swap has rolled back and its staging copies have been removed.
+        None: Once every swap has rolled back and its temporary or retained copies are durable.
 
     Raises:
         TransactionRecoveryError: Conflicts remain or the recorded rollback phase is invalid.
@@ -498,8 +520,12 @@ def rollback_replacements(journal: SnapshotTransactionJournal, entries: list[Rep
     ]
     data = journal.payload["payload"]
     if tracked and "rollback_swaps_complete" in data:
-        if data["rollback_swaps_complete"] is not True or any(entry_exists(swap.backup) for swap in swaps):
+        if data["rollback_swaps_complete"] is not True:
             raise TransactionRecoveryError("Replacement rollback cleanup has unresolved original backups.")
+        if retained_registry is None and any(entry_exists(swap.backup) for swap in swaps):
+            raise TransactionRecoveryError("Replacement rollback cleanup has unresolved original backups.")
+        if retained_registry is not None and "rollback_retained" not in data:
+            journal.update_payload(rollback_retained=_rollback_retained_ids(data, entries))
     else:
         conflicts = []
         for swap in reversed(swaps):
@@ -512,10 +538,45 @@ def rollback_replacements(journal: SnapshotTransactionJournal, entries: list[Rep
         if conflicts:
             raise TransactionRecoveryError("\n".join(str(error) for error in conflicts))
         if tracked:
-            journal.update_payload(rollback_swaps_complete=True)
+            journal.update_payload(
+                rollback_swaps_complete=True,
+                rollback_retained=_rollback_retained_ids(data, entries),
+            )
 
-    for swap in swaps:
-        remove_entry(swap.stage)
+    if retained_registry is not None and tracked:
+        retained_ids = data.get("rollback_retained")
+        entry_ids = {entry["folder_id"] for entry in entries}
+        if not isinstance(retained_ids, list) or any(not isinstance(folder_id, str) or folder_id not in entry_ids for folder_id in retained_ids):
+            raise TransactionRecoveryError("Replacement rollback retained-copy list is invalid.")
+        retained_entries = []
+        for entry, swap in zip(entries, swaps, strict=True):
+            if entry["folder_id"] not in retained_ids:
+                remove_entry(swap.stage)
+                continue
+            proof = swap.publication
+            if proof is None:
+                raise swap._conflict("the rollback copy has no staged identity")
+            stage_exists = entry_exists(swap.stage)
+            backup_exists = entry_exists(swap.backup)
+            if stage_exists and backup_exists:
+                raise swap._conflict("both staging and retained-copy paths are occupied")
+            if stage_exists:
+                if not swap._same_object(_identity(swap.stage), proof["staged"]):
+                    raise swap._conflict("the staged rollback copy has an unexpected identity")
+                swap._move_without_overwriting(swap.stage, swap.backup)
+            if entry_exists(swap.backup):
+                if not swap._same_object(_identity(swap.backup), proof["staged"]):
+                    raise swap._conflict("the retained rollback copy has an unexpected identity")
+                retained_entries.append(entry)
+        if retained_entries:
+            retained_registry._register_rollback_transaction(
+                journal.workspace.name,
+                f"rollback_{journal.payload.get('operation', 'replacement')}",
+                retained_entries,
+            )
+    else:
+        for swap in swaps:
+            remove_entry(swap.stage)
 
 
 def _snapshot_replacement(journal: SnapshotTransactionJournal) -> ReplacementEntry:

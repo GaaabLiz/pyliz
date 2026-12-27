@@ -67,7 +67,9 @@ def test_standalone_manifest_restore_preserves_the_decided_version(tmp_path, sta
     expected = "new" if state in {"commit_decided", "committed"} else "old"
     assert (target / "content").read_text() == expected
     assert not stage.exists()
-    assert backup.exists() is (state in {"commit_decided", "committed"})
+    assert backup.exists()
+    expected_backup = "old" if state in {"commit_decided", "committed"} else "new"
+    assert (backup / "content").read_text() == expected_backup
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows sharing flags prevent this open-handle race.")

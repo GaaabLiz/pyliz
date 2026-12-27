@@ -72,6 +72,10 @@ copies automatically. The local retained-original registry records each exact
 path and filesystem identity. Later snapshot captures, synchronization and
 associated-directory backups omit only entries whose identity still matches a
 registered copy; user files with similar names remain ordinary source data.
+If a publication is rolled back, any staged tree that reached the destination
+is moved to a generated backup path and registered the same way. This keeps a
+late write through an open handle reachable after the rollback journal is
+cleaned up, without feeding that copy into later captures or synchronization.
 Copies made by releases before this registry existed cannot be classified
 safely from their names alone, so they remain visible until a user reviews or
 removes them manually.
@@ -560,6 +564,9 @@ backup, and retains the journal for review. If the retained original changes
 while recovery is pending, recovery preserves that backup and the journal
 instead of deleting the late save. Older v5 journals without an original
 fingerprint are kept for review whenever their original backup still exists.
+After a rollback decision, newly published staging trees are moved to registered
+backup paths before the journal workspace is removed; retries recognize these
+copies by the recorded staged identity and do not delete them.
 Version 4 journals remain readable with their earlier identity-only checks.
 
 A journal that targets local folders records the initiating computer.

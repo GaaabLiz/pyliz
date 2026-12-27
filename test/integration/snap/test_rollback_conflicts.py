@@ -9,6 +9,7 @@ import pytest
 from pylizlib.core.os.snap import BackupType, Snapshot, SnapshotCatalogue, SnapshotManager, SnapshotSerializer, SnapshotSettings
 from pylizlib.core.os.snap.operations import lifecycle
 from pylizlib.core.os.snap.storage.journal import swaps
+from pylizlib.core.os.snap.storage.retained_originals import RetainedOriginalRegistry
 from pylizlib.core.os.snap.storage.transactions import TransactionRecoveryError
 
 
@@ -133,8 +134,15 @@ def test_replacement_preserves_recreated_destination_and_original(replacement, m
     assert catalogue.get_by_id(snap_id) is not None
     assert (destination / "old-only.txt").read_text() == "previous live content"
     assert (saved_external_copy / "new-only.txt").read_text() == "other application's content"
-    assert not original.exists()
     assert not journal_path.exists()
+    retained = RetainedOriginalRegistry.for_catalogue(catalogue.path_catalogue, catalogue.settings).active_paths()
+    if transaction["operation"] == "snapshot_tree" or interruption == "replaced_after_publication":
+        assert not original.exists()
+        assert not retained
+    else:
+        assert original in retained
+        (saved_file,) = original.rglob("saved.txt")
+        assert saved_file.read_text() == "snapshot copy"
 
 
 @pytest.mark.parametrize("operation", ["install", "restore_ad", "restore_sd"])
