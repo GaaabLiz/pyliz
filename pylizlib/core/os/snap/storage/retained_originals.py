@@ -28,7 +28,11 @@ SHARED_RETAINED_ORIGINALS_FILENAME = ".pyliz_retained_originals_shared.json"
 
 
 def shared_registry_path() -> Path:
-    """Return the durable per-user index shared by all local catalogues."""
+    """Locate the durable per-user index shared by all local catalogues.
+
+    Returns:
+        Path: Shared index path in the current user's home directory.
+    """
     return Path.home() / ".pylizlib" / SHARED_RETAINED_ORIGINALS_FILENAME
 
 
@@ -80,6 +84,7 @@ class RetainedOriginalRegistry:
 
         Args:
             path_catalogue (Path): Local directory that owns the catalogue registry file.
+            catalogue_path (Path | None): Catalogue root when the registry lives in private client state.
 
         Returns:
             None: The registry path is captured without reading it.
@@ -521,9 +526,9 @@ class RetainedOriginalRegistry:
                 if not entry_exists(retained):
                     rename_and_sync(deletion, retained, exclusive=True)
                 raise ValueError("The retained original changed identity while moving to deletion staging.")
+
+        # A previous removal can finish before the registry update.
         elif deletion_value is not None:
-            # The tombstone and retained path are both absent after a removal
-            # that completed before the registry update; finish that update.
             data["records"].remove(record)
             self._write(data)
             self._remove_shared_record(record_id)
@@ -694,7 +699,14 @@ class RetainedOriginalRegistry:
         return tuple(dict.fromkeys(path for path in paths if any(path != root and path.is_relative_to(root) for root in normalized_roots)))
 
     def _active_entries(self, records) -> tuple[tuple[Path, int, int], ...]:
-        """Return only same-machine registry paths whose identity remains exact."""
+        """Return only same-machine registry paths whose identity remains exact.
+
+        Args:
+            records (Iterable[dict]): Registry records to verify against the filesystem.
+
+        Returns:
+            tuple[tuple[Path, int, int], ...]: Verified paths and their recorded device and inode.
+        """
         from pylizlib.core.os.snap.storage.journal.record import recovery_owner
 
         owner = recovery_owner()
@@ -717,18 +729,33 @@ class RetainedOriginalRegistry:
         return tuple(dict.fromkeys(active))
 
     def _shared_lock_path(self) -> Path:
-        """Return the stable sidecar used to serialize shared-index updates."""
+        """Locate the stable sidecar used to serialize shared-index updates.
+
+        Returns:
+            Path: Lock path beside the shared index.
+        """
         return self.shared_path.with_name(f"{self.shared_path.name}.lock")
 
     def _read_shared(self) -> dict:
-        """Read the shared index while excluding concurrent catalogue writers."""
+        """Read the shared index while excluding concurrent catalogue writers.
+
+        Returns:
+            dict: Validated shared index document.
+        """
         self.shared_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         assert_no_link_components(self.shared_path.parent)
         with FileLock(self._shared_lock_path()):
             return self._read_document(self.shared_path)
 
     def _merge_shared_records(self, records: list[dict]) -> None:
-        """Publish local ownership records to the cross-catalogue exclusion index."""
+        """Publish local ownership records to the cross-catalogue exclusion index.
+
+        Args:
+            records (list[dict]): Local records to merge into the index.
+
+        Returns:
+            None: The index reflects the merged records.
+        """
         if not records:
             return
         self.shared_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -766,22 +793,29 @@ class RetainedOriginalRegistry:
                         continue
                     existing_matches = isinstance(existing_path, str) and self._matches_record(Path(existing_path), existing)
                     incoming_matches = isinstance(incoming_path, str) and self._matches_record(Path(incoming_path), record)
+
+                    # Prefer the shared path when both names match or when neither does.
                     if incoming_matches and not existing_matches:
                         existing[field] = incoming_path
                     elif existing_matches and not incoming_matches:
                         record[field] = existing_path
                     elif existing_matches and incoming_matches:
-                        # The shared entry is canonical when both names still identify the same retained inode.
                         record[field] = existing_path
                     else:
-                        # Keep a stale reference available for explicit repair; it must not block other records.
                         record[field] = existing_path
                 if "deletion_path" in record:
                     existing["deletion_path"] = record["deletion_path"]
             self._write_document(self.shared_path, data)
 
     def _remove_shared_record(self, record_id: str) -> None:
-        """Remove only this catalogue's shared index record after physical deletion."""
+        """Remove one catalogue-owned record from the shared index.
+
+        Args:
+            record_id (str): Stable identifier of the record to remove.
+
+        Returns:
+            None: The record is absent from the shared index.
+        """
         self.shared_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         assert_no_link_components(self.shared_path.parent)
         with FileLock(self._shared_lock_path()):

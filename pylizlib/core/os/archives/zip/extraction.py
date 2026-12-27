@@ -16,6 +16,17 @@ class ZipExtractionCancelled(Exception):
 
 
 def _check_cancelled(is_cancelled: Callable[[], bool] | None) -> None:
+    """Stop extraction when requested by the caller.
+
+    Args:
+        is_cancelled (Callable[[], bool] | None): Optional cancellation check.
+
+    Returns:
+        None: Extraction may continue.
+
+    Raises:
+        ZipExtractionCancelled: The caller requested cancellation.
+    """
     if is_cancelled is not None and is_cancelled():
         raise ZipExtractionCancelled("ZIP extraction was cancelled.")
 
@@ -30,6 +41,7 @@ def _extract_members(
     Args:
         archive (zipfile.ZipFile): Archive with validated member paths.
         destination (Path): Extraction root.
+        is_cancelled (Callable[[], bool] | None): Optional cancellation check between files.
 
     Returns:
         None: All entries were extracted at distinct filesystem paths.
