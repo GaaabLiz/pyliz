@@ -264,7 +264,11 @@ class RetainedOriginalRegistry:
         return tuple(active)
 
     def active_paths(self) -> tuple[Path, ...]:
-        """Return exact active paths for source exclusion and compatibility."""
+        """Return exact active paths for source exclusion and compatibility.
+
+        Returns:
+            tuple[Path, ...]: Retained paths whose recorded filesystem identity still matches.
+        """
         return tuple(record.retained_path for record in self.active_records())
 
     def delete(self, record_id: str) -> None:
@@ -273,6 +277,17 @@ class RetainedOriginalRegistry:
         The deletion intent and unique same-directory tombstone path are written
         before the rename. A retry can finish an interrupted directory removal
         without losing the registry reference or touching a reused user path.
+
+        Args:
+            record_id (str): Stable identifier of the exact record to remove.
+
+        Returns:
+            None: After the selected copy and its registry entry are removed.
+
+        Raises:
+            KeyError: The record does not exist.
+            OSError: A filesystem or registry update fails.
+            ValueError: The owner or filesystem identity does not match the record.
         """
         from pylizlib.core.os.snap.storage.journal.record import recovery_owner
 
@@ -321,7 +336,7 @@ class RetainedOriginalRegistry:
             data["records"].remove(record)
             self._write(data)
             return
-        else:  # defensive: deletion_value was validated above
+        else:
             raise ValueError("The retained original is missing or changed identity before deletion.")
 
         assert_no_link_components(deletion)
@@ -332,7 +347,15 @@ class RetainedOriginalRegistry:
 
     @staticmethod
     def _matches_record(path: Path, record: dict) -> bool:
-        """Verify one retained or deletion-staging path without following links."""
+        """Verify one retained or deletion-staging path without following links.
+
+        Args:
+            path (Path): Candidate path inspected with ``lstat``.
+            record (dict): Persisted identity and expected entry type.
+
+        Returns:
+            bool: Whether the candidate has the recorded device, inode and entry type.
+        """
         try:
             info = path.lstat()
         except FileNotFoundError:
