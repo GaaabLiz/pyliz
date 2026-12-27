@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from pylizlib.core.os.filesystem.durability import rename_and_sync, sync_directory
 from pylizlib.core.os.filesystem.entries import entry_exists, remove_entry
+from pylizlib.core.os.filesystem.locking import FileLock
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.domain import SnapshotSettings
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
@@ -21,6 +22,12 @@ from pylizlib.core.os.snap.storage.paths import CATALOGUE_ID_FILENAME
 RETAINED_ORIGINALS_FILENAME = ".pyliz_retained_originals.json"
 RETAINED_ORIGINALS_FORMAT = "pyliz-retained-originals"
 RETAINED_ORIGINALS_VERSION = 1
+SHARED_RETAINED_ORIGINALS_FILENAME = ".pyliz_retained_originals_shared.json"
+
+
+def shared_registry_path() -> Path:
+    """Return the durable per-user index shared by all local catalogues."""
+    return Path.home() / ".pylizlib" / SHARED_RETAINED_ORIGINALS_FILENAME
 
 
 @dataclass(frozen=True)
@@ -55,23 +62,26 @@ class RetainedOriginal:
 
 
 class RetainedOriginalRegistry:
-    """Atomically record retained trees that must stay outside later captures.
+    """Record retained trees locally and index them for other local catalogues.
 
-    The registry lives beside the catalogue's other local state, never inside
-    an associated source tree. Exact path and file identity checks prevent a
-    user-created file that later reuses a generated name from being omitted.
+    The ownership registry lives with the catalogue's local state. A locked
+    per-user index lets other catalogues omit the same copies from captures.
+    Exact path and file identity checks prevent a user-created file that later
+    reuses a generated name from being omitted.
     """
 
-    def __init__(self, path_catalogue: Path):
+    def __init__(self, path_catalogue: Path, *, catalogue_path: Path | None = None):
         """Bind retained-original records to the supplied catalogue.
 
         Args:
-            path_catalogue (Path): Catalogue directory that owns the registry file.
+            path_catalogue (Path): Local directory that owns the catalogue registry file.
 
         Returns:
             None: The registry path is captured without reading it.
         """
         self.path = Path(path_catalogue) / RETAINED_ORIGINALS_FILENAME
+        self.catalogue_path = Path(catalogue_path or path_catalogue).resolve(strict=False)
+        self.shared_path = shared_registry_path()
 
     @classmethod
     def for_catalogue(cls, path_catalogue: Path, settings: SnapshotSettings) -> RetainedOriginalRegistry:
@@ -94,7 +104,7 @@ class RetainedOriginalRegistry:
         directory = state / "catalogues" / canonical
         if directory.resolve() != directory:
             raise ValueError("The retained-original registry directory cannot be redirected.")
-        return cls(directory)
+        return cls(directory, catalogue_path=path_catalogue)
 
     def register_transaction(self, snapshot_id: str, operation_id: str, operation: str, entries: list[dict]) -> None:
         """Register each still-present original retained by a committed transaction.
@@ -146,8 +156,10 @@ class RetainedOriginalRegistry:
                 "owner": owner,
                 "entry_type": entry_type,
                 "created_at": created_at,
+                "catalogue_path": self.catalogue_path.as_posix(),
             }
         data["records"] = list(records.values())
+        self._merge_shared_records(data["records"])
         self._write(data)
 
     def _register_rollback_transaction(self, operation_id: str, operation: str, entries: list[dict]) -> None:
@@ -190,7 +202,8 @@ class RetainedOriginalRegistry:
                 entry_type = "file"
             else:
                 raise ValueError(f"Unsupported rollback recovery entry: {retained_path}")
-            record_id = hashlib.sha256(f"{operation_id}\0{retained_path.as_posix()}".encode("utf-8")).hexdigest()
+            identity_key = f"{operation_id}\0{retained_path.as_posix()}"
+            record_id = hashlib.sha256(identity_key.encode("utf-8")).hexdigest()
             record = {
                 "record_id": record_id,
                 "snapshot_id": snapshot_id,
@@ -203,6 +216,7 @@ class RetainedOriginalRegistry:
                 "owner": owner,
                 "entry_type": entry_type,
                 "created_at": created_at,
+                "catalogue_path": self.catalogue_path.as_posix(),
             }
             previous = records.get(record_id)
             if previous is not None:
@@ -222,6 +236,7 @@ class RetainedOriginalRegistry:
                 record["created_at"] = previous["created_at"]
             records[record_id] = record
         data["records"] = list(records.values())
+        self._merge_shared_records(data["records"])
         self._write(data)
 
     def active_records(self) -> tuple[RetainedOriginal, ...]:
@@ -238,13 +253,20 @@ class RetainedOriginalRegistry:
         from pylizlib.core.os.snap.storage.journal.record import recovery_owner
 
         owner = recovery_owner()
-        for record in self._read()["records"]:
+        local_records = self._read()["records"]
+        self._merge_shared_records(local_records)
+        shared_records = [record for record in self._read_shared()["records"] if record.get("catalogue_path") == self.catalogue_path.as_posix()]
+        candidates = {record["record_id"]: record for record in (*local_records, *shared_records)}
+        for record in candidates.values():
             if record["owner"] != owner:
                 continue
-            candidates = [Path(record["retained_path"])]
+            candidate_paths = [Path(record["retained_path"])]
             if isinstance(record.get("deletion_path"), str):
-                candidates.append(Path(record["deletion_path"]))
-            path = next((candidate for candidate in candidates if self._matches_record(candidate, record)), None)
+                candidate_paths.append(Path(record["deletion_path"]))
+            path = next(
+                (candidate for candidate in candidate_paths if self._matches_record(candidate, record)),
+                None,
+            )
             if path is not None:
                 active.append(
                     RetainedOriginal(
@@ -297,9 +319,17 @@ class RetainedOriginalRegistry:
             None,
         )
         if record is None:
+            record = next(
+                (item for item in self._read_shared()["records"] if item["record_id"] == record_id and item.get("catalogue_path") == self.catalogue_path.as_posix()),
+                None,
+            )
+            if record is not None:
+                data["records"].append(record)
+        if record is None:
             raise KeyError(record_id)
         if record["owner"] != recovery_owner():
             raise ValueError("The retained original belongs to another client.")
+        self._merge_shared_records([record])
 
         retained = Path(record["retained_path"])
         deletion_value = record.get("deletion_path")
@@ -311,6 +341,7 @@ class RetainedOriginalRegistry:
                 raise FileExistsError(deletion)
             record["deletion_path"] = deletion.as_posix()
             self._write(data)
+            self._merge_shared_records([record])
         else:
             if not isinstance(deletion_value, str) or not Path(deletion_value).is_absolute():
                 raise ValueError("The retained-original deletion path is invalid.")
@@ -335,6 +366,7 @@ class RetainedOriginalRegistry:
             # that completed before the registry update; finish that update.
             data["records"].remove(record)
             self._write(data)
+            self._remove_shared_record(record_id)
             return
         else:
             raise ValueError("The retained original is missing or changed identity before deletion.")
@@ -344,6 +376,7 @@ class RetainedOriginalRegistry:
         sync_directory(deletion.parent)
         data["records"].remove(record)
         self._write(data)
+        self._remove_shared_record(record_id)
 
     @staticmethod
     def _matches_record(path: Path, record: dict) -> bool:
@@ -373,7 +406,96 @@ class RetainedOriginalRegistry:
             tuple[Path, ...]: Exact generated paths below those roots, excluding the roots themselves.
         """
         normalized_roots = tuple(Path(root).absolute() for root in roots)
-        return tuple(path for path in self.active_paths() if any(path != root and path.is_relative_to(root) for root in normalized_roots))
+        local_records = self._read()["records"]
+        self._merge_shared_records(local_records)
+        records = {(record.get("catalogue_path", self.catalogue_path.as_posix()), record["record_id"]): record for record in local_records}
+        records.update({(record.get("catalogue_path", ""), record["record_id"]): record for record in self._read_shared()["records"]})
+        paths = list(self._active_paths(records.values()))
+        paths.extend(
+            (
+                self.path,
+                self.shared_path.parent,
+                self.shared_path,
+                self._shared_lock_path(),
+            )
+        )
+        return tuple(dict.fromkeys(path for path in paths if any(path != root and path.is_relative_to(root) for root in normalized_roots)))
+
+    def _active_paths(self, records) -> tuple[Path, ...]:
+        """Return only same-machine registry paths whose identity remains exact."""
+        from pylizlib.core.os.snap.storage.journal.record import recovery_owner
+
+        owner = recovery_owner()
+        active = []
+        for record in records:
+            if record.get("owner") != owner:
+                continue
+            candidates = [Path(record["retained_path"])]
+            deletion = record.get("deletion_path")
+            if isinstance(deletion, str):
+                candidates.append(Path(deletion))
+            path = next(
+                (candidate for candidate in candidates if self._matches_record(candidate, record)),
+                None,
+            )
+            if path is not None:
+                active.append(path)
+        return tuple(dict.fromkeys(active))
+
+    def _shared_lock_path(self) -> Path:
+        """Return the stable sidecar used to serialize shared-index updates."""
+        return self.shared_path.with_name(f"{self.shared_path.name}.lock")
+
+    def _read_shared(self) -> dict:
+        """Read the shared index while excluding concurrent catalogue writers."""
+        self.shared_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        assert_no_link_components(self.shared_path.parent)
+        with FileLock(self._shared_lock_path()):
+            return self._read_document(self.shared_path)
+
+    def _merge_shared_records(self, records: list[dict]) -> None:
+        """Publish local ownership records to the cross-catalogue exclusion index."""
+        if not records:
+            return
+        self.shared_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        assert_no_link_components(self.shared_path.parent)
+        with FileLock(self._shared_lock_path()):
+            data = self._read_document(self.shared_path)
+            by_id = {(record.get("catalogue_path", ""), record["record_id"]): record for record in data["records"]}
+            for record in records:
+                record.setdefault("catalogue_path", self.catalogue_path.as_posix())
+                key = (record["catalogue_path"], record["record_id"])
+                existing = by_id.get(key)
+                if existing is None:
+                    data["records"].append(dict(record))
+                    by_id[key] = data["records"][-1]
+                    continue
+                stable_fields = (
+                    "snapshot_id",
+                    "operation_id",
+                    "operation",
+                    "original_path",
+                    "retained_path",
+                    "device",
+                    "inode",
+                    "owner",
+                    "entry_type",
+                    "catalogue_path",
+                )
+                if any(existing.get(key) != record.get(key) for key in stable_fields):
+                    raise ValueError("Shared retained-original record conflicts with its existing entry.")
+                if "deletion_path" in record:
+                    existing["deletion_path"] = record["deletion_path"]
+            self._write_document(self.shared_path, data)
+
+    def _remove_shared_record(self, record_id: str) -> None:
+        """Remove only this catalogue's shared index record after physical deletion."""
+        self.shared_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        assert_no_link_components(self.shared_path.parent)
+        with FileLock(self._shared_lock_path()):
+            data = self._read_document(self.shared_path)
+            data["records"] = [record for record in data["records"] if not (record["record_id"] == record_id and record.get("catalogue_path") == self.catalogue_path.as_posix())]
+            self._write_document(self.shared_path, data)
 
     def _read(self) -> dict:
         """Read and validate the versioned registry document.
@@ -385,8 +507,25 @@ class RetainedOriginalRegistry:
             OSError: The registry cannot be read.
             ValueError: The registry version or a record field is invalid.
         """
+        return self._read_document(self.path)
+
+    @staticmethod
+    def _read_document(path: Path) -> dict:
+        """Read and validate one registry document, treating absence as empty.
+
+        Args:
+            path (Path): Exact local or shared registry file.
+
+        Returns:
+            dict: Validated versioned registry envelope.
+
+        Raises:
+            OSError: The registry cannot be read safely.
+            ValueError: The registry schema or one of its records is invalid.
+        """
+        assert_no_link_components(path)
         try:
-            raw = SnapshotSerializer.read_text(self.path)
+            raw = SnapshotSerializer.read_text(path)
         except FileNotFoundError:
             return {"format": RETAINED_ORIGINALS_FORMAT, "version": RETAINED_ORIGINALS_VERSION, "records": []}
         data = json.loads(raw)
@@ -397,18 +536,21 @@ class RetainedOriginalRegistry:
             or data["version"] != RETAINED_ORIGINALS_VERSION
             or not isinstance(data.get("records"), list)
         ):
-            raise ValueError(f"Retained-original registry '{self.path}' has an invalid format.")
+            raise ValueError(f"Retained-original registry '{path}' has an invalid format.")
         seen = set()
         for record in data["records"]:
             if not isinstance(record, dict):
-                raise ValueError(f"Retained-original registry '{self.path}' contains an invalid entry.")
+                raise ValueError(f"Retained-original registry '{path}' contains an invalid entry.")
             required_strings = ("record_id", "snapshot_id", "operation_id", "operation", "original_path", "retained_path", "owner", "entry_type", "created_at")
             if any(not isinstance(record.get(key), str) or not record[key] for key in required_strings):
-                raise ValueError(f"Retained-original registry '{self.path}' contains an invalid entry.")
+                raise ValueError(f"Retained-original registry '{path}' contains an invalid entry.")
             if record["entry_type"] not in {"file", "directory"} or type(record.get("device")) is not int or type(record.get("inode")) is not int:
-                raise ValueError(f"Retained-original registry '{self.path}' contains an invalid entry identity.")
+                raise ValueError(f"Retained-original registry '{path}' contains an invalid entry identity.")
             if not Path(record["original_path"]).is_absolute() or not Path(record["retained_path"]).is_absolute():
-                raise ValueError(f"Retained-original registry '{self.path}' contains a relative path.")
+                raise ValueError(f"Retained-original registry '{path}' contains a relative path.")
+            catalogue_path = record.get("catalogue_path")
+            if catalogue_path is not None and (not isinstance(catalogue_path, str) or not Path(catalogue_path).is_absolute()):
+                raise ValueError(f"Retained-original registry '{path}' contains an invalid catalogue path.")
             deletion_path = record.get("deletion_path")
             if deletion_path is not None and (
                 not isinstance(deletion_path, str)
@@ -416,10 +558,11 @@ class RetainedOriginalRegistry:
                 or Path(deletion_path).parent != Path(record["retained_path"]).parent
                 or not Path(deletion_path).name.startswith(".pyliz-delete-")
             ):
-                raise ValueError(f"Retained-original registry '{self.path}' contains an invalid deletion path.")
-            if record["record_id"] in seen:
-                raise ValueError(f"Retained-original registry '{self.path}' contains duplicate records.")
-            seen.add(record["record_id"])
+                raise ValueError(f"Retained-original registry '{path}' contains an invalid deletion path.")
+            identity = (record.get("catalogue_path", ""), record["record_id"])
+            if identity in seen:
+                raise ValueError(f"Retained-original registry '{path}' contains duplicate records.")
+            seen.add(identity)
         return data
 
     def _write(self, data: dict) -> None:
@@ -431,5 +574,23 @@ class RetainedOriginalRegistry:
         Returns:
             None: The updated registry was published.
         """
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        SnapshotSerializer.write_text(self.path, json.dumps(data, ensure_ascii=False, indent=2))
+        self._write_document(self.path, data)
+
+    @staticmethod
+    def _write_document(path: Path, data: dict) -> None:
+        """Atomically publish a registry document in its existing private scope.
+
+        Args:
+            path (Path): Exact local or shared registry file.
+            data (dict): Complete versioned registry envelope to persist.
+
+        Returns:
+            None: After the atomic file publication completes.
+
+        Raises:
+            OSError: The parent directory or atomic write is unavailable.
+            ValueError: The path is redirected through a link component.
+        """
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        assert_no_link_components(path.parent)
+        SnapshotSerializer.write_text(path, json.dumps(data, ensure_ascii=False, indent=2))

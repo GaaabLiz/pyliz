@@ -312,3 +312,39 @@ def test_merge_sync_excludes_registered_originals_but_keeps_similar_user_names(s
     assert updated is not None
     expected_manifest = {".", "settings.txt", "assets", "assets/new.txt", "manual_bck_notes.txt"}
     assert set(updated.directories[0].integrity_manifest) == expected_manifest
+
+
+def test_retained_originals_are_excluded_across_catalogues(snapshot_workspace: Path) -> None:
+    source = snapshot_workspace / "source"
+    source.mkdir()
+    (source / "a").write_text("snapshot", encoding="utf-8")
+    catalogue_a = SnapshotCatalogue(snapshot_workspace / "catalogue-a", SnapshotSettings())
+    snapshot_a = catalogue_a.create_snapshot(snap_id="snapshot-a", name="A", directory_paths=[source])
+
+    (source / "a").write_text("local edit", encoding="utf-8")
+    catalogue_a.install(snapshot_a, clear_destination=False)
+    registry_a = RetainedOriginalRegistry.for_catalogue(catalogue_a.path_catalogue, catalogue_a.settings)
+    assert len(registry_a.active_paths()) == 1
+
+    catalogue_b = SnapshotCatalogue(snapshot_workspace / "catalogue-b", SnapshotSettings())
+    snapshot_b = catalogue_b.create_snapshot(snap_id="snapshot-b", name="B", directory_paths=[source])
+    expected_manifest = {".", "a"}
+    assert set(snapshot_b.directories[0].integrity_manifest) == expected_manifest
+
+    for cycle in range(5):
+        (source / "a").write_text(f"local edit {cycle}", encoding="utf-8")
+        if cycle % 2:
+            catalogue_a.install(snapshot_a, clear_destination=False)
+        else:
+            catalogue_b.install(snapshot_b, clear_destination=False)
+
+        catalogue_a.sync_with_result(snapshot_a.id)
+        catalogue_b.sync_with_result(snapshot_b.id)
+        updated_a = catalogue_a.get_by_id(snapshot_a.id)
+        updated_b = catalogue_b.get_by_id(snapshot_b.id)
+        assert updated_a is not None and updated_b is not None
+        assert set(updated_a.directories[0].integrity_manifest) == expected_manifest
+        assert set(updated_b.directories[0].integrity_manifest) == expected_manifest
+        assert len(registry_a.paths_below((source,))) == cycle + 2
+
+    assert len(list(source.iterdir())) == 1 + 1 + 5

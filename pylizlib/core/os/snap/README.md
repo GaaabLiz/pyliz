@@ -69,9 +69,13 @@ directory remains beside its destination with a generated name ending in
 the directory was moved, so the library keeps these copies for manual review
 and deletion. The library does not apply a retention limit or remove these
 copies automatically. The local retained-original registry records each exact
-path and filesystem identity. Later snapshot captures, synchronization and
-associated-directory backups omit only entries whose identity still matches a
-registered copy; user files with similar names remain ordinary source data.
+path and filesystem identity. The library mirrors those records into a locked,
+private per-user index at `~/.pylizlib/.pyliz_retained_originals_shared.json`,
+so separate catalogues opened by that user can recognize the same copies.
+Later snapshot captures, synchronization and associated-directory backups omit
+only entries whose identity still matches a registered copy; user files with
+similar names remain ordinary source data. Existing catalogue-local records
+are copied into the shared index the next time their owning catalogue is used.
 If a publication is rolled back, any staged tree that reached the destination
 is moved to a generated backup path and registered the same way. This keeps a
 late write through an open handle reachable after the rollback journal is
