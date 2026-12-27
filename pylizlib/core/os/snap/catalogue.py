@@ -3,7 +3,7 @@
 This facade owns backup triggers and caller-visible orchestration. Storage
 scans and archive algorithms live in dedicated internal modules."""
 
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
@@ -1370,7 +1370,7 @@ class SnapshotCatalogue:
             report_phase(SnapshotOperationPhase.READING)
             return RetainedOriginalRegistry.for_catalogue(self.path_catalogue, self.settings).inspect_records()
 
-    def delete_retained_original(self, record_id: str) -> None:
+    def delete_retained_original(self, record_id: str, *, validate_removal: Callable[[Path], None] | None = None) -> None:
         """Delete one explicitly selected retained original after validating its identity.
 
         Deletion is deliberately manual. The registry records a unique same-directory
@@ -1379,6 +1379,8 @@ class SnapshotCatalogue:
 
         Args:
             record_id (str): Stable identifier returned by :meth:`list_retained_originals`.
+            validate_removal (Callable | None): Optional check for independently managed data. Raise
+                to stop removal. The check receives the verified path, including on tombstone retries.
 
         Returns:
             None: After the selected retained copy and its registry entry are removed.
@@ -1390,7 +1392,7 @@ class SnapshotCatalogue:
             ValueError: The selected path changed identity or its record is invalid.
         """
         with self._access(write=True):
-            RetainedOriginalRegistry.for_catalogue(self.path_catalogue, self.settings).delete(record_id)
+            RetainedOriginalRegistry.for_catalogue(self.path_catalogue, self.settings).delete(record_id, validate_removal=validate_removal)
 
     def forget_retained_original_reference(self, record_id: str) -> None:
         """Remove a stale registry reference while leaving every filesystem entry untouched.
