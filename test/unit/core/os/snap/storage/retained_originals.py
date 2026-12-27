@@ -474,3 +474,27 @@ def test_external_removal_check_preserves_data_before_and_after_staging(tmp_path
         registry.delete(record.record_id, validate_removal=reject)
     registry.delete(record.record_id)
     assert not pending.retained_path.exists()
+
+
+def test_reused_inode_with_different_birthtime_is_not_deleted(tmp_path, monkeypatch):
+    from pylizlib.core.os.snap.storage import retained_originals
+
+    registry = RetainedOriginalRegistry(tmp_path / "catalogue")
+    registry.path.parent.mkdir()
+    original = tmp_path / "original"
+    retained = tmp_path / "original_bck"
+    retained.write_text("previous", encoding="utf-8")
+    monkeypatch.setattr(retained_originals, "birthtime_ns", lambda *_: 10)
+    registry.register_transaction(
+        "snapshot",
+        "install",
+        "install",
+        [{"destination": str(original), "backup": str(retained), "had_original": True}],
+    )
+    [record] = registry.active_records()
+    monkeypatch.setattr(retained_originals, "birthtime_ns", lambda *_: 20)
+
+    assert registry.inspect_records()[0].status == "identity_changed"
+    with pytest.raises(ValueError, match="changed identity"):
+        registry.delete(record.record_id)
+    assert retained.read_text(encoding="utf-8") == "previous"
