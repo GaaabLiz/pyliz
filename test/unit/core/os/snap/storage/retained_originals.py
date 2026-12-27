@@ -106,6 +106,64 @@ def test_delete_removes_only_the_selected_retained_entry(tmp_path, entry_type):
         assert original.read_text(encoding="utf-8") == "new"
 
 
+@pytest.mark.parametrize("nested_owner_is_other_catalogue", [False, True])
+def test_delete_parent_retained_original_preserves_nested_registered_copy(tmp_path, nested_owner_is_other_catalogue):
+    catalogue = tmp_path / "catalogue"
+    catalogue.mkdir()
+    nested_catalogue = tmp_path / "other-catalogue" if nested_owner_is_other_catalogue else catalogue
+    if nested_owner_is_other_catalogue:
+        nested_catalogue.mkdir()
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "current.txt").write_text("current", encoding="utf-8")
+    nested_retained = source / "current.txt_bck_inner"
+    nested_retained.mkdir()
+    (nested_retained / "old.txt").write_text("old", encoding="utf-8")
+
+    nested_registry = RetainedOriginalRegistry.for_catalogue(nested_catalogue, SnapshotSettings())
+    nested_registry.register_transaction(
+        "snapshot-inner",
+        "transaction-inner",
+        "install",
+        [
+            {
+                "destination": str(source / "current.txt"),
+                "backup": str(nested_retained),
+                "had_original": True,
+            }
+        ],
+    )
+
+    parent_retained = tmp_path / "source_bck_outer"
+    source.rename(parent_retained)
+    source.mkdir()
+    (source / "current.txt").write_text("replacement", encoding="utf-8")
+    parent_registry = RetainedOriginalRegistry.for_catalogue(catalogue, SnapshotSettings())
+    parent_registry.register_transaction(
+        "snapshot-outer",
+        "transaction-outer",
+        "install",
+        [
+            {
+                "destination": str(source),
+                "backup": str(parent_retained),
+                "had_original": True,
+            }
+        ],
+    )
+    [parent_record] = parent_registry.active_records()
+
+    with pytest.raises(ValueError, match="separately registered retained originals"):
+        parent_registry.delete(parent_record.record_id)
+
+    nested_copy = parent_retained / nested_retained.name
+    assert (nested_copy / "old.txt").read_text(encoding="utf-8") == "old"
+    assert (source / "current.txt").read_text(encoding="utf-8") == "replacement"
+    [still_retained] = parent_registry.active_records()
+    assert still_retained.record_id == parent_record.record_id
+    assert still_retained.retained_path == parent_retained
+
+
 def test_delete_keeps_record_and_data_when_removal_is_interrupted(tmp_path, monkeypatch):
     """A retry resumes removal from its persisted tombstone after a partial failure."""
     from pylizlib.core.os.snap.storage import retained_originals

@@ -13,6 +13,7 @@ from uuid import uuid4
 from pylizlib.core.os.filesystem.durability import rename_and_sync, sync_directory
 from pylizlib.core.os.filesystem.entries import entry_exists, remove_entry
 from pylizlib.core.os.filesystem.locking import FileLock
+from pylizlib.core.os.filesystem.tree import iter_tree_entry_stats_strict
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.domain import SnapshotSettings
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
@@ -293,6 +294,39 @@ class RetainedOriginalRegistry:
         """
         return tuple(record.retained_path for record in self.active_records())
 
+    def _nested_record_ids(self, path: Path, selected_id: str) -> tuple[str, ...]:
+        """Find other retained records whose exact identities live inside a tree."""
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return ()
+        if not stat.S_ISDIR(info.st_mode):
+            return ()
+        assert_no_link_components(path)
+
+        catalogue_id = self.catalogue_path.as_posix()
+        selected_key = (catalogue_id, selected_id)
+        tracked = {}
+        registry_sources = (
+            (self._read()["records"], catalogue_id),
+            (self._read_shared()["records"], ""),
+        )
+        for records, default_catalogue in registry_sources:
+            for record in records:
+                record_id = record["record_id"]
+                record_catalogue = record.get("catalogue_path", default_catalogue)
+                if (record_catalogue, record_id) == selected_key:
+                    continue
+                identity = (record["device"], record["inode"])
+                tracked.setdefault(identity, set()).add(record_id)
+
+        if not tracked:
+            return ()
+        nested = set()
+        for _entry, metadata in iter_tree_entry_stats_strict(path):
+            nested.update(tracked.get((metadata.st_dev, metadata.st_ino), ()))
+        return tuple(sorted(nested))
+
     def delete(self, record_id: str) -> None:
         """Delete one explicitly selected retained copy after identity verification.
 
@@ -336,6 +370,9 @@ class RetainedOriginalRegistry:
         if deletion_value is None:
             if not self._matches_record(retained, record):
                 raise ValueError("The retained original is missing or changed identity before deletion.")
+            nested = self._nested_record_ids(retained, record_id)
+            if nested:
+                raise ValueError(f"The retained original contains separately registered retained originals: {', '.join(nested)}")
             deletion = retained.with_name(f".pyliz-delete-{uuid4().hex}")
             if entry_exists(deletion):
                 raise FileExistsError(deletion)
@@ -371,6 +408,9 @@ class RetainedOriginalRegistry:
         else:
             raise ValueError("The retained original is missing or changed identity before deletion.")
 
+        nested = self._nested_record_ids(deletion, record_id)
+        if nested:
+            raise ValueError(f"The retained original contains separately registered retained originals: {', '.join(nested)}")
         assert_no_link_components(deletion)
         remove_entry(deletion)
         sync_directory(deletion.parent)
