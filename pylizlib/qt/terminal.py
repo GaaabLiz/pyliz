@@ -145,7 +145,14 @@ class _WindowsTerminal:
         self.pty.write(data)
 
     def close(self):
-        self.pty.cancel_io()
+        # ConPTY can finish the last read concurrently with cancellation.
+        if self.pty.iseof():
+            return
+        try:
+            self.pty.cancel_io()
+        except (OSError, RuntimeError):
+            if self.pty.isalive():
+                raise
 
 
 def _spawn(command: ShellCommand):
