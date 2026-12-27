@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import stat
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -438,7 +438,7 @@ class RetainedOriginalRegistry:
             nested.update(tracked.get((metadata.st_dev, metadata.st_ino), ()))
         return tuple(sorted(nested))
 
-    def delete(self, record_id: str) -> None:
+    def delete(self, record_id: str, *, validate_removal: Callable[[Path], None] | None = None) -> None:
         """Delete one explicitly selected retained copy after identity verification.
 
         The deletion intent and unique same-directory tombstone path are written
@@ -447,6 +447,8 @@ class RetainedOriginalRegistry:
 
         Args:
             record_id (str): Stable identifier of the exact record to remove.
+            validate_removal (Callable | None): Optional check of the verified path before removal.
+                An exception aborts deletion and leaves the data available for review.
 
         Returns:
             None: After the selected copy and its registry entry are removed.
@@ -492,6 +494,8 @@ class RetainedOriginalRegistry:
             nested = self.nested_record_ids(retained, selected_id=record_id)
             if nested:
                 raise ValueError(f"The retained original contains separately registered retained originals: {', '.join(nested)}")
+            if validate_removal is not None:
+                validate_removal(retained)
             deletion = retained.with_name(f".pyliz-delete-{uuid4().hex}")
             if entry_exists(deletion):
                 raise FileExistsError(deletion)
@@ -530,6 +534,8 @@ class RetainedOriginalRegistry:
         nested = self.nested_record_ids(deletion, selected_id=record_id)
         if nested:
             raise ValueError(f"The retained original contains separately registered retained originals: {', '.join(nested)}")
+        if validate_removal is not None:
+            validate_removal(deletion)
         assert_no_link_components(deletion)
         remove_entry(deletion)
         sync_directory(deletion.parent)
@@ -653,6 +659,15 @@ class RetainedOriginalRegistry:
             if changed:
                 self._write_document(self.shared_path, data)
 
+    def active_source_entries(self) -> tuple[tuple[Path, int, int], ...]:
+        """Return verified retained entries indexed across this client's catalogues.
+
+        Returns:
+            tuple[tuple[Path, int, int], ...]: Current path, device and inode of each retained entry.
+        """
+        records = self._read_shared()["records"]
+        return self._active_entries(records)
+
     def paths_below(self, roots: tuple[Path, ...]) -> tuple[Path, ...]:
         """Select active retained entries nested below any supplied source root.
 
@@ -667,7 +682,7 @@ class RetainedOriginalRegistry:
         self._merge_shared_records(local_records)
         records = {(record.get("catalogue_path", self.catalogue_path.as_posix()), record["record_id"]): record for record in local_records}
         records.update({(record.get("catalogue_path", ""), record["record_id"]): record for record in self._read_shared()["records"]})
-        paths = list(self._active_paths(records.values()))
+        paths = [path for path, _, _ in self._active_entries(records.values())]
         paths.extend(
             (
                 self.path,
@@ -678,7 +693,7 @@ class RetainedOriginalRegistry:
         )
         return tuple(dict.fromkeys(path for path in paths if any(path != root and path.is_relative_to(root) for root in normalized_roots)))
 
-    def _active_paths(self, records) -> tuple[Path, ...]:
+    def _active_entries(self, records) -> tuple[tuple[Path, int, int], ...]:
         """Return only same-machine registry paths whose identity remains exact."""
         from pylizlib.core.os.snap.storage.journal.record import recovery_owner
 
@@ -698,7 +713,7 @@ class RetainedOriginalRegistry:
                 None,
             )
             if path is not None:
-                active.append(path)
+                active.append((path, record["device"], record["inode"]))
         return tuple(dict.fromkeys(active))
 
     def _shared_lock_path(self) -> Path:

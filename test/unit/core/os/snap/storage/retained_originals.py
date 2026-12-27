@@ -27,6 +27,9 @@ def test_registry_tracks_exact_retained_paths_and_rejects_reused_names(tmp_path)
 
     assert registry.paths_below((source,)) == (retained,)
     assert registry.active_paths() == (retained,)
+    consumer = RetainedOriginalRegistry(tmp_path / "consumer")
+    identity = retained.stat()
+    assert consumer.active_source_entries() == ((retained, identity.st_dev, identity.st_ino),)
 
     moved = source / "previous-copy"
     retained.rename(moved)
@@ -432,3 +435,40 @@ def test_nested_record_lookup_follows_identity_after_external_move(tmp_path):
 
     other = RetainedOriginalRegistry(tmp_path / "other_catalogue")
     assert other.nested_record_ids(recovery) == (record_id,)
+
+
+def test_external_removal_check_preserves_data_before_and_after_staging(tmp_path):
+    registry = RetainedOriginalRegistry(tmp_path / "catalogue")
+    registry.path.parent.mkdir()
+    original = tmp_path / "original"
+    retained = tmp_path / "original_bck"
+    retained.mkdir()
+    (retained / "child").write_text("previous", encoding="utf-8")
+    registry.register_transaction(
+        "snapshot",
+        "install",
+        "install",
+        [{"destination": str(original), "backup": str(retained), "had_original": True}],
+    )
+    [record] = registry.active_records()
+
+    def reject(path):
+        assert (path / "child").read_text(encoding="utf-8") == "previous"
+        raise ValueError("externally managed recovery")
+
+    with pytest.raises(ValueError, match="externally managed recovery"):
+        registry.delete(record.record_id, validate_removal=reject)
+    assert retained.exists()
+
+    def reject_staged(path):
+        if path != retained:
+            reject(path)
+
+    with pytest.raises(ValueError, match="externally managed recovery"):
+        registry.delete(record.record_id, validate_removal=reject_staged)
+    [pending] = registry.inspect_records()
+    assert pending.status == "delete_pending"
+    with pytest.raises(ValueError, match="externally managed recovery"):
+        registry.delete(record.record_id, validate_removal=reject)
+    registry.delete(record.record_id)
+    assert not pending.retained_path.exists()
