@@ -151,7 +151,9 @@ def test_delete_parent_retained_original_preserves_nested_registered_copy(tmp_pa
             }
         ],
     )
-    [parent_record] = parent_registry.active_records()
+    parent_record = next(record for record in parent_registry.active_records() if record.operation_id == "transaction-outer")
+    nested_record = next(record for record in nested_registry.active_records() if record.operation_id == "transaction-inner")
+    assert nested_record.retained_path == parent_retained / nested_retained.name
 
     with pytest.raises(ValueError, match="separately registered retained originals"):
         parent_registry.delete(parent_record.record_id)
@@ -159,9 +161,55 @@ def test_delete_parent_retained_original_preserves_nested_registered_copy(tmp_pa
     nested_copy = parent_retained / nested_retained.name
     assert (nested_copy / "old.txt").read_text(encoding="utf-8") == "old"
     assert (source / "current.txt").read_text(encoding="utf-8") == "replacement"
-    [still_retained] = parent_registry.active_records()
-    assert still_retained.record_id == parent_record.record_id
-    assert still_retained.retained_path == parent_retained
+    still_parent = next(record for record in parent_registry.active_records() if record.record_id == parent_record.record_id)
+    still_nested = next(record for record in nested_registry.active_records() if record.record_id == nested_record.record_id)
+    assert still_parent.retained_path == parent_retained
+    assert still_nested.retained_path == parent_retained / nested_retained.name
+
+
+def test_parent_replacement_rebases_nested_records_across_catalogues(tmp_path):
+    catalogue_a = tmp_path / "catalogue-a"
+    catalogue_b = tmp_path / "catalogue-b"
+    catalogue_a.mkdir()
+    catalogue_b.mkdir()
+    source = tmp_path / "source"
+    source.mkdir()
+    current = source / "config"
+    current.write_text("current", encoding="utf-8")
+    nested_retained = source / "config_bck_inner"
+    nested_retained.write_text("previous", encoding="utf-8")
+
+    registry_a = RetainedOriginalRegistry.for_catalogue(catalogue_a, SnapshotSettings())
+    registry_a.register_transaction(
+        "snapshot-a",
+        "transaction-a",
+        "install",
+        [{"destination": str(current), "backup": str(nested_retained), "had_original": True}],
+    )
+
+    parent_retained = tmp_path / "source_bck_outer"
+    source.rename(parent_retained)
+    source.mkdir()
+    (source / "config").write_text("replacement", encoding="utf-8")
+    registry_b = RetainedOriginalRegistry.for_catalogue(catalogue_b, SnapshotSettings())
+    registry_b.register_transaction(
+        "snapshot-b",
+        "transaction-b",
+        "install",
+        [{"destination": str(source), "backup": str(parent_retained), "had_original": True}],
+    )
+
+    [inner] = registry_a.active_records()
+    [outer] = registry_b.active_records()
+    assert inner.retained_path == parent_retained / nested_retained.name
+    assert inner.retained_path.read_text(encoding="utf-8") == "previous"
+    with pytest.raises(ValueError, match="separately registered retained originals"):
+        registry_b.delete(outer.record_id)
+
+    registry_a.delete(inner.record_id)
+
+    assert not inner.retained_path.exists()
+    assert (parent_retained / "config").read_text(encoding="utf-8") == "current"
 
 
 def test_delete_keeps_record_and_data_when_removal_is_interrupted(tmp_path, monkeypatch):

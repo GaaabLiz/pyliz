@@ -136,12 +136,14 @@ class RetainedOriginalRegistry:
         owner = recovery_owner()
         records = {record["record_id"]: record for record in data["records"]}
         created_at = datetime.now(timezone.utc).isoformat()
+        moved_roots: list[tuple[Path, Path]] = []
         for entry in entries:
             backup = entry.get("backup")
             destination = entry.get("destination")
             if entry.get("had_original") is not True or not isinstance(backup, str) or not isinstance(destination, str):
                 continue
             retained_path = Path(backup).absolute()
+            destination_path = Path(destination).absolute()
             try:
                 info = retained_path.lstat()
             except FileNotFoundError:
@@ -152,6 +154,7 @@ class RetainedOriginalRegistry:
                 entry_type = "file"
             else:
                 continue
+            moved_roots.append((destination_path, retained_path))
             identity_key = f"{operation_id}\0{retained_path.as_posix()}"
             record_id = hashlib.sha256(identity_key.encode("utf-8")).hexdigest()
             record = {
@@ -185,6 +188,9 @@ class RetainedOriginalRegistry:
                     raise ValueError("Retained-original recovery record conflicts with its existing registry entry.")
                 record["created_at"] = previous["created_at"]
             records[record_id] = record
+        for old_root, new_root in moved_roots:
+            self._rebase_record_paths(records.values(), old_root, new_root)
+        self._rebase_shared_record_paths(moved_roots)
         data["records"] = list(records.values())
         self._merge_shared_records(data["records"])
         self._write(data)
@@ -462,6 +468,61 @@ class RetainedOriginalRegistry:
         expected_type = stat.S_IFDIR if record["entry_type"] == "directory" else stat.S_IFREG
         return info.st_dev == record["device"] and info.st_ino == record["inode"] and stat.S_IFMT(info.st_mode) == expected_type
 
+    def _rebase_record_paths(self, records, old_root: Path, new_root: Path) -> bool:
+        """Update retained paths carried inside a directory moved by a committed replacement.
+
+        Args:
+            records (Iterable[dict]): Registry entries whose retained resources may have moved with a parent.
+            old_root (Path): Former destination that was moved to ``new_root``.
+            new_root (Path): Verified backup location containing the displaced destination.
+
+        Returns:
+            bool: Whether any registry path was updated after its stored filesystem identity matched.
+        """
+        old_root = Path(old_root).absolute()
+        new_root = Path(new_root).absolute()
+        changed = False
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            for field in ("retained_path", "deletion_path"):
+                value = record.get(field)
+                if not isinstance(value, str):
+                    continue
+                old_path = Path(value).absolute()
+                if old_path != old_root and not old_path.is_relative_to(old_root):
+                    continue
+                candidate = new_root / old_path.relative_to(old_root)
+                try:
+                    assert_no_link_components(candidate)
+                except (OSError, ValueError):
+                    continue
+                if self._matches_record(candidate, record):
+                    record[field] = candidate.as_posix()
+                    changed = True
+        return changed
+
+    def _rebase_shared_record_paths(self, moved_roots: list[tuple[Path, Path]]) -> None:
+        """Atomically rebase shared records for retained entries moved by another catalogue.
+
+        Args:
+            moved_roots (list[tuple[Path, Path]]): Former destinations and verified retained locations.
+
+        Returns:
+            None: The shared index is updated only when a candidate path matches its recorded identity.
+        """
+        if not moved_roots:
+            return
+        self.shared_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        assert_no_link_components(self.shared_path.parent)
+        with FileLock(self._shared_lock_path()):
+            data = self._read_document(self.shared_path)
+            changed = False
+            for old_root, new_root in moved_roots:
+                changed = self._rebase_record_paths(data["records"], old_root, new_root) or changed
+            if changed:
+                self._write_document(self.shared_path, data)
+
     def paths_below(self, roots: tuple[Path, ...]) -> tuple[Path, ...]:
         """Select active retained entries nested below any supplied source root.
 
@@ -541,7 +602,6 @@ class RetainedOriginalRegistry:
                     "operation_id",
                     "operation",
                     "original_path",
-                    "retained_path",
                     "device",
                     "inode",
                     "owner",
@@ -550,6 +610,23 @@ class RetainedOriginalRegistry:
                 )
                 if any(existing.get(key) != record.get(key) for key in stable_fields):
                     raise ValueError("Shared retained-original record conflicts with its existing entry.")
+                for field in ("retained_path", "deletion_path"):
+                    existing_path = existing.get(field)
+                    incoming_path = record.get(field)
+                    if existing_path == incoming_path:
+                        continue
+                    existing_matches = isinstance(existing_path, str) and self._matches_record(Path(existing_path), existing)
+                    incoming_matches = isinstance(incoming_path, str) and self._matches_record(Path(incoming_path), record)
+                    if incoming_matches and not existing_matches:
+                        existing[field] = incoming_path
+                    elif existing_matches and not incoming_matches:
+                        record[field] = existing_path
+                    elif existing_matches and incoming_matches:
+                        # The shared entry is canonical when both names still identify the same retained inode.
+                        record[field] = existing_path
+                    else:
+                        # Keep a stale reference available for explicit repair; it must not block other records.
+                        record[field] = existing_path
                 if "deletion_path" in record:
                     existing["deletion_path"] = record["deletion_path"]
             self._write_document(self.shared_path, data)
