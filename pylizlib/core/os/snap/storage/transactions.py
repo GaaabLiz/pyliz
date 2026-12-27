@@ -4,6 +4,7 @@ from pathlib import Path
 
 from pylizlib.core.os.filesystem.durability import rename_and_sync as rename_and_sync
 from pylizlib.core.os.snap.storage.journal.models import TRANSACTION_DIRECTORY as TRANSACTION_DIRECTORY
+from pylizlib.core.os.snap.storage.journal.models import MetadataPaths
 from pylizlib.core.os.snap.storage.journal.record import SnapshotTransactionJournal as SnapshotTransactionJournal
 from pylizlib.core.os.snap.storage.journal.record import TransactionRecoveryError as TransactionRecoveryError
 
@@ -41,7 +42,7 @@ def recover_storage_transactions(storage) -> list[str]:
     return SnapshotRecoveryService.recover_storage_transactions(storage)
 
 
-def prepare_snapshot_metadata(storage, workspace: Path, *, field_name: str | None = None, field_value=None) -> dict:
+def prepare_snapshot_metadata(storage, workspace: Path, *, field_name: str | None = None, field_value=None) -> MetadataPaths:
     """Compatibility entry point; see journal.metadata.prepare_snapshot_metadata for its contract.
 
     Args:
@@ -52,7 +53,7 @@ def prepare_snapshot_metadata(storage, workspace: Path, *, field_name: str | Non
         field_value (object): Value for the requested partial metadata update; ignored for a complete model save.
 
     Returns:
-        dict: Workspace-relative old/new filenames and the active metadata basename under keys old, new and
+        MetadataPaths: Workspace-relative old/new filenames and the active metadata basename under keys old, new and
             target.
     """
     from pylizlib.core.os.snap.storage.journal.metadata import prepare_snapshot_metadata as implementation

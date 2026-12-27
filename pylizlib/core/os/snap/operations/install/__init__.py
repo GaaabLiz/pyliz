@@ -14,6 +14,7 @@ from pylizlib.core.os.snap.operations.install.planning import (
     InstallReplacement,
     build_install_journal_payload,
     build_installation_plan,
+    filter_unchanged_install_entries,
     installation_plan_for,
     plan_install_merge_entries,
     plan_install_replacements,
@@ -247,9 +248,10 @@ class SnapshotInstaller:
             report_phase(SnapshotOperationPhase.COPYING)
             stage_install_copies(self.storage, replacements, total_dirs, progress_callback, message_callback)
 
-            if not clear_destination:
-                journal.update_payload(entries=plan_install_merge_entries(replacements))
-            if backup_path is not None:
+            entries = journal.payload["payload"]["entries"] if clear_destination else plan_install_merge_entries(replacements)
+            entries = filter_unchanged_install_entries(entries)
+            journal.update_payload(entries=entries)
+            if backup_path is not None and any(entry["had_original"] for entry in entries):
                 archive = SnapshotArchiveService(self.storage)
                 if self.storage.settings.client_state_directory is None:
                     backup = archive.create_backup_for_existing_associations(backup_path, "preinstall", message_callback)
@@ -269,7 +271,7 @@ class SnapshotInstaller:
                     if entry["had_original"]:
                         require_no_excluded_source_directories(Path(entry["backup"]), prefixes, original_name=entry.get("original_name", Path(entry["destination"]).name))
 
-            if backup_path is not None:
+            if backup is not None:
                 self._verify_preinstall_backup(backup, journal.payload["payload"]["entries"], merge=not clear_destination)
 
             self._apply_windows_permissions(replacements, enable_everyone_full_control, win32security, con)

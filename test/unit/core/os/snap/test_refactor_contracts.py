@@ -194,6 +194,7 @@ def test_install_metadata_durability_failure_records_published_timestamp(tmp_pat
     from pylizlib.core.os.snap.storage.metadata import MetadataDurabilityError
 
     source, snapshot, manager = stored_snapshot(tmp_path)
+    (source / "value.txt").write_text("live", encoding="utf-8")
     before = manager.path_snapshot_json.read_bytes()
     error = MetadataDurabilityError(manager.path_snapshot_json, OSError("directory fsync failed"))
     write_bytes = SnapshotSerializer.write_bytes
