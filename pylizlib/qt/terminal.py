@@ -113,8 +113,9 @@ class _WindowsTerminal:
     """Connect to ConPTY with the native command line expected by CMD."""
 
     def __init__(self, command: ShellCommand, argv: list[str], environment: dict[str, str]):
-        from winpty import PTY
+        from winpty import PTY, WinptyError
 
+        self._native_error = WinptyError
         self.pty = PTY(80, 24)
         arguments = f' /D /S /C "{command.text}"' if command.family is ShellFamily.CMD else " " + subprocess.list2cmdline(argv[1:])
         environment_block = "\0".join(f"{key}={value}" for key, value in environment.items())
@@ -150,7 +151,7 @@ class _WindowsTerminal:
             return
         try:
             self.pty.cancel_io()
-        except (OSError, RuntimeError):
+        except self._native_error:
             if self.pty.isalive():
                 raise
 
