@@ -395,8 +395,16 @@ class RetainedOriginalRegistry:
         """
         return tuple(record.retained_path for record in self.active_records())
 
-    def _nested_record_ids(self, path: Path, selected_id: str) -> tuple[str, ...]:
-        """Find other retained records whose exact identities live inside a tree."""
+    def nested_record_ids(self, path: Path, *, selected_id: str | None = None) -> tuple[str, ...]:
+        """Find registered retained originals inside a directory, even after a rename.
+
+        Args:
+            path (Path): Directory to inspect without following links.
+            selected_id (str | None): Optional local record to omit from the results.
+
+        Returns:
+            tuple[str, ...]: IDs of retained originals found among the descendants.
+        """
         try:
             info = path.lstat()
         except FileNotFoundError:
@@ -481,7 +489,7 @@ class RetainedOriginalRegistry:
         if deletion_value is None:
             if not self._matches_record(retained, record):
                 raise ValueError("The retained original is missing or changed identity before deletion.")
-            nested = self._nested_record_ids(retained, record_id)
+            nested = self.nested_record_ids(retained, selected_id=record_id)
             if nested:
                 raise ValueError(f"The retained original contains separately registered retained originals: {', '.join(nested)}")
             deletion = retained.with_name(f".pyliz-delete-{uuid4().hex}")
@@ -519,7 +527,7 @@ class RetainedOriginalRegistry:
         else:
             raise ValueError("The retained original is missing or changed identity before deletion.")
 
-        nested = self._nested_record_ids(deletion, record_id)
+        nested = self.nested_record_ids(deletion, selected_id=record_id)
         if nested:
             raise ValueError(f"The retained original contains separately registered retained originals: {', '.join(nested)}")
         assert_no_link_components(deletion)
