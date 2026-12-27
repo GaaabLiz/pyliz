@@ -34,6 +34,51 @@ def test_missing_source_blocks_the_whole_update(populated_snapshot):
     assert [(path / "data").read_text() for path in stored] == ["captured", "captured"]
 
 
+def test_sync_omits_identity_verified_external_retained_entry(populated_snapshot):
+    catalogue, snap_id, paths, stored = populated_snapshot
+    retained = paths[0] / ".snappy-copy-retained"
+    retained.mkdir()
+    (retained / "old.txt").write_text("old", encoding="utf-8")
+    info = retained.lstat()
+    exclusions = ((retained, info.st_dev, info.st_ino),)
+
+    plan = catalogue.get_sync_plan(snap_id, additional_excluded_source_entries=exclusions)
+    assert plan.additional_excluded_source_entries == exclusions
+    catalogue.sync_with_result(snap_id, expected_plan=plan)
+
+    updated = catalogue.get_by_id(snap_id)
+    assert updated is not None
+    assert set(updated.directories[0].integrity_manifest) == {".", "data"}
+    assert not (stored[0] / retained.name).exists()
+    assert (retained / "old.txt").read_text(encoding="utf-8") == "old"
+
+
+def test_sync_rejects_external_exclusion_after_path_identity_changes(populated_snapshot):
+    catalogue, snap_id, paths, stored = populated_snapshot
+    source = paths[0]
+    retained = source / ".snappy-copy-retained"
+    retained.mkdir()
+    (retained / "old.txt").write_text("old", encoding="utf-8")
+    info = retained.lstat()
+    exclusion = (retained, info.st_dev, info.st_ino)
+    plan = catalogue.get_sync_plan(snap_id, additional_excluded_source_entries=(exclusion,))
+
+    moved = retained.with_name("moved-retained-copy")
+    retained.rename(moved)
+    retained.mkdir()
+    (retained / "user.txt").write_text("user data", encoding="utf-8")
+    with pytest.raises(SourceChangedError, match="local folders or the update impact changed"):
+        catalogue.sync_with_result(
+            snap_id,
+            expected_plan=plan,
+            additional_excluded_source_entries=(exclusion,),
+        )
+
+    assert (retained / "user.txt").read_text(encoding="utf-8") == "user data"
+    assert (moved / "old.txt").read_text(encoding="utf-8") == "old"
+    assert (stored[0] / "data").read_text(encoding="utf-8") == "captured"
+
+
 @pytest.mark.parametrize("keep_subfolders", [False, True])
 def test_existing_empty_source_requires_confirmation(populated_snapshot, keep_subfolders):
     catalogue, snap_id, paths, stored = populated_snapshot
