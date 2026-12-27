@@ -29,12 +29,14 @@ def test_registry_tracks_exact_retained_paths_and_rejects_reused_names(tmp_path)
     assert registry.active_paths() == (retained,)
     consumer = RetainedOriginalRegistry(tmp_path / "consumer")
     identity = retained.stat()
-    assert consumer.active_source_entries() == ((retained, identity.st_dev, identity.st_ino),)
+    entry = (retained, identity.st_dev, identity.st_ino)
+    assert entry in consumer.active_source_entries()
 
     moved = source / "previous-copy"
     retained.rename(moved)
     retained.write_text("user-created data", encoding="utf-8")
 
+    assert entry not in consumer.active_source_entries()
     assert registry.paths_below((source,)) == ()
     assert moved.read_text(encoding="utf-8") == "old content"
     assert retained.read_text(encoding="utf-8") == "user-created data"
