@@ -417,23 +417,26 @@ class RetainedOriginalRegistry:
         """
         return tuple(sorted({record_id for record_id, *_ in self._nested_entries(path, selected_id)}))
 
-    def nested_source_entries(self, path: Path) -> tuple[tuple[Path, int, int], ...]:
+    def nested_source_entries(self, path: Path, *, previous_root: Path | None = None) -> tuple[tuple[Path, int, int], ...]:
         """Locate verified retained descendants, including copies moved with their parent.
 
         Args:
             path (Path): Directory to inspect without following links.
+            previous_root (Path | None): Directory location before the parent was moved.
 
         Returns:
             tuple[tuple[Path, int, int], ...]: Current path, device and inode of each retained descendant.
         """
-        return tuple(dict.fromkeys((entry, device, inode) for _, entry, device, inode in self._nested_entries(path, None)))
+        return tuple(dict.fromkeys((entry, device, inode) for _, entry, device, inode in self._nested_entries(path, None, source_entries=True, previous_root=previous_root)))
 
-    def _nested_entries(self, path: Path, selected_id: str | None) -> tuple[tuple[str, Path, int, int], ...]:
+    def _nested_entries(self, path: Path, selected_id: str | None, *, source_entries: bool = False, previous_root: Path | None = None) -> tuple[tuple[str, Path, int, int], ...]:
         """Match retained identities against the directory's current descendants.
 
         Args:
             path (Path): Directory to inspect.
             selected_id (str | None): Optional local record to skip.
+            source_entries (bool): Require unambiguous recovery paths for source exclusions.
+            previous_root (Path | None): Directory location before the parent was moved.
 
         Returns:
             tuple[tuple[str, Path, int, int], ...]: Matching record IDs and observed filesystem entries.
@@ -469,9 +472,42 @@ class RetainedOriginalRegistry:
         nested = []
         for entry, metadata in iter_tree_entry_stats_strict(path):
             for record in tracked.get((metadata.st_dev, metadata.st_ino), ()):
-                if self._matches_identity(entry, metadata, record):
-                    nested.append((record["record_id"], entry, metadata.st_dev, metadata.st_ino))
+                if not self._matches_identity(entry, metadata, record):
+                    continue
+                if source_entries and stat.S_ISREG(metadata.st_mode) and metadata.st_nlink > 1:
+                    candidates = self._retained_link_paths(path, previous_root, record)
+                    if entry not in candidates:
+                        continue
+                nested.append((record["record_id"], entry, metadata.st_dev, metadata.st_ino))
         return tuple(nested)
+
+    def _retained_link_paths(self, root: Path, previous_root: Path | None, record: dict) -> set[Path]:
+        """Resolve registered names without treating other hard links as recovery data.
+
+        Args:
+            root (Path): Current source root.
+            previous_root (Path | None): Original location of that root.
+            record (dict): Retained original with its recorded paths and identity.
+
+        Returns:
+            set[Path]: Current verified names of the registered retained entry.
+
+        Raises:
+            ValueError: No registered name still identifies the hard-linked entry.
+        """
+        candidates = set()
+        for field in ("retained_path", "deletion_path"):
+            value = record.get(field)
+            if value is None:
+                continue
+            recorded = Path(value)
+            candidates.add(recorded)
+            if previous_root is not None and recorded.is_relative_to(previous_root):
+                candidates.add(root / recorded.relative_to(previous_root))
+        verified = {candidate for candidate in candidates if self._path_status(candidate, record) == "valid"}
+        if not verified:
+            raise ValueError(f"Cannot identify the retained original among hard links: {record['retained_path']}")
+        return verified
 
     def delete(self, record_id: str, *, validate_removal: Callable[[Path], None] | None = None) -> None:
         """Delete one explicitly selected retained copy after identity verification.
