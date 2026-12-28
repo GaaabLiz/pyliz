@@ -415,6 +415,29 @@ class RetainedOriginalRegistry:
         Returns:
             tuple[str, ...]: IDs of retained originals found among the descendants.
         """
+        return tuple(sorted({record_id for record_id, *_ in self._nested_entries(path, selected_id)}))
+
+    def nested_source_entries(self, path: Path) -> tuple[tuple[Path, int, int], ...]:
+        """Locate verified retained descendants, including copies moved with their parent.
+
+        Args:
+            path (Path): Directory to inspect without following links.
+
+        Returns:
+            tuple[tuple[Path, int, int], ...]: Current path, device and inode of each retained descendant.
+        """
+        return tuple(dict.fromkeys((entry, device, inode) for _, entry, device, inode in self._nested_entries(path, None)))
+
+    def _nested_entries(self, path: Path, selected_id: str | None) -> tuple[tuple[str, Path, int, int], ...]:
+        """Match retained identities against the directory's current descendants.
+
+        Args:
+            path (Path): Directory to inspect.
+            selected_id (str | None): Optional local record to skip.
+
+        Returns:
+            tuple[tuple[str, Path, int, int], ...]: Matching record IDs and observed filesystem entries.
+        """
         try:
             info = path.lstat()
         except FileNotFoundError:
@@ -443,12 +466,12 @@ class RetainedOriginalRegistry:
 
         if not tracked:
             return ()
-        nested = set()
+        nested = []
         for entry, metadata in iter_tree_entry_stats_strict(path):
             for record in tracked.get((metadata.st_dev, metadata.st_ino), ()):
                 if self._matches_identity(entry, metadata, record):
-                    nested.add(record["record_id"])
-        return tuple(sorted(nested))
+                    nested.append((record["record_id"], entry, metadata.st_dev, metadata.st_ino))
+        return tuple(nested)
 
     def delete(self, record_id: str, *, validate_removal: Callable[[Path], None] | None = None) -> None:
         """Delete one explicitly selected retained copy after identity verification.
