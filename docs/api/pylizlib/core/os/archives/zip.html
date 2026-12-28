@@ -27,12 +27,19 @@
                    pattern=".+" required>
 
 
-            <h2>Submodules</h2>
-            <ul>
-                    <li><a href="zip/extraction.html">extraction</a></li>
-                    <li><a href="zip/publication.html">publication</a></li>
-                    <li><a href="zip/validation.html">validation</a></li>
-            </ul>
+
+            <h2>API Documentation</h2>
+                <ul class="memberlist">
+            <li>
+                    <a class="class" href="#ZipExtractionCancelled">ZipExtractionCancelled</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#extract_zip">extract_zip</a>
+            </li>
+    </ul>
 
 
 
@@ -56,10 +63,159 @@
                         <label class="view-source-button" for="mod-zip-view-source"><span>View Source</span></label>
 
                         <div class="pdoc-code codehilite"><pre><span></span><span id="L-1"><a href="#L-1"><span class="linenos">1</span></a><span class="sd">&quot;&quot;&quot;Validated extraction and verified ZIP publication.&quot;&quot;&quot;</span>
+</span><span id="L-2"><a href="#L-2"><span class="linenos">2</span></a>
+</span><span id="L-3"><a href="#L-3"><span class="linenos">3</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">pylizlib.core.os.archives.zip.extraction</span><span class="w"> </span><span class="kn">import</span> <span class="n">ZipExtractionCancelled</span><span class="p">,</span> <span class="n">extract_zip</span>
+</span><span id="L-4"><a href="#L-4"><span class="linenos">4</span></a>
+</span><span id="L-5"><a href="#L-5"><span class="linenos">5</span></a><span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;ZipExtractionCancelled&quot;</span><span class="p">,</span> <span class="s2">&quot;extract_zip&quot;</span><span class="p">]</span>
 </span></pre></div>
 
 
             </section>
+                <section id="ZipExtractionCancelled">
+                            <input id="ZipExtractionCancelled-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">ZipExtractionCancelled</span><wbr>(<span class="base">builtins.Exception</span>):
+
+                <label class="view-source-button" for="ZipExtractionCancelled-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#ZipExtractionCancelled"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="ZipExtractionCancelled-15"><a href="#ZipExtractionCancelled-15"><span class="linenos">15</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ZipExtractionCancelled</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
+</span><span id="ZipExtractionCancelled-16"><a href="#ZipExtractionCancelled-16"><span class="linenos">16</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;The caller cancelled a ZIP extraction before it was complete.&quot;&quot;&quot;</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>The caller cancelled a ZIP extraction before it was complete.</p>
+</div>
+
+
+                </section>
+                <section id="extract_zip">
+                            <input id="extract_zip-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">extract_zip</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">zip_path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">_local</span><span class="o">.</span><span class="n">Path</span>,</span><span class="param">	<span class="n">destination</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">_local</span><span class="o">.</span><span class="n">Path</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">max_entries</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="mi">1000000</span>,</span><span class="param">	<span class="n">max_uncompressed_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="mi">107374182400</span>,</span><span class="param">	<span class="n">additional_space_paths</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">pathlib</span><span class="o">.</span><span class="n">_local</span><span class="o">.</span><span class="n">Path</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">additional_space_requirements</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">pathlib</span><span class="o">.</span><span class="n">_local</span><span class="o">.</span><span class="n">Path</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">is_cancelled</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="nb">bool</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+                <label class="view-source-button" for="extract_zip-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#extract_zip"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="extract_zip-80"><a href="#extract_zip-80"><span class="linenos"> 80</span></a><span class="k">def</span><span class="w"> </span><span class="nf">extract_zip</span><span class="p">(</span>
+</span><span id="extract_zip-81"><a href="#extract_zip-81"><span class="linenos"> 81</span></a>    <span class="n">zip_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span>
+</span><span id="extract_zip-82"><a href="#extract_zip-82"><span class="linenos"> 82</span></a>    <span class="n">destination</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span>
+</span><span id="extract_zip-83"><a href="#extract_zip-83"><span class="linenos"> 83</span></a>    <span class="o">*</span><span class="p">,</span>
+</span><span id="extract_zip-84"><a href="#extract_zip-84"><span class="linenos"> 84</span></a>    <span class="n">max_entries</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">DEFAULT_MAX_ARCHIVE_ENTRIES</span><span class="p">,</span>
+</span><span id="extract_zip-85"><a href="#extract_zip-85"><span class="linenos"> 85</span></a>    <span class="n">max_uncompressed_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">DEFAULT_MAX_ARCHIVE_UNCOMPRESSED_BYTES</span><span class="p">,</span>
+</span><span id="extract_zip-86"><a href="#extract_zip-86"><span class="linenos"> 86</span></a>    <span class="n">additional_space_paths</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Path</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+</span><span id="extract_zip-87"><a href="#extract_zip-87"><span class="linenos"> 87</span></a>    <span class="n">additional_space_requirements</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">Path</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="p">(),</span>
+</span><span id="extract_zip-88"><a href="#extract_zip-88"><span class="linenos"> 88</span></a>    <span class="n">is_cancelled</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="nb">bool</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="extract_zip-89"><a href="#extract_zip-89"><span class="linenos"> 89</span></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="extract_zip-90"><a href="#extract_zip-90"><span class="linenos"> 90</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Preflight and extract a ZIP with bounded resources and public error mapping.</span>
+</span><span id="extract_zip-91"><a href="#extract_zip-91"><span class="linenos"> 91</span></a>
+</span><span id="extract_zip-92"><a href="#extract_zip-92"><span class="linenos"> 92</span></a><span class="sd">    The caller owns the temporary directory. Errors from the caller after this</span>
+</span><span id="extract_zip-93"><a href="#extract_zip-93"><span class="linenos"> 93</span></a><span class="sd">    function returns must not be mistaken for extraction failures. On POSIX,</span>
+</span><span id="extract_zip-94"><a href="#extract_zip-94"><span class="linenos"> 94</span></a><span class="sd">    Unix ZIP file entries retain their executable bits.</span>
+</span><span id="extract_zip-95"><a href="#extract_zip-95"><span class="linenos"> 95</span></a>
+</span><span id="extract_zip-96"><a href="#extract_zip-96"><span class="linenos"> 96</span></a><span class="sd">    Args:</span>
+</span><span id="extract_zip-97"><a href="#extract_zip-97"><span class="linenos"> 97</span></a><span class="sd">        zip_path (Path): ZIP whose complete member table is validated first.</span>
+</span><span id="extract_zip-98"><a href="#extract_zip-98"><span class="linenos"> 98</span></a><span class="sd">        destination (Path): Extraction directory, created after successful validation.</span>
+</span><span id="extract_zip-99"><a href="#extract_zip-99"><span class="linenos"> 99</span></a><span class="sd">        max_entries (int | None): Maximum members; None disables the limit.</span>
+</span><span id="extract_zip-100"><a href="#extract_zip-100"><span class="linenos">100</span></a><span class="sd">        max_uncompressed_bytes (int | None): Maximum expanded bytes; None disables it.</span>
+</span><span id="extract_zip-101"><a href="#extract_zip-101"><span class="linenos">101</span></a><span class="sd">        additional_space_paths (Iterable[Path]): Existing directories requiring a simultaneous full-size copy of</span>
+</span><span id="extract_zip-102"><a href="#extract_zip-102"><span class="linenos">102</span></a><span class="sd">            the expanded archive.</span>
+</span><span id="extract_zip-103"><a href="#extract_zip-103"><span class="linenos">103</span></a><span class="sd">        additional_space_requirements (Iterable[tuple[Path, int]]): Explicit additional byte requirements, summed</span>
+</span><span id="extract_zip-104"><a href="#extract_zip-104"><span class="linenos">104</span></a><span class="sd">            with the full-copy requirements.</span>
+</span><span id="extract_zip-105"><a href="#extract_zip-105"><span class="linenos">105</span></a><span class="sd">        is_cancelled (Callable[[], bool] | None): Optional predicate checked during extraction and permission setup.</span>
+</span><span id="extract_zip-106"><a href="#extract_zip-106"><span class="linenos">106</span></a>
+</span><span id="extract_zip-107"><a href="#extract_zip-107"><span class="linenos">107</span></a><span class="sd">    Returns:</span>
+</span><span id="extract_zip-108"><a href="#extract_zip-108"><span class="linenos">108</span></a><span class="sd">        None: On extraction success; the caller owns the extracted tree and cleanup.</span>
+</span><span id="extract_zip-109"><a href="#extract_zip-109"><span class="linenos">109</span></a>
+</span><span id="extract_zip-110"><a href="#extract_zip-110"><span class="linenos">110</span></a><span class="sd">    Raises:</span>
+</span><span id="extract_zip-111"><a href="#extract_zip-111"><span class="linenos">111</span></a><span class="sd">        ValueError: If ZIP structure, members or resource bounds are invalid.</span>
+</span><span id="extract_zip-112"><a href="#extract_zip-112"><span class="linenos">112</span></a><span class="sd">        OSError: If capacity checks, I/O or decompression fails. The exception message identifies extraction; a</span>
+</span><span id="extract_zip-113"><a href="#extract_zip-113"><span class="linenos">113</span></a><span class="sd">            partial destination may remain.</span>
+</span><span id="extract_zip-114"><a href="#extract_zip-114"><span class="linenos">114</span></a><span class="sd">        ZipExtractionCancelled: If the caller requests cancellation; a partial destination may remain.</span>
+</span><span id="extract_zip-115"><a href="#extract_zip-115"><span class="linenos">115</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="extract_zip-116"><a href="#extract_zip-116"><span class="linenos">116</span></a>    <span class="k">try</span><span class="p">:</span>
+</span><span id="extract_zip-117"><a href="#extract_zip-117"><span class="linenos">117</span></a>        <span class="n">_check_cancelled</span><span class="p">(</span><span class="n">is_cancelled</span><span class="p">)</span>
+</span><span id="extract_zip-118"><a href="#extract_zip-118"><span class="linenos">118</span></a>        <span class="n">preflight</span> <span class="o">=</span> <span class="n">validate_zip_archive</span><span class="p">(</span>
+</span><span id="extract_zip-119"><a href="#extract_zip-119"><span class="linenos">119</span></a>            <span class="n">zip_path</span><span class="p">,</span>
+</span><span id="extract_zip-120"><a href="#extract_zip-120"><span class="linenos">120</span></a>            <span class="n">max_entries</span><span class="o">=</span><span class="n">max_entries</span><span class="p">,</span>
+</span><span id="extract_zip-121"><a href="#extract_zip-121"><span class="linenos">121</span></a>            <span class="n">max_uncompressed_bytes</span><span class="o">=</span><span class="n">max_uncompressed_bytes</span><span class="p">,</span>
+</span><span id="extract_zip-122"><a href="#extract_zip-122"><span class="linenos">122</span></a>        <span class="p">)</span>
+</span><span id="extract_zip-123"><a href="#extract_zip-123"><span class="linenos">123</span></a>        <span class="n">destination</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">destination</span><span class="p">)</span>
+</span><span id="extract_zip-124"><a href="#extract_zip-124"><span class="linenos">124</span></a>        <span class="n">destination</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="extract_zip-125"><a href="#extract_zip-125"><span class="linenos">125</span></a>        <span class="n">requirements</span> <span class="o">=</span> <span class="p">[(</span><span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">),</span> <span class="n">preflight</span><span class="o">.</span><span class="n">uncompressed_bytes</span><span class="p">)</span> <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">additional_space_paths</span><span class="p">]</span>
+</span><span id="extract_zip-126"><a href="#extract_zip-126"><span class="linenos">126</span></a>        <span class="n">requirements</span><span class="o">.</span><span class="n">extend</span><span class="p">((</span><span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">),</span> <span class="n">required</span><span class="p">)</span> <span class="k">for</span> <span class="n">path</span><span class="p">,</span> <span class="n">required</span> <span class="ow">in</span> <span class="n">additional_space_requirements</span><span class="p">)</span>
+</span><span id="extract_zip-127"><a href="#extract_zip-127"><span class="linenos">127</span></a>        <span class="n">ensure_required_space</span><span class="p">(</span><span class="n">destination</span><span class="p">,</span> <span class="n">preflight</span><span class="o">.</span><span class="n">uncompressed_bytes</span><span class="p">,</span> <span class="n">requirements</span><span class="p">)</span>
+</span><span id="extract_zip-128"><a href="#extract_zip-128"><span class="linenos">128</span></a>        <span class="k">with</span> <span class="n">zipfile</span><span class="o">.</span><span class="n">ZipFile</span><span class="p">(</span><span class="n">zip_path</span><span class="p">,</span> <span class="s2">&quot;r&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">archive</span><span class="p">:</span>
+</span><span id="extract_zip-129"><a href="#extract_zip-129"><span class="linenos">129</span></a>            <span class="n">_extract_members</span><span class="p">(</span><span class="n">archive</span><span class="p">,</span> <span class="n">destination</span><span class="o">.</span><span class="n">resolve</span><span class="p">(),</span> <span class="n">is_cancelled</span><span class="p">)</span>
+</span><span id="extract_zip-130"><a href="#extract_zip-130"><span class="linenos">130</span></a>            <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">name</span> <span class="o">!=</span> <span class="s2">&quot;posix&quot;</span><span class="p">:</span>
+</span><span id="extract_zip-131"><a href="#extract_zip-131"><span class="linenos">131</span></a>                <span class="k">return</span>
+</span><span id="extract_zip-132"><a href="#extract_zip-132"><span class="linenos">132</span></a>
+</span><span id="extract_zip-133"><a href="#extract_zip-133"><span class="linenos">133</span></a>            <span class="n">destination</span> <span class="o">=</span> <span class="n">destination</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
+</span><span id="extract_zip-134"><a href="#extract_zip-134"><span class="linenos">134</span></a>            <span class="k">for</span> <span class="n">member</span> <span class="ow">in</span> <span class="n">archive</span><span class="o">.</span><span class="n">infolist</span><span class="p">():</span>
+</span><span id="extract_zip-135"><a href="#extract_zip-135"><span class="linenos">135</span></a>                <span class="n">_check_cancelled</span><span class="p">(</span><span class="n">is_cancelled</span><span class="p">)</span>
+</span><span id="extract_zip-136"><a href="#extract_zip-136"><span class="linenos">136</span></a>                <span class="n">executable_bits</span> <span class="o">=</span> <span class="p">(</span><span class="n">member</span><span class="o">.</span><span class="n">external_attr</span> <span class="o">&gt;&gt;</span> <span class="mi">16</span><span class="p">)</span> <span class="o">&amp;</span> <span class="mo">0o111</span>
+</span><span id="extract_zip-137"><a href="#extract_zip-137"><span class="linenos">137</span></a>                <span class="k">if</span> <span class="n">member</span><span class="o">.</span><span class="n">create_system</span> <span class="o">!=</span> <span class="mi">3</span> <span class="ow">or</span> <span class="n">member</span><span class="o">.</span><span class="n">is_dir</span><span class="p">()</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">executable_bits</span><span class="p">:</span>
+</span><span id="extract_zip-138"><a href="#extract_zip-138"><span class="linenos">138</span></a>                    <span class="k">continue</span>
+</span><span id="extract_zip-139"><a href="#extract_zip-139"><span class="linenos">139</span></a>
+</span><span id="extract_zip-140"><a href="#extract_zip-140"><span class="linenos">140</span></a>                <span class="n">extracted</span> <span class="o">=</span> <span class="n">destination</span> <span class="o">/</span> <span class="n">member</span><span class="o">.</span><span class="n">filename</span>
+</span><span id="extract_zip-141"><a href="#extract_zip-141"><span class="linenos">141</span></a>                <span class="n">assert_no_link_components</span><span class="p">(</span><span class="n">extracted</span><span class="p">)</span>
+</span><span id="extract_zip-142"><a href="#extract_zip-142"><span class="linenos">142</span></a>                <span class="n">rw_bits</span> <span class="o">=</span> <span class="n">stat</span><span class="o">.</span><span class="n">S_IMODE</span><span class="p">(</span><span class="n">extracted</span><span class="o">.</span><span class="n">stat</span><span class="p">(</span><span class="n">follow_symlinks</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">st_mode</span><span class="p">)</span> <span class="o">&amp;</span> <span class="mo">0o666</span>
+</span><span id="extract_zip-143"><a href="#extract_zip-143"><span class="linenos">143</span></a>                <span class="n">extracted</span><span class="o">.</span><span class="n">chmod</span><span class="p">(</span><span class="n">rw_bits</span> <span class="o">|</span> <span class="n">executable_bits</span><span class="p">,</span> <span class="n">follow_symlinks</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="extract_zip-144"><a href="#extract_zip-144"><span class="linenos">144</span></a>    <span class="k">except</span> <span class="n">ZipExtractionCancelled</span><span class="p">:</span>
+</span><span id="extract_zip-145"><a href="#extract_zip-145"><span class="linenos">145</span></a>        <span class="k">raise</span>
+</span><span id="extract_zip-146"><a href="#extract_zip-146"><span class="linenos">146</span></a>    <span class="k">except</span> <span class="n">zipfile</span><span class="o">.</span><span class="n">BadZipFile</span><span class="p">:</span>
+</span><span id="extract_zip-147"><a href="#extract_zip-147"><span class="linenos">147</span></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;File &#39;</span><span class="si">{</span><span class="n">zip_path</span><span class="si">}</span><span class="s2">&#39; is not a valid zip file.&quot;</span><span class="p">)</span>
+</span><span id="extract_zip-148"><a href="#extract_zip-148"><span class="linenos">148</span></a>    <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+</span><span id="extract_zip-149"><a href="#extract_zip-149"><span class="linenos">149</span></a>        <span class="k">raise</span>
+</span><span id="extract_zip-150"><a href="#extract_zip-150"><span class="linenos">150</span></a>    <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+</span><span id="extract_zip-151"><a href="#extract_zip-151"><span class="linenos">151</span></a>        <span class="k">raise</span> <span class="ne">IOError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Failed to extract zip file &#39;</span><span class="si">{</span><span class="n">zip_path</span><span class="si">}</span><span class="s2">&#39;: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Preflight and extract a ZIP with bounded resources and public error mapping.</p>
+
+<p>The caller owns the temporary directory. Errors from the caller after this
+function returns must not be mistaken for extraction failures. On POSIX,
+Unix ZIP file entries retain their executable bits.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>zip_path (Path):</strong>  ZIP whose complete member table is validated first.</li>
+<li><strong>destination (Path):</strong>  Extraction directory, created after successful validation.</li>
+<li><strong>max_entries (int | None):</strong>  Maximum members; None disables the limit.</li>
+<li><strong>max_uncompressed_bytes (int | None):</strong>  Maximum expanded bytes; None disables it.</li>
+<li><strong>additional_space_paths (Iterable[Path]):</strong>  Existing directories requiring a simultaneous full-size copy of
+the expanded archive.</li>
+<li><strong>additional_space_requirements (Iterable[tuple[Path, int]]):</strong>  Explicit additional byte requirements, summed
+with the full-copy requirements.</li>
+<li><strong>is_cancelled (Callable[[], bool] | None):</strong>  Optional predicate checked during extraction and permission setup.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>None: On extraction success; the caller owns the extracted tree and cleanup.</p>
+</blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  If ZIP structure, members or resource bounds are invalid.</li>
+<li><strong>OSError:</strong>  If capacity checks, I/O or decompression fails. The exception message identifies extraction; a
+partial destination may remain.</li>
+<li><strong>ZipExtractionCancelled:</strong>  If the caller requests cancellation; a partial destination may remain.</li>
+</ul>
+</div>
+
+
+                </section>
     </main>
 <script>
     function escapeHTML(html) {

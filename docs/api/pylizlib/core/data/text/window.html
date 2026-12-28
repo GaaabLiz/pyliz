@@ -72,6 +72,9 @@
                         <li>
                                 <a class="variable" href="#BufferScanOutcome.regex_timed_out">regex_timed_out</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#BufferScanOutcome.regex_match_end">regex_match_end</a>
+                        </li>
                 </ul>
 
             </li>
@@ -175,11 +178,13 @@
 </span><span id="L-75"><a href="#L-75"><span class="linenos">75</span></a><span class="sd">        last_result_line (int | None): Last reported starting line for deduplication.</span>
 </span><span id="L-76"><a href="#L-76"><span class="linenos">76</span></a><span class="sd">        deferred_match (int | None): Absolute start to retry after another chunk.</span>
 </span><span id="L-77"><a href="#L-77"><span class="linenos">77</span></a><span class="sd">        regex_timed_out (bool): Whether the current file&#39;s remaining scan must stop.</span>
-</span><span id="L-78"><a href="#L-78"><span class="linenos">78</span></a><span class="sd">    &quot;&quot;&quot;</span>
-</span><span id="L-79"><a href="#L-79"><span class="linenos">79</span></a>
-</span><span id="L-80"><a href="#L-80"><span class="linenos">80</span></a>    <span class="n">last_result_line</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>
-</span><span id="L-81"><a href="#L-81"><span class="linenos">81</span></a>    <span class="n">deferred_match</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-82"><a href="#L-82"><span class="linenos">82</span></a>    <span class="n">regex_timed_out</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="L-78"><a href="#L-78"><span class="linenos">78</span></a><span class="sd">        regex_match_end (int): Absolute end of the last consumed regex match, or zero if none was consumed.</span>
+</span><span id="L-79"><a href="#L-79"><span class="linenos">79</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="L-80"><a href="#L-80"><span class="linenos">80</span></a>
+</span><span id="L-81"><a href="#L-81"><span class="linenos">81</span></a>    <span class="n">last_result_line</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>
+</span><span id="L-82"><a href="#L-82"><span class="linenos">82</span></a>    <span class="n">deferred_match</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-83"><a href="#L-83"><span class="linenos">83</span></a>    <span class="n">regex_timed_out</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="L-84"><a href="#L-84"><span class="linenos">84</span></a>    <span class="n">regex_match_end</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
 </span></pre></div>
 
 
@@ -442,11 +447,13 @@
 </span><span id="BufferScanOutcome-76"><a href="#BufferScanOutcome-76"><span class="linenos">76</span></a><span class="sd">        last_result_line (int | None): Last reported starting line for deduplication.</span>
 </span><span id="BufferScanOutcome-77"><a href="#BufferScanOutcome-77"><span class="linenos">77</span></a><span class="sd">        deferred_match (int | None): Absolute start to retry after another chunk.</span>
 </span><span id="BufferScanOutcome-78"><a href="#BufferScanOutcome-78"><span class="linenos">78</span></a><span class="sd">        regex_timed_out (bool): Whether the current file&#39;s remaining scan must stop.</span>
-</span><span id="BufferScanOutcome-79"><a href="#BufferScanOutcome-79"><span class="linenos">79</span></a><span class="sd">    &quot;&quot;&quot;</span>
-</span><span id="BufferScanOutcome-80"><a href="#BufferScanOutcome-80"><span class="linenos">80</span></a>
-</span><span id="BufferScanOutcome-81"><a href="#BufferScanOutcome-81"><span class="linenos">81</span></a>    <span class="n">last_result_line</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>
-</span><span id="BufferScanOutcome-82"><a href="#BufferScanOutcome-82"><span class="linenos">82</span></a>    <span class="n">deferred_match</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="BufferScanOutcome-83"><a href="#BufferScanOutcome-83"><span class="linenos">83</span></a>    <span class="n">regex_timed_out</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="BufferScanOutcome-79"><a href="#BufferScanOutcome-79"><span class="linenos">79</span></a><span class="sd">        regex_match_end (int): Absolute end of the last consumed regex match, or zero if none was consumed.</span>
+</span><span id="BufferScanOutcome-80"><a href="#BufferScanOutcome-80"><span class="linenos">80</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="BufferScanOutcome-81"><a href="#BufferScanOutcome-81"><span class="linenos">81</span></a>
+</span><span id="BufferScanOutcome-82"><a href="#BufferScanOutcome-82"><span class="linenos">82</span></a>    <span class="n">last_result_line</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>
+</span><span id="BufferScanOutcome-83"><a href="#BufferScanOutcome-83"><span class="linenos">83</span></a>    <span class="n">deferred_match</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="BufferScanOutcome-84"><a href="#BufferScanOutcome-84"><span class="linenos">84</span></a>    <span class="n">regex_timed_out</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="BufferScanOutcome-85"><a href="#BufferScanOutcome-85"><span class="linenos">85</span></a>    <span class="n">regex_match_end</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
 </span></pre></div>
 
 
@@ -458,6 +465,7 @@
 <li><strong>last_result_line (int | None):</strong>  Last reported starting line for deduplication.</li>
 <li><strong>deferred_match (int | None):</strong>  Absolute start to retry after another chunk.</li>
 <li><strong>regex_timed_out (bool):</strong>  Whether the current file's remaining scan must stop.</li>
+<li><strong>regex_match_end (int):</strong>  Absolute end of the last consumed regex match, or zero if none was consumed.</li>
 </ul>
 </div>
 
@@ -465,7 +473,7 @@
                             <div id="BufferScanOutcome.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">BufferScanOutcome</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">last_result_line</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">deferred_match</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">regex_timed_out</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
+        <span class="name">BufferScanOutcome</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">last_result_line</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">deferred_match</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">regex_timed_out</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">regex_match_end</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span></span>)</span>
 
         
     </div>
@@ -505,6 +513,18 @@
         
     </div>
     <a class="headerlink" href="#BufferScanOutcome.regex_timed_out"></a>
+    
+    
+
+                            </div>
+                            <div id="BufferScanOutcome.regex_match_end" class="classattr">
+                                <div class="attr variable">
+            <span class="name">regex_match_end</span><span class="annotation">: int</span>        =
+<span class="default_value">0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#BufferScanOutcome.regex_match_end"></a>
     
     
 

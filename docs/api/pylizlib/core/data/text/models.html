@@ -73,6 +73,9 @@
                                 <a class="variable" href="#TextSearchConfiguration.literal">literal</a>
                         </li>
                         <li>
+                                <a class="variable" href="#TextSearchConfiguration.ignore_case">ignore_case</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#TextSearchConfiguration.encoding">encoding</a>
                         </li>
                         <li>
@@ -116,6 +119,9 @@
                         </li>
                         <li>
                                 <a class="variable" href="#TextSearchOptions.regex_timeout_seconds">regex_timeout_seconds</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TextSearchOptions.ignore_case">ignore_case</a>
                         </li>
                 </ul>
 
@@ -261,128 +267,132 @@
 </span><span id="L-74"><a href="#L-74"><span class="linenos"> 74</span></a><span class="sd">    Attributes:</span>
 </span><span id="L-75"><a href="#L-75"><span class="linenos"> 75</span></a><span class="sd">        query (str): Literal text or compiled-regex source.</span>
 </span><span id="L-76"><a href="#L-76"><span class="linenos"> 76</span></a><span class="sd">        literal (bool): True for literal matching, False for the supplied regex.</span>
-</span><span id="L-77"><a href="#L-77"><span class="linenos"> 77</span></a><span class="sd">        encoding (str | None): Explicit codec, or None for automatic detection.</span>
-</span><span id="L-78"><a href="#L-78"><span class="linenos"> 78</span></a><span class="sd">        chunk_size (int): Decoded characters requested per stream read, rather than a raw-byte limit.</span>
-</span><span id="L-79"><a href="#L-79"><span class="linenos"> 79</span></a><span class="sd">        max_context_chars (int): Maximum context retained for regex windows.</span>
-</span><span id="L-80"><a href="#L-80"><span class="linenos"> 80</span></a><span class="sd">        max_line_preview_chars (int): Preview character limit before ellipses.</span>
-</span><span id="L-81"><a href="#L-81"><span class="linenos"> 81</span></a><span class="sd">        regex_timeout_seconds (float): Timeout supplied by the implementation for each regex call/window,</span>
-</span><span id="L-82"><a href="#L-82"><span class="linenos"> 82</span></a><span class="sd">            rather than a global query deadline.</span>
-</span><span id="L-83"><a href="#L-83"><span class="linenos"> 83</span></a><span class="sd">    &quot;&quot;&quot;</span>
-</span><span id="L-84"><a href="#L-84"><span class="linenos"> 84</span></a>
-</span><span id="L-85"><a href="#L-85"><span class="linenos"> 85</span></a>    <span class="n">query</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-86"><a href="#L-86"><span class="linenos"> 86</span></a>    <span class="n">literal</span><span class="p">:</span> <span class="nb">bool</span>
-</span><span id="L-87"><a href="#L-87"><span class="linenos"> 87</span></a>    <span class="n">encoding</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
-</span><span id="L-88"><a href="#L-88"><span class="linenos"> 88</span></a>    <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-89"><a href="#L-89"><span class="linenos"> 89</span></a>    <span class="n">max_context_chars</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-90"><a href="#L-90"><span class="linenos"> 90</span></a>    <span class="n">max_line_preview_chars</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-91"><a href="#L-91"><span class="linenos"> 91</span></a>    <span class="n">regex_timeout_seconds</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="L-92"><a href="#L-92"><span class="linenos"> 92</span></a>
-</span><span id="L-93"><a href="#L-93"><span class="linenos"> 93</span></a>
-</span><span id="L-94"><a href="#L-94"><span class="linenos"> 94</span></a><span class="nd">@dataclass</span>
-</span><span id="L-95"><a href="#L-95"><span class="linenos"> 95</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TextSearchOptions</span><span class="p">:</span>
-</span><span id="L-96"><a href="#L-96"><span class="linenos"> 96</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Configure general streaming text search; callers supply positive limits.</span>
-</span><span id="L-97"><a href="#L-97"><span class="linenos"> 97</span></a>
-</span><span id="L-98"><a href="#L-98"><span class="linenos"> 98</span></a><span class="sd">    Attributes:</span>
-</span><span id="L-99"><a href="#L-99"><span class="linenos"> 99</span></a><span class="sd">        query (str): Text to find, or the source of the supplied compiled regex.</span>
-</span><span id="L-100"><a href="#L-100"><span class="linenos">100</span></a><span class="sd">        literal (bool): Select literal matching when True; regex otherwise.</span>
-</span><span id="L-101"><a href="#L-101"><span class="linenos">101</span></a><span class="sd">        encoding (str | None): Explicit codec or None for BOM/UTF/Windows-1252 detection.</span>
-</span><span id="L-102"><a href="#L-102"><span class="linenos">102</span></a><span class="sd">        chunk_size (int): Decoded characters requested per stream read; default 65536, rather than a byte limit.</span>
-</span><span id="L-103"><a href="#L-103"><span class="linenos">103</span></a><span class="sd">        max_context_chars (int): Regex context bound, default 1048576 characters.</span>
-</span><span id="L-104"><a href="#L-104"><span class="linenos">104</span></a><span class="sd">        max_line_preview_chars (int): Preview width before ellipses, default 4096.</span>
-</span><span id="L-105"><a href="#L-105"><span class="linenos">105</span></a><span class="sd">        regex_timeout_seconds (float): Timeout per regex call/window, default 0.1 seconds; not a global query</span>
-</span><span id="L-106"><a href="#L-106"><span class="linenos">106</span></a><span class="sd">            deadline.</span>
-</span><span id="L-107"><a href="#L-107"><span class="linenos">107</span></a><span class="sd">    &quot;&quot;&quot;</span>
-</span><span id="L-108"><a href="#L-108"><span class="linenos">108</span></a>
-</span><span id="L-109"><a href="#L-109"><span class="linenos">109</span></a>    <span class="n">query</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-110"><a href="#L-110"><span class="linenos">110</span></a>    <span class="n">literal</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
-</span><span id="L-111"><a href="#L-111"><span class="linenos">111</span></a>    <span class="n">encoding</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-112"><a href="#L-112"><span class="linenos">112</span></a>    <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">64</span> <span class="o">*</span> <span class="mi">1024</span>
-</span><span id="L-113"><a href="#L-113"><span class="linenos">113</span></a>    <span class="n">max_context_chars</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span>
-</span><span id="L-114"><a href="#L-114"><span class="linenos">114</span></a>    <span class="n">max_line_preview_chars</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4096</span>
-</span><span id="L-115"><a href="#L-115"><span class="linenos">115</span></a>    <span class="n">regex_timeout_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span>
-</span><span id="L-116"><a href="#L-116"><span class="linenos">116</span></a>
-</span><span id="L-117"><a href="#L-117"><span class="linenos">117</span></a>
-</span><span id="L-118"><a href="#L-118"><span class="linenos">118</span></a><span class="nd">@dataclass</span>
-</span><span id="L-119"><a href="#L-119"><span class="linenos">119</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TextMatch</span><span class="p">:</span>
-</span><span id="L-120"><a href="#L-120"><span class="linenos">120</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Describe one matching starting line without application-specific metadata.</span>
+</span><span id="L-77"><a href="#L-77"><span class="linenos"> 77</span></a><span class="sd">        ignore_case (bool): Apply Unicode case folding to literal matches. Regex matching is controlled by its pattern.</span>
+</span><span id="L-78"><a href="#L-78"><span class="linenos"> 78</span></a><span class="sd">        encoding (str | None): Explicit codec, or None for automatic detection.</span>
+</span><span id="L-79"><a href="#L-79"><span class="linenos"> 79</span></a><span class="sd">        chunk_size (int): Decoded characters requested per stream read, rather than a raw-byte limit.</span>
+</span><span id="L-80"><a href="#L-80"><span class="linenos"> 80</span></a><span class="sd">        max_context_chars (int): Maximum context retained for regex windows.</span>
+</span><span id="L-81"><a href="#L-81"><span class="linenos"> 81</span></a><span class="sd">        max_line_preview_chars (int): Preview character limit before ellipses.</span>
+</span><span id="L-82"><a href="#L-82"><span class="linenos"> 82</span></a><span class="sd">        regex_timeout_seconds (float): Timeout supplied by the implementation for each regex call/window,</span>
+</span><span id="L-83"><a href="#L-83"><span class="linenos"> 83</span></a><span class="sd">            rather than a global query deadline.</span>
+</span><span id="L-84"><a href="#L-84"><span class="linenos"> 84</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="L-85"><a href="#L-85"><span class="linenos"> 85</span></a>
+</span><span id="L-86"><a href="#L-86"><span class="linenos"> 86</span></a>    <span class="n">query</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-87"><a href="#L-87"><span class="linenos"> 87</span></a>    <span class="n">literal</span><span class="p">:</span> <span class="nb">bool</span>
+</span><span id="L-88"><a href="#L-88"><span class="linenos"> 88</span></a>    <span class="n">ignore_case</span><span class="p">:</span> <span class="nb">bool</span>
+</span><span id="L-89"><a href="#L-89"><span class="linenos"> 89</span></a>    <span class="n">encoding</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+</span><span id="L-90"><a href="#L-90"><span class="linenos"> 90</span></a>    <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-91"><a href="#L-91"><span class="linenos"> 91</span></a>    <span class="n">max_context_chars</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-92"><a href="#L-92"><span class="linenos"> 92</span></a>    <span class="n">max_line_preview_chars</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-93"><a href="#L-93"><span class="linenos"> 93</span></a>    <span class="n">regex_timeout_seconds</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-94"><a href="#L-94"><span class="linenos"> 94</span></a>
+</span><span id="L-95"><a href="#L-95"><span class="linenos"> 95</span></a>
+</span><span id="L-96"><a href="#L-96"><span class="linenos"> 96</span></a><span class="nd">@dataclass</span>
+</span><span id="L-97"><a href="#L-97"><span class="linenos"> 97</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TextSearchOptions</span><span class="p">:</span>
+</span><span id="L-98"><a href="#L-98"><span class="linenos"> 98</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Configure general streaming text search; callers supply positive limits.</span>
+</span><span id="L-99"><a href="#L-99"><span class="linenos"> 99</span></a>
+</span><span id="L-100"><a href="#L-100"><span class="linenos">100</span></a><span class="sd">    Attributes:</span>
+</span><span id="L-101"><a href="#L-101"><span class="linenos">101</span></a><span class="sd">        query (str): Text to find, or the source of the supplied compiled regex.</span>
+</span><span id="L-102"><a href="#L-102"><span class="linenos">102</span></a><span class="sd">        literal (bool): Select literal matching when True; regex otherwise.</span>
+</span><span id="L-103"><a href="#L-103"><span class="linenos">103</span></a><span class="sd">        ignore_case (bool): Apply Unicode case folding to literal matching; ignored for regex queries.</span>
+</span><span id="L-104"><a href="#L-104"><span class="linenos">104</span></a><span class="sd">        encoding (str | None): Explicit codec or None for BOM/UTF/Windows-1252 detection.</span>
+</span><span id="L-105"><a href="#L-105"><span class="linenos">105</span></a><span class="sd">        chunk_size (int): Decoded characters requested per stream read; default 65536, rather than a byte limit.</span>
+</span><span id="L-106"><a href="#L-106"><span class="linenos">106</span></a><span class="sd">        max_context_chars (int): Regex context bound, default 1048576 characters.</span>
+</span><span id="L-107"><a href="#L-107"><span class="linenos">107</span></a><span class="sd">        max_line_preview_chars (int): Preview width before ellipses, default 4096.</span>
+</span><span id="L-108"><a href="#L-108"><span class="linenos">108</span></a><span class="sd">        regex_timeout_seconds (float): Timeout per regex call/window, default 0.1 seconds; not a global query</span>
+</span><span id="L-109"><a href="#L-109"><span class="linenos">109</span></a><span class="sd">            deadline.</span>
+</span><span id="L-110"><a href="#L-110"><span class="linenos">110</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="L-111"><a href="#L-111"><span class="linenos">111</span></a>
+</span><span id="L-112"><a href="#L-112"><span class="linenos">112</span></a>    <span class="n">query</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-113"><a href="#L-113"><span class="linenos">113</span></a>    <span class="n">literal</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+</span><span id="L-114"><a href="#L-114"><span class="linenos">114</span></a>    <span class="n">encoding</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-115"><a href="#L-115"><span class="linenos">115</span></a>    <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">64</span> <span class="o">*</span> <span class="mi">1024</span>
+</span><span id="L-116"><a href="#L-116"><span class="linenos">116</span></a>    <span class="n">max_context_chars</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span>
+</span><span id="L-117"><a href="#L-117"><span class="linenos">117</span></a>    <span class="n">max_line_preview_chars</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4096</span>
+</span><span id="L-118"><a href="#L-118"><span class="linenos">118</span></a>    <span class="n">regex_timeout_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span>
+</span><span id="L-119"><a href="#L-119"><span class="linenos">119</span></a>    <span class="n">ignore_case</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="L-120"><a href="#L-120"><span class="linenos">120</span></a>
 </span><span id="L-121"><a href="#L-121"><span class="linenos">121</span></a>
-</span><span id="L-122"><a href="#L-122"><span class="linenos">122</span></a><span class="sd">    Attributes:</span>
-</span><span id="L-123"><a href="#L-123"><span class="linenos">123</span></a><span class="sd">        file_path (Path): Native path that was read.</span>
-</span><span id="L-124"><a href="#L-124"><span class="linenos">124</span></a><span class="sd">        query (str): Query value when this match was retained.</span>
-</span><span id="L-125"><a href="#L-125"><span class="linenos">125</span></a><span class="sd">        line_number (int): One-based starting line, after universal-newline decoding.</span>
-</span><span id="L-126"><a href="#L-126"><span class="linenos">126</span></a><span class="sd">        line_content (str): Bounded, stripped line preview, possibly with ellipses.</span>
-</span><span id="L-127"><a href="#L-127"><span class="linenos">127</span></a><span class="sd">    &quot;&quot;&quot;</span>
-</span><span id="L-128"><a href="#L-128"><span class="linenos">128</span></a>
-</span><span id="L-129"><a href="#L-129"><span class="linenos">129</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Path</span>
-</span><span id="L-130"><a href="#L-130"><span class="linenos">130</span></a>    <span class="n">query</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-131"><a href="#L-131"><span class="linenos">131</span></a>    <span class="n">line_number</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-132"><a href="#L-132"><span class="linenos">132</span></a>    <span class="n">line_content</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-133"><a href="#L-133"><span class="linenos">133</span></a>
-</span><span id="L-134"><a href="#L-134"><span class="linenos">134</span></a>
-</span><span id="L-135"><a href="#L-135"><span class="linenos">135</span></a><span class="k">class</span><span class="w"> </span><span class="nc">MatchPage</span><span class="p">(</span><span class="n">Protocol</span><span class="p">):</span>
-</span><span id="L-136"><a href="#L-136"><span class="linenos">136</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Accept matches in a bounded page with discardable per-file retry attempts.&quot;&quot;&quot;</span>
+</span><span id="L-122"><a href="#L-122"><span class="linenos">122</span></a><span class="nd">@dataclass</span>
+</span><span id="L-123"><a href="#L-123"><span class="linenos">123</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TextMatch</span><span class="p">:</span>
+</span><span id="L-124"><a href="#L-124"><span class="linenos">124</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Describe one matching starting line without application-specific metadata.</span>
+</span><span id="L-125"><a href="#L-125"><span class="linenos">125</span></a>
+</span><span id="L-126"><a href="#L-126"><span class="linenos">126</span></a><span class="sd">    Attributes:</span>
+</span><span id="L-127"><a href="#L-127"><span class="linenos">127</span></a><span class="sd">        file_path (Path): Native path that was read.</span>
+</span><span id="L-128"><a href="#L-128"><span class="linenos">128</span></a><span class="sd">        query (str): Query value when this match was retained.</span>
+</span><span id="L-129"><a href="#L-129"><span class="linenos">129</span></a><span class="sd">        line_number (int): One-based starting line, after universal-newline decoding.</span>
+</span><span id="L-130"><a href="#L-130"><span class="linenos">130</span></a><span class="sd">        line_content (str): Bounded, stripped line preview, possibly with ellipses.</span>
+</span><span id="L-131"><a href="#L-131"><span class="linenos">131</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="L-132"><a href="#L-132"><span class="linenos">132</span></a>
+</span><span id="L-133"><a href="#L-133"><span class="linenos">133</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Path</span>
+</span><span id="L-134"><a href="#L-134"><span class="linenos">134</span></a>    <span class="n">query</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-135"><a href="#L-135"><span class="linenos">135</span></a>    <span class="n">line_number</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-136"><a href="#L-136"><span class="linenos">136</span></a>    <span class="n">line_content</span><span class="p">:</span> <span class="nb">str</span>
 </span><span id="L-137"><a href="#L-137"><span class="linenos">137</span></a>
-</span><span id="L-138"><a href="#L-138"><span class="linenos">138</span></a>    <span class="nd">@property</span>
-</span><span id="L-139"><a href="#L-139"><span class="linenos">139</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">full</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="L-140"><a href="#L-140"><span class="linenos">140</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return bool: whether this page has reached its result limit.</span>
+</span><span id="L-138"><a href="#L-138"><span class="linenos">138</span></a>
+</span><span id="L-139"><a href="#L-139"><span class="linenos">139</span></a><span class="k">class</span><span class="w"> </span><span class="nc">MatchPage</span><span class="p">(</span><span class="n">Protocol</span><span class="p">):</span>
+</span><span id="L-140"><a href="#L-140"><span class="linenos">140</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Accept matches in a bounded page with discardable per-file retry attempts.&quot;&quot;&quot;</span>
 </span><span id="L-141"><a href="#L-141"><span class="linenos">141</span></a>
-</span><span id="L-142"><a href="#L-142"><span class="linenos">142</span></a><span class="sd">        Returns:</span>
-</span><span id="L-143"><a href="#L-143"><span class="linenos">143</span></a><span class="sd">            bool: Whether this bounded page has reached its configured result limit.</span>
-</span><span id="L-144"><a href="#L-144"><span class="linenos">144</span></a><span class="sd">        &quot;&quot;&quot;</span>
-</span><span id="L-145"><a href="#L-145"><span class="linenos">145</span></a>        <span class="o">...</span>
-</span><span id="L-146"><a href="#L-146"><span class="linenos">146</span></a>
-</span><span id="L-147"><a href="#L-147"><span class="linenos">147</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">add</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">result</span><span class="p">:</span> <span class="n">TextMatch</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="L-148"><a href="#L-148"><span class="linenos">148</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Consume a TextMatch, respecting offset/limit; return None.</span>
-</span><span id="L-149"><a href="#L-149"><span class="linenos">149</span></a>
-</span><span id="L-150"><a href="#L-150"><span class="linenos">150</span></a><span class="sd">        Args:</span>
-</span><span id="L-151"><a href="#L-151"><span class="linenos">151</span></a><span class="sd">            result (TextMatch): Match or value to consume according to this bounded page&#39;s offset/limit.</span>
-</span><span id="L-152"><a href="#L-152"><span class="linenos">152</span></a>
-</span><span id="L-153"><a href="#L-153"><span class="linenos">153</span></a><span class="sd">        Returns:</span>
-</span><span id="L-154"><a href="#L-154"><span class="linenos">154</span></a><span class="sd">            None: No return value.</span>
-</span><span id="L-155"><a href="#L-155"><span class="linenos">155</span></a><span class="sd">        &quot;&quot;&quot;</span>
-</span><span id="L-156"><a href="#L-156"><span class="linenos">156</span></a>        <span class="o">...</span>
-</span><span id="L-157"><a href="#L-157"><span class="linenos">157</span></a>
-</span><span id="L-158"><a href="#L-158"><span class="linenos">158</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">fork</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
-</span><span id="L-159"><a href="#L-159"><span class="linenos">159</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return an isolated attempt of the same page implementation.</span>
-</span><span id="L-160"><a href="#L-160"><span class="linenos">160</span></a>
-</span><span id="L-161"><a href="#L-161"><span class="linenos">161</span></a><span class="sd">        Returns:</span>
-</span><span id="L-162"><a href="#L-162"><span class="linenos">162</span></a><span class="sd">            Self: Independent attempt with the remaining offset and capacity; its results can be discarded</span>
-</span><span id="L-163"><a href="#L-163"><span class="linenos">163</span></a><span class="sd">                without mutating the parent.</span>
-</span><span id="L-164"><a href="#L-164"><span class="linenos">164</span></a><span class="sd">        &quot;&quot;&quot;</span>
-</span><span id="L-165"><a href="#L-165"><span class="linenos">165</span></a>        <span class="o">...</span>
-</span><span id="L-166"><a href="#L-166"><span class="linenos">166</span></a>
-</span><span id="L-167"><a href="#L-167"><span class="linenos">167</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">commit</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">child</span><span class="p">:</span> <span class="n">Self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="L-168"><a href="#L-168"><span class="linenos">168</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Merge a completed child of this page implementation; return None.</span>
-</span><span id="L-169"><a href="#L-169"><span class="linenos">169</span></a>
-</span><span id="L-170"><a href="#L-170"><span class="linenos">170</span></a><span class="sd">        Args:</span>
-</span><span id="L-171"><a href="#L-171"><span class="linenos">171</span></a><span class="sd">            child (Self): Successful isolated result-page attempt whose matches and consumed offset are</span>
-</span><span id="L-172"><a href="#L-172"><span class="linenos">172</span></a><span class="sd">                committed.</span>
+</span><span id="L-142"><a href="#L-142"><span class="linenos">142</span></a>    <span class="nd">@property</span>
+</span><span id="L-143"><a href="#L-143"><span class="linenos">143</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">full</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+</span><span id="L-144"><a href="#L-144"><span class="linenos">144</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return bool: whether this page has reached its result limit.</span>
+</span><span id="L-145"><a href="#L-145"><span class="linenos">145</span></a>
+</span><span id="L-146"><a href="#L-146"><span class="linenos">146</span></a><span class="sd">        Returns:</span>
+</span><span id="L-147"><a href="#L-147"><span class="linenos">147</span></a><span class="sd">            bool: Whether this bounded page has reached its configured result limit.</span>
+</span><span id="L-148"><a href="#L-148"><span class="linenos">148</span></a><span class="sd">        &quot;&quot;&quot;</span>
+</span><span id="L-149"><a href="#L-149"><span class="linenos">149</span></a>        <span class="o">...</span>
+</span><span id="L-150"><a href="#L-150"><span class="linenos">150</span></a>
+</span><span id="L-151"><a href="#L-151"><span class="linenos">151</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">add</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">result</span><span class="p">:</span> <span class="n">TextMatch</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="L-152"><a href="#L-152"><span class="linenos">152</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Consume a TextMatch, respecting offset/limit; return None.</span>
+</span><span id="L-153"><a href="#L-153"><span class="linenos">153</span></a>
+</span><span id="L-154"><a href="#L-154"><span class="linenos">154</span></a><span class="sd">        Args:</span>
+</span><span id="L-155"><a href="#L-155"><span class="linenos">155</span></a><span class="sd">            result (TextMatch): Match or value to consume according to this bounded page&#39;s offset/limit.</span>
+</span><span id="L-156"><a href="#L-156"><span class="linenos">156</span></a>
+</span><span id="L-157"><a href="#L-157"><span class="linenos">157</span></a><span class="sd">        Returns:</span>
+</span><span id="L-158"><a href="#L-158"><span class="linenos">158</span></a><span class="sd">            None: No return value.</span>
+</span><span id="L-159"><a href="#L-159"><span class="linenos">159</span></a><span class="sd">        &quot;&quot;&quot;</span>
+</span><span id="L-160"><a href="#L-160"><span class="linenos">160</span></a>        <span class="o">...</span>
+</span><span id="L-161"><a href="#L-161"><span class="linenos">161</span></a>
+</span><span id="L-162"><a href="#L-162"><span class="linenos">162</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">fork</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="L-163"><a href="#L-163"><span class="linenos">163</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return an isolated attempt of the same page implementation.</span>
+</span><span id="L-164"><a href="#L-164"><span class="linenos">164</span></a>
+</span><span id="L-165"><a href="#L-165"><span class="linenos">165</span></a><span class="sd">        Returns:</span>
+</span><span id="L-166"><a href="#L-166"><span class="linenos">166</span></a><span class="sd">            Self: Independent attempt with the remaining offset and capacity; its results can be discarded</span>
+</span><span id="L-167"><a href="#L-167"><span class="linenos">167</span></a><span class="sd">                without mutating the parent.</span>
+</span><span id="L-168"><a href="#L-168"><span class="linenos">168</span></a><span class="sd">        &quot;&quot;&quot;</span>
+</span><span id="L-169"><a href="#L-169"><span class="linenos">169</span></a>        <span class="o">...</span>
+</span><span id="L-170"><a href="#L-170"><span class="linenos">170</span></a>
+</span><span id="L-171"><a href="#L-171"><span class="linenos">171</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">commit</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">child</span><span class="p">:</span> <span class="n">Self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="L-172"><a href="#L-172"><span class="linenos">172</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Merge a completed child of this page implementation; return None.</span>
 </span><span id="L-173"><a href="#L-173"><span class="linenos">173</span></a>
-</span><span id="L-174"><a href="#L-174"><span class="linenos">174</span></a><span class="sd">        Returns:</span>
-</span><span id="L-175"><a href="#L-175"><span class="linenos">175</span></a><span class="sd">            None: No return value.</span>
-</span><span id="L-176"><a href="#L-176"><span class="linenos">176</span></a><span class="sd">        &quot;&quot;&quot;</span>
-</span><span id="L-177"><a href="#L-177"><span class="linenos">177</span></a>        <span class="o">...</span>
-</span><span id="L-178"><a href="#L-178"><span class="linenos">178</span></a>
-</span><span id="L-179"><a href="#L-179"><span class="linenos">179</span></a>
-</span><span id="L-180"><a href="#L-180"><span class="linenos">180</span></a><span class="k">class</span><span class="w"> </span><span class="nc">_ProgressCallbackError</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
-</span><span id="L-181"><a href="#L-181"><span class="linenos">181</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Carry an observer exception unchanged through file-error handling.</span>
+</span><span id="L-174"><a href="#L-174"><span class="linenos">174</span></a><span class="sd">        Args:</span>
+</span><span id="L-175"><a href="#L-175"><span class="linenos">175</span></a><span class="sd">            child (Self): Successful isolated result-page attempt whose matches and consumed offset are</span>
+</span><span id="L-176"><a href="#L-176"><span class="linenos">176</span></a><span class="sd">                committed.</span>
+</span><span id="L-177"><a href="#L-177"><span class="linenos">177</span></a>
+</span><span id="L-178"><a href="#L-178"><span class="linenos">178</span></a><span class="sd">        Returns:</span>
+</span><span id="L-179"><a href="#L-179"><span class="linenos">179</span></a><span class="sd">            None: No return value.</span>
+</span><span id="L-180"><a href="#L-180"><span class="linenos">180</span></a><span class="sd">        &quot;&quot;&quot;</span>
+</span><span id="L-181"><a href="#L-181"><span class="linenos">181</span></a>        <span class="o">...</span>
 </span><span id="L-182"><a href="#L-182"><span class="linenos">182</span></a>
-</span><span id="L-183"><a href="#L-183"><span class="linenos">183</span></a><span class="sd">    Attributes:</span>
-</span><span id="L-184"><a href="#L-184"><span class="linenos">184</span></a><span class="sd">        original (Exception): Original observer exception, retained unchanged for re-raising outside file-error</span>
-</span><span id="L-185"><a href="#L-185"><span class="linenos">185</span></a><span class="sd">            handling.</span>
-</span><span id="L-186"><a href="#L-186"><span class="linenos">186</span></a><span class="sd">    &quot;&quot;&quot;</span>
-</span><span id="L-187"><a href="#L-187"><span class="linenos">187</span></a>
-</span><span id="L-188"><a href="#L-188"><span class="linenos">188</span></a>    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">original</span><span class="p">:</span> <span class="ne">Exception</span><span class="p">):</span>
-</span><span id="L-189"><a href="#L-189"><span class="linenos">189</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Retain the original Exception to be re-raised without file-error masking.</span>
-</span><span id="L-190"><a href="#L-190"><span class="linenos">190</span></a>
-</span><span id="L-191"><a href="#L-191"><span class="linenos">191</span></a><span class="sd">        Args:</span>
-</span><span id="L-192"><a href="#L-192"><span class="linenos">192</span></a><span class="sd">            original (Exception): Original observer exception, retained unchanged for re-raising outside file-error</span>
-</span><span id="L-193"><a href="#L-193"><span class="linenos">193</span></a><span class="sd">                handling.</span>
+</span><span id="L-183"><a href="#L-183"><span class="linenos">183</span></a>
+</span><span id="L-184"><a href="#L-184"><span class="linenos">184</span></a><span class="k">class</span><span class="w"> </span><span class="nc">_ProgressCallbackError</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
+</span><span id="L-185"><a href="#L-185"><span class="linenos">185</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Carry an observer exception unchanged through file-error handling.</span>
+</span><span id="L-186"><a href="#L-186"><span class="linenos">186</span></a>
+</span><span id="L-187"><a href="#L-187"><span class="linenos">187</span></a><span class="sd">    Attributes:</span>
+</span><span id="L-188"><a href="#L-188"><span class="linenos">188</span></a><span class="sd">        original (Exception): Original observer exception, retained unchanged for re-raising outside file-error</span>
+</span><span id="L-189"><a href="#L-189"><span class="linenos">189</span></a><span class="sd">            handling.</span>
+</span><span id="L-190"><a href="#L-190"><span class="linenos">190</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="L-191"><a href="#L-191"><span class="linenos">191</span></a>
+</span><span id="L-192"><a href="#L-192"><span class="linenos">192</span></a>    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">original</span><span class="p">:</span> <span class="ne">Exception</span><span class="p">):</span>
+</span><span id="L-193"><a href="#L-193"><span class="linenos">193</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Retain the original Exception to be re-raised without file-error masking.</span>
 </span><span id="L-194"><a href="#L-194"><span class="linenos">194</span></a>
-</span><span id="L-195"><a href="#L-195"><span class="linenos">195</span></a><span class="sd">        Returns:</span>
-</span><span id="L-196"><a href="#L-196"><span class="linenos">196</span></a><span class="sd">            None: No return value.</span>
-</span><span id="L-197"><a href="#L-197"><span class="linenos">197</span></a><span class="sd">        &quot;&quot;&quot;</span>
-</span><span id="L-198"><a href="#L-198"><span class="linenos">198</span></a>        <span class="bp">self</span><span class="o">.</span><span class="n">original</span> <span class="o">=</span> <span class="n">original</span>
+</span><span id="L-195"><a href="#L-195"><span class="linenos">195</span></a><span class="sd">        Args:</span>
+</span><span id="L-196"><a href="#L-196"><span class="linenos">196</span></a><span class="sd">            original (Exception): Original observer exception, retained unchanged for re-raising outside file-error</span>
+</span><span id="L-197"><a href="#L-197"><span class="linenos">197</span></a><span class="sd">                handling.</span>
+</span><span id="L-198"><a href="#L-198"><span class="linenos">198</span></a>
+</span><span id="L-199"><a href="#L-199"><span class="linenos">199</span></a><span class="sd">        Returns:</span>
+</span><span id="L-200"><a href="#L-200"><span class="linenos">200</span></a><span class="sd">            None: No return value.</span>
+</span><span id="L-201"><a href="#L-201"><span class="linenos">201</span></a><span class="sd">        &quot;&quot;&quot;</span>
+</span><span id="L-202"><a href="#L-202"><span class="linenos">202</span></a>        <span class="bp">self</span><span class="o">.</span><span class="n">original</span> <span class="o">=</span> <span class="n">original</span>
 </span></pre></div>
 
 
@@ -433,33 +443,33 @@
 
     </div>
     <a class="headerlink" href="#RegexSpan.__init__"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="RegexSpan.__init__-1710"><a href="#RegexSpan.__init__-1710"><span class="linenos">1710</span></a><span class="k">def</span><span class="w"> </span><span class="nf">_no_init_or_replace_init</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
-</span><span id="RegexSpan.__init__-1711"><a href="#RegexSpan.__init__-1711"><span class="linenos">1711</span></a>    <span class="bp">cls</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
-</span><span id="RegexSpan.__init__-1712"><a href="#RegexSpan.__init__-1712"><span class="linenos">1712</span></a>
-</span><span id="RegexSpan.__init__-1713"><a href="#RegexSpan.__init__-1713"><span class="linenos">1713</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_is_protocol</span><span class="p">:</span>
-</span><span id="RegexSpan.__init__-1714"><a href="#RegexSpan.__init__-1714"><span class="linenos">1714</span></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s1">&#39;Protocols cannot be instantiated&#39;</span><span class="p">)</span>
-</span><span id="RegexSpan.__init__-1715"><a href="#RegexSpan.__init__-1715"><span class="linenos">1715</span></a>
-</span><span id="RegexSpan.__init__-1716"><a href="#RegexSpan.__init__-1716"><span class="linenos">1716</span></a>    <span class="c1"># Already using a custom `__init__`. No need to calculate correct</span>
-</span><span id="RegexSpan.__init__-1717"><a href="#RegexSpan.__init__-1717"><span class="linenos">1717</span></a>    <span class="c1"># `__init__` to call. This can lead to RecursionError. See bpo-45121.</span>
-</span><span id="RegexSpan.__init__-1718"><a href="#RegexSpan.__init__-1718"><span class="linenos">1718</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
-</span><span id="RegexSpan.__init__-1719"><a href="#RegexSpan.__init__-1719"><span class="linenos">1719</span></a>        <span class="k">return</span>
-</span><span id="RegexSpan.__init__-1720"><a href="#RegexSpan.__init__-1720"><span class="linenos">1720</span></a>
-</span><span id="RegexSpan.__init__-1721"><a href="#RegexSpan.__init__-1721"><span class="linenos">1721</span></a>    <span class="c1"># Initially, `__init__` of a protocol subclass is set to `_no_init_or_replace_init`.</span>
-</span><span id="RegexSpan.__init__-1722"><a href="#RegexSpan.__init__-1722"><span class="linenos">1722</span></a>    <span class="c1"># The first instantiation of the subclass will call `_no_init_or_replace_init` which</span>
-</span><span id="RegexSpan.__init__-1723"><a href="#RegexSpan.__init__-1723"><span class="linenos">1723</span></a>    <span class="c1"># searches for a proper new `__init__` in the MRO. The new `__init__`</span>
-</span><span id="RegexSpan.__init__-1724"><a href="#RegexSpan.__init__-1724"><span class="linenos">1724</span></a>    <span class="c1"># replaces the subclass&#39; old `__init__` (ie `_no_init_or_replace_init`). Subsequent</span>
-</span><span id="RegexSpan.__init__-1725"><a href="#RegexSpan.__init__-1725"><span class="linenos">1725</span></a>    <span class="c1"># instantiation of the protocol subclass will thus use the new</span>
-</span><span id="RegexSpan.__init__-1726"><a href="#RegexSpan.__init__-1726"><span class="linenos">1726</span></a>    <span class="c1"># `__init__` and no longer call `_no_init_or_replace_init`.</span>
-</span><span id="RegexSpan.__init__-1727"><a href="#RegexSpan.__init__-1727"><span class="linenos">1727</span></a>    <span class="k">for</span> <span class="n">base</span> <span class="ow">in</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__mro__</span><span class="p">:</span>
-</span><span id="RegexSpan.__init__-1728"><a href="#RegexSpan.__init__-1728"><span class="linenos">1728</span></a>        <span class="n">init</span> <span class="o">=</span> <span class="n">base</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">&#39;__init__&#39;</span><span class="p">,</span> <span class="n">_no_init_or_replace_init</span><span class="p">)</span>
-</span><span id="RegexSpan.__init__-1729"><a href="#RegexSpan.__init__-1729"><span class="linenos">1729</span></a>        <span class="k">if</span> <span class="n">init</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
-</span><span id="RegexSpan.__init__-1730"><a href="#RegexSpan.__init__-1730"><span class="linenos">1730</span></a>            <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="n">init</span>
-</span><span id="RegexSpan.__init__-1731"><a href="#RegexSpan.__init__-1731"><span class="linenos">1731</span></a>            <span class="k">break</span>
-</span><span id="RegexSpan.__init__-1732"><a href="#RegexSpan.__init__-1732"><span class="linenos">1732</span></a>    <span class="k">else</span><span class="p">:</span>
-</span><span id="RegexSpan.__init__-1733"><a href="#RegexSpan.__init__-1733"><span class="linenos">1733</span></a>        <span class="c1"># should not happen</span>
-</span><span id="RegexSpan.__init__-1734"><a href="#RegexSpan.__init__-1734"><span class="linenos">1734</span></a>        <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="nb">object</span><span class="o">.</span><span class="fm">__init__</span>
-</span><span id="RegexSpan.__init__-1735"><a href="#RegexSpan.__init__-1735"><span class="linenos">1735</span></a>
-</span><span id="RegexSpan.__init__-1736"><a href="#RegexSpan.__init__-1736"><span class="linenos">1736</span></a>    <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="RegexSpan.__init__-1945"><a href="#RegexSpan.__init__-1945"><span class="linenos">1945</span></a><span class="k">def</span><span class="w"> </span><span class="nf">_no_init_or_replace_init</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+</span><span id="RegexSpan.__init__-1946"><a href="#RegexSpan.__init__-1946"><span class="linenos">1946</span></a>    <span class="bp">cls</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
+</span><span id="RegexSpan.__init__-1947"><a href="#RegexSpan.__init__-1947"><span class="linenos">1947</span></a>
+</span><span id="RegexSpan.__init__-1948"><a href="#RegexSpan.__init__-1948"><span class="linenos">1948</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_is_protocol</span><span class="p">:</span>
+</span><span id="RegexSpan.__init__-1949"><a href="#RegexSpan.__init__-1949"><span class="linenos">1949</span></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s1">&#39;Protocols cannot be instantiated&#39;</span><span class="p">)</span>
+</span><span id="RegexSpan.__init__-1950"><a href="#RegexSpan.__init__-1950"><span class="linenos">1950</span></a>
+</span><span id="RegexSpan.__init__-1951"><a href="#RegexSpan.__init__-1951"><span class="linenos">1951</span></a>    <span class="c1"># Already using a custom `__init__`. No need to calculate correct</span>
+</span><span id="RegexSpan.__init__-1952"><a href="#RegexSpan.__init__-1952"><span class="linenos">1952</span></a>    <span class="c1"># `__init__` to call. This can lead to RecursionError. See bpo-45121.</span>
+</span><span id="RegexSpan.__init__-1953"><a href="#RegexSpan.__init__-1953"><span class="linenos">1953</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
+</span><span id="RegexSpan.__init__-1954"><a href="#RegexSpan.__init__-1954"><span class="linenos">1954</span></a>        <span class="k">return</span>
+</span><span id="RegexSpan.__init__-1955"><a href="#RegexSpan.__init__-1955"><span class="linenos">1955</span></a>
+</span><span id="RegexSpan.__init__-1956"><a href="#RegexSpan.__init__-1956"><span class="linenos">1956</span></a>    <span class="c1"># Initially, `__init__` of a protocol subclass is set to `_no_init_or_replace_init`.</span>
+</span><span id="RegexSpan.__init__-1957"><a href="#RegexSpan.__init__-1957"><span class="linenos">1957</span></a>    <span class="c1"># The first instantiation of the subclass will call `_no_init_or_replace_init` which</span>
+</span><span id="RegexSpan.__init__-1958"><a href="#RegexSpan.__init__-1958"><span class="linenos">1958</span></a>    <span class="c1"># searches for a proper new `__init__` in the MRO. The new `__init__`</span>
+</span><span id="RegexSpan.__init__-1959"><a href="#RegexSpan.__init__-1959"><span class="linenos">1959</span></a>    <span class="c1"># replaces the subclass&#39; old `__init__` (ie `_no_init_or_replace_init`). Subsequent</span>
+</span><span id="RegexSpan.__init__-1960"><a href="#RegexSpan.__init__-1960"><span class="linenos">1960</span></a>    <span class="c1"># instantiation of the protocol subclass will thus use the new</span>
+</span><span id="RegexSpan.__init__-1961"><a href="#RegexSpan.__init__-1961"><span class="linenos">1961</span></a>    <span class="c1"># `__init__` and no longer call `_no_init_or_replace_init`.</span>
+</span><span id="RegexSpan.__init__-1962"><a href="#RegexSpan.__init__-1962"><span class="linenos">1962</span></a>    <span class="k">for</span> <span class="n">base</span> <span class="ow">in</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__mro__</span><span class="p">:</span>
+</span><span id="RegexSpan.__init__-1963"><a href="#RegexSpan.__init__-1963"><span class="linenos">1963</span></a>        <span class="n">init</span> <span class="o">=</span> <span class="n">base</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">&#39;__init__&#39;</span><span class="p">,</span> <span class="n">_no_init_or_replace_init</span><span class="p">)</span>
+</span><span id="RegexSpan.__init__-1964"><a href="#RegexSpan.__init__-1964"><span class="linenos">1964</span></a>        <span class="k">if</span> <span class="n">init</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
+</span><span id="RegexSpan.__init__-1965"><a href="#RegexSpan.__init__-1965"><span class="linenos">1965</span></a>            <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="n">init</span>
+</span><span id="RegexSpan.__init__-1966"><a href="#RegexSpan.__init__-1966"><span class="linenos">1966</span></a>            <span class="k">break</span>
+</span><span id="RegexSpan.__init__-1967"><a href="#RegexSpan.__init__-1967"><span class="linenos">1967</span></a>    <span class="k">else</span><span class="p">:</span>
+</span><span id="RegexSpan.__init__-1968"><a href="#RegexSpan.__init__-1968"><span class="linenos">1968</span></a>        <span class="c1"># should not happen</span>
+</span><span id="RegexSpan.__init__-1969"><a href="#RegexSpan.__init__-1969"><span class="linenos">1969</span></a>        <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="nb">object</span><span class="o">.</span><span class="fm">__init__</span>
+</span><span id="RegexSpan.__init__-1970"><a href="#RegexSpan.__init__-1970"><span class="linenos">1970</span></a>
+</span><span id="RegexSpan.__init__-1971"><a href="#RegexSpan.__init__-1971"><span class="linenos">1971</span></a>    <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 </span></pre></div>
 
 
@@ -601,33 +611,33 @@ patterns lack the required timeout argument. Matching may raise
 
     </div>
     <a class="headerlink" href="#TimedPattern.__init__"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="TimedPattern.__init__-1710"><a href="#TimedPattern.__init__-1710"><span class="linenos">1710</span></a><span class="k">def</span><span class="w"> </span><span class="nf">_no_init_or_replace_init</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
-</span><span id="TimedPattern.__init__-1711"><a href="#TimedPattern.__init__-1711"><span class="linenos">1711</span></a>    <span class="bp">cls</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
-</span><span id="TimedPattern.__init__-1712"><a href="#TimedPattern.__init__-1712"><span class="linenos">1712</span></a>
-</span><span id="TimedPattern.__init__-1713"><a href="#TimedPattern.__init__-1713"><span class="linenos">1713</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_is_protocol</span><span class="p">:</span>
-</span><span id="TimedPattern.__init__-1714"><a href="#TimedPattern.__init__-1714"><span class="linenos">1714</span></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s1">&#39;Protocols cannot be instantiated&#39;</span><span class="p">)</span>
-</span><span id="TimedPattern.__init__-1715"><a href="#TimedPattern.__init__-1715"><span class="linenos">1715</span></a>
-</span><span id="TimedPattern.__init__-1716"><a href="#TimedPattern.__init__-1716"><span class="linenos">1716</span></a>    <span class="c1"># Already using a custom `__init__`. No need to calculate correct</span>
-</span><span id="TimedPattern.__init__-1717"><a href="#TimedPattern.__init__-1717"><span class="linenos">1717</span></a>    <span class="c1"># `__init__` to call. This can lead to RecursionError. See bpo-45121.</span>
-</span><span id="TimedPattern.__init__-1718"><a href="#TimedPattern.__init__-1718"><span class="linenos">1718</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
-</span><span id="TimedPattern.__init__-1719"><a href="#TimedPattern.__init__-1719"><span class="linenos">1719</span></a>        <span class="k">return</span>
-</span><span id="TimedPattern.__init__-1720"><a href="#TimedPattern.__init__-1720"><span class="linenos">1720</span></a>
-</span><span id="TimedPattern.__init__-1721"><a href="#TimedPattern.__init__-1721"><span class="linenos">1721</span></a>    <span class="c1"># Initially, `__init__` of a protocol subclass is set to `_no_init_or_replace_init`.</span>
-</span><span id="TimedPattern.__init__-1722"><a href="#TimedPattern.__init__-1722"><span class="linenos">1722</span></a>    <span class="c1"># The first instantiation of the subclass will call `_no_init_or_replace_init` which</span>
-</span><span id="TimedPattern.__init__-1723"><a href="#TimedPattern.__init__-1723"><span class="linenos">1723</span></a>    <span class="c1"># searches for a proper new `__init__` in the MRO. The new `__init__`</span>
-</span><span id="TimedPattern.__init__-1724"><a href="#TimedPattern.__init__-1724"><span class="linenos">1724</span></a>    <span class="c1"># replaces the subclass&#39; old `__init__` (ie `_no_init_or_replace_init`). Subsequent</span>
-</span><span id="TimedPattern.__init__-1725"><a href="#TimedPattern.__init__-1725"><span class="linenos">1725</span></a>    <span class="c1"># instantiation of the protocol subclass will thus use the new</span>
-</span><span id="TimedPattern.__init__-1726"><a href="#TimedPattern.__init__-1726"><span class="linenos">1726</span></a>    <span class="c1"># `__init__` and no longer call `_no_init_or_replace_init`.</span>
-</span><span id="TimedPattern.__init__-1727"><a href="#TimedPattern.__init__-1727"><span class="linenos">1727</span></a>    <span class="k">for</span> <span class="n">base</span> <span class="ow">in</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__mro__</span><span class="p">:</span>
-</span><span id="TimedPattern.__init__-1728"><a href="#TimedPattern.__init__-1728"><span class="linenos">1728</span></a>        <span class="n">init</span> <span class="o">=</span> <span class="n">base</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">&#39;__init__&#39;</span><span class="p">,</span> <span class="n">_no_init_or_replace_init</span><span class="p">)</span>
-</span><span id="TimedPattern.__init__-1729"><a href="#TimedPattern.__init__-1729"><span class="linenos">1729</span></a>        <span class="k">if</span> <span class="n">init</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
-</span><span id="TimedPattern.__init__-1730"><a href="#TimedPattern.__init__-1730"><span class="linenos">1730</span></a>            <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="n">init</span>
-</span><span id="TimedPattern.__init__-1731"><a href="#TimedPattern.__init__-1731"><span class="linenos">1731</span></a>            <span class="k">break</span>
-</span><span id="TimedPattern.__init__-1732"><a href="#TimedPattern.__init__-1732"><span class="linenos">1732</span></a>    <span class="k">else</span><span class="p">:</span>
-</span><span id="TimedPattern.__init__-1733"><a href="#TimedPattern.__init__-1733"><span class="linenos">1733</span></a>        <span class="c1"># should not happen</span>
-</span><span id="TimedPattern.__init__-1734"><a href="#TimedPattern.__init__-1734"><span class="linenos">1734</span></a>        <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="nb">object</span><span class="o">.</span><span class="fm">__init__</span>
-</span><span id="TimedPattern.__init__-1735"><a href="#TimedPattern.__init__-1735"><span class="linenos">1735</span></a>
-</span><span id="TimedPattern.__init__-1736"><a href="#TimedPattern.__init__-1736"><span class="linenos">1736</span></a>    <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="TimedPattern.__init__-1945"><a href="#TimedPattern.__init__-1945"><span class="linenos">1945</span></a><span class="k">def</span><span class="w"> </span><span class="nf">_no_init_or_replace_init</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+</span><span id="TimedPattern.__init__-1946"><a href="#TimedPattern.__init__-1946"><span class="linenos">1946</span></a>    <span class="bp">cls</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
+</span><span id="TimedPattern.__init__-1947"><a href="#TimedPattern.__init__-1947"><span class="linenos">1947</span></a>
+</span><span id="TimedPattern.__init__-1948"><a href="#TimedPattern.__init__-1948"><span class="linenos">1948</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_is_protocol</span><span class="p">:</span>
+</span><span id="TimedPattern.__init__-1949"><a href="#TimedPattern.__init__-1949"><span class="linenos">1949</span></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s1">&#39;Protocols cannot be instantiated&#39;</span><span class="p">)</span>
+</span><span id="TimedPattern.__init__-1950"><a href="#TimedPattern.__init__-1950"><span class="linenos">1950</span></a>
+</span><span id="TimedPattern.__init__-1951"><a href="#TimedPattern.__init__-1951"><span class="linenos">1951</span></a>    <span class="c1"># Already using a custom `__init__`. No need to calculate correct</span>
+</span><span id="TimedPattern.__init__-1952"><a href="#TimedPattern.__init__-1952"><span class="linenos">1952</span></a>    <span class="c1"># `__init__` to call. This can lead to RecursionError. See bpo-45121.</span>
+</span><span id="TimedPattern.__init__-1953"><a href="#TimedPattern.__init__-1953"><span class="linenos">1953</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
+</span><span id="TimedPattern.__init__-1954"><a href="#TimedPattern.__init__-1954"><span class="linenos">1954</span></a>        <span class="k">return</span>
+</span><span id="TimedPattern.__init__-1955"><a href="#TimedPattern.__init__-1955"><span class="linenos">1955</span></a>
+</span><span id="TimedPattern.__init__-1956"><a href="#TimedPattern.__init__-1956"><span class="linenos">1956</span></a>    <span class="c1"># Initially, `__init__` of a protocol subclass is set to `_no_init_or_replace_init`.</span>
+</span><span id="TimedPattern.__init__-1957"><a href="#TimedPattern.__init__-1957"><span class="linenos">1957</span></a>    <span class="c1"># The first instantiation of the subclass will call `_no_init_or_replace_init` which</span>
+</span><span id="TimedPattern.__init__-1958"><a href="#TimedPattern.__init__-1958"><span class="linenos">1958</span></a>    <span class="c1"># searches for a proper new `__init__` in the MRO. The new `__init__`</span>
+</span><span id="TimedPattern.__init__-1959"><a href="#TimedPattern.__init__-1959"><span class="linenos">1959</span></a>    <span class="c1"># replaces the subclass&#39; old `__init__` (ie `_no_init_or_replace_init`). Subsequent</span>
+</span><span id="TimedPattern.__init__-1960"><a href="#TimedPattern.__init__-1960"><span class="linenos">1960</span></a>    <span class="c1"># instantiation of the protocol subclass will thus use the new</span>
+</span><span id="TimedPattern.__init__-1961"><a href="#TimedPattern.__init__-1961"><span class="linenos">1961</span></a>    <span class="c1"># `__init__` and no longer call `_no_init_or_replace_init`.</span>
+</span><span id="TimedPattern.__init__-1962"><a href="#TimedPattern.__init__-1962"><span class="linenos">1962</span></a>    <span class="k">for</span> <span class="n">base</span> <span class="ow">in</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__mro__</span><span class="p">:</span>
+</span><span id="TimedPattern.__init__-1963"><a href="#TimedPattern.__init__-1963"><span class="linenos">1963</span></a>        <span class="n">init</span> <span class="o">=</span> <span class="n">base</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">&#39;__init__&#39;</span><span class="p">,</span> <span class="n">_no_init_or_replace_init</span><span class="p">)</span>
+</span><span id="TimedPattern.__init__-1964"><a href="#TimedPattern.__init__-1964"><span class="linenos">1964</span></a>        <span class="k">if</span> <span class="n">init</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
+</span><span id="TimedPattern.__init__-1965"><a href="#TimedPattern.__init__-1965"><span class="linenos">1965</span></a>            <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="n">init</span>
+</span><span id="TimedPattern.__init__-1966"><a href="#TimedPattern.__init__-1966"><span class="linenos">1966</span></a>            <span class="k">break</span>
+</span><span id="TimedPattern.__init__-1967"><a href="#TimedPattern.__init__-1967"><span class="linenos">1967</span></a>    <span class="k">else</span><span class="p">:</span>
+</span><span id="TimedPattern.__init__-1968"><a href="#TimedPattern.__init__-1968"><span class="linenos">1968</span></a>        <span class="c1"># should not happen</span>
+</span><span id="TimedPattern.__init__-1969"><a href="#TimedPattern.__init__-1969"><span class="linenos">1969</span></a>        <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="nb">object</span><span class="o">.</span><span class="fm">__init__</span>
+</span><span id="TimedPattern.__init__-1970"><a href="#TimedPattern.__init__-1970"><span class="linenos">1970</span></a>
+</span><span id="TimedPattern.__init__-1971"><a href="#TimedPattern.__init__-1971"><span class="linenos">1971</span></a>    <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 </span></pre></div>
 
 
@@ -758,21 +768,23 @@ patterns lack the required timeout argument. Matching may raise
 </span><span id="TextSearchConfiguration-75"><a href="#TextSearchConfiguration-75"><span class="linenos">75</span></a><span class="sd">    Attributes:</span>
 </span><span id="TextSearchConfiguration-76"><a href="#TextSearchConfiguration-76"><span class="linenos">76</span></a><span class="sd">        query (str): Literal text or compiled-regex source.</span>
 </span><span id="TextSearchConfiguration-77"><a href="#TextSearchConfiguration-77"><span class="linenos">77</span></a><span class="sd">        literal (bool): True for literal matching, False for the supplied regex.</span>
-</span><span id="TextSearchConfiguration-78"><a href="#TextSearchConfiguration-78"><span class="linenos">78</span></a><span class="sd">        encoding (str | None): Explicit codec, or None for automatic detection.</span>
-</span><span id="TextSearchConfiguration-79"><a href="#TextSearchConfiguration-79"><span class="linenos">79</span></a><span class="sd">        chunk_size (int): Decoded characters requested per stream read, rather than a raw-byte limit.</span>
-</span><span id="TextSearchConfiguration-80"><a href="#TextSearchConfiguration-80"><span class="linenos">80</span></a><span class="sd">        max_context_chars (int): Maximum context retained for regex windows.</span>
-</span><span id="TextSearchConfiguration-81"><a href="#TextSearchConfiguration-81"><span class="linenos">81</span></a><span class="sd">        max_line_preview_chars (int): Preview character limit before ellipses.</span>
-</span><span id="TextSearchConfiguration-82"><a href="#TextSearchConfiguration-82"><span class="linenos">82</span></a><span class="sd">        regex_timeout_seconds (float): Timeout supplied by the implementation for each regex call/window,</span>
-</span><span id="TextSearchConfiguration-83"><a href="#TextSearchConfiguration-83"><span class="linenos">83</span></a><span class="sd">            rather than a global query deadline.</span>
-</span><span id="TextSearchConfiguration-84"><a href="#TextSearchConfiguration-84"><span class="linenos">84</span></a><span class="sd">    &quot;&quot;&quot;</span>
-</span><span id="TextSearchConfiguration-85"><a href="#TextSearchConfiguration-85"><span class="linenos">85</span></a>
-</span><span id="TextSearchConfiguration-86"><a href="#TextSearchConfiguration-86"><span class="linenos">86</span></a>    <span class="n">query</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="TextSearchConfiguration-87"><a href="#TextSearchConfiguration-87"><span class="linenos">87</span></a>    <span class="n">literal</span><span class="p">:</span> <span class="nb">bool</span>
-</span><span id="TextSearchConfiguration-88"><a href="#TextSearchConfiguration-88"><span class="linenos">88</span></a>    <span class="n">encoding</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
-</span><span id="TextSearchConfiguration-89"><a href="#TextSearchConfiguration-89"><span class="linenos">89</span></a>    <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="TextSearchConfiguration-90"><a href="#TextSearchConfiguration-90"><span class="linenos">90</span></a>    <span class="n">max_context_chars</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="TextSearchConfiguration-91"><a href="#TextSearchConfiguration-91"><span class="linenos">91</span></a>    <span class="n">max_line_preview_chars</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="TextSearchConfiguration-92"><a href="#TextSearchConfiguration-92"><span class="linenos">92</span></a>    <span class="n">regex_timeout_seconds</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="TextSearchConfiguration-78"><a href="#TextSearchConfiguration-78"><span class="linenos">78</span></a><span class="sd">        ignore_case (bool): Apply Unicode case folding to literal matches. Regex matching is controlled by its pattern.</span>
+</span><span id="TextSearchConfiguration-79"><a href="#TextSearchConfiguration-79"><span class="linenos">79</span></a><span class="sd">        encoding (str | None): Explicit codec, or None for automatic detection.</span>
+</span><span id="TextSearchConfiguration-80"><a href="#TextSearchConfiguration-80"><span class="linenos">80</span></a><span class="sd">        chunk_size (int): Decoded characters requested per stream read, rather than a raw-byte limit.</span>
+</span><span id="TextSearchConfiguration-81"><a href="#TextSearchConfiguration-81"><span class="linenos">81</span></a><span class="sd">        max_context_chars (int): Maximum context retained for regex windows.</span>
+</span><span id="TextSearchConfiguration-82"><a href="#TextSearchConfiguration-82"><span class="linenos">82</span></a><span class="sd">        max_line_preview_chars (int): Preview character limit before ellipses.</span>
+</span><span id="TextSearchConfiguration-83"><a href="#TextSearchConfiguration-83"><span class="linenos">83</span></a><span class="sd">        regex_timeout_seconds (float): Timeout supplied by the implementation for each regex call/window,</span>
+</span><span id="TextSearchConfiguration-84"><a href="#TextSearchConfiguration-84"><span class="linenos">84</span></a><span class="sd">            rather than a global query deadline.</span>
+</span><span id="TextSearchConfiguration-85"><a href="#TextSearchConfiguration-85"><span class="linenos">85</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="TextSearchConfiguration-86"><a href="#TextSearchConfiguration-86"><span class="linenos">86</span></a>
+</span><span id="TextSearchConfiguration-87"><a href="#TextSearchConfiguration-87"><span class="linenos">87</span></a>    <span class="n">query</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="TextSearchConfiguration-88"><a href="#TextSearchConfiguration-88"><span class="linenos">88</span></a>    <span class="n">literal</span><span class="p">:</span> <span class="nb">bool</span>
+</span><span id="TextSearchConfiguration-89"><a href="#TextSearchConfiguration-89"><span class="linenos">89</span></a>    <span class="n">ignore_case</span><span class="p">:</span> <span class="nb">bool</span>
+</span><span id="TextSearchConfiguration-90"><a href="#TextSearchConfiguration-90"><span class="linenos">90</span></a>    <span class="n">encoding</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+</span><span id="TextSearchConfiguration-91"><a href="#TextSearchConfiguration-91"><span class="linenos">91</span></a>    <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="TextSearchConfiguration-92"><a href="#TextSearchConfiguration-92"><span class="linenos">92</span></a>    <span class="n">max_context_chars</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="TextSearchConfiguration-93"><a href="#TextSearchConfiguration-93"><span class="linenos">93</span></a>    <span class="n">max_line_preview_chars</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="TextSearchConfiguration-94"><a href="#TextSearchConfiguration-94"><span class="linenos">94</span></a>    <span class="n">regex_timeout_seconds</span><span class="p">:</span> <span class="nb">float</span>
 </span></pre></div>
 
 
@@ -783,6 +795,7 @@ patterns lack the required timeout argument. Matching may raise
 <ul>
 <li><strong>query (str):</strong>  Literal text or compiled-regex source.</li>
 <li><strong>literal (bool):</strong>  True for literal matching, False for the supplied regex.</li>
+<li><strong>ignore_case (bool):</strong>  Apply Unicode case folding to literal matches. Regex matching is controlled by its pattern.</li>
 <li><strong>encoding (str | None):</strong>  Explicit codec, or None for automatic detection.</li>
 <li><strong>chunk_size (int):</strong>  Decoded characters requested per stream read, rather than a raw-byte limit.</li>
 <li><strong>max_context_chars (int):</strong>  Maximum context retained for regex windows.</li>
@@ -803,33 +816,33 @@ rather than a global query deadline.</li>
 
     </div>
     <a class="headerlink" href="#TextSearchConfiguration.__init__"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="TextSearchConfiguration.__init__-1710"><a href="#TextSearchConfiguration.__init__-1710"><span class="linenos">1710</span></a><span class="k">def</span><span class="w"> </span><span class="nf">_no_init_or_replace_init</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
-</span><span id="TextSearchConfiguration.__init__-1711"><a href="#TextSearchConfiguration.__init__-1711"><span class="linenos">1711</span></a>    <span class="bp">cls</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
-</span><span id="TextSearchConfiguration.__init__-1712"><a href="#TextSearchConfiguration.__init__-1712"><span class="linenos">1712</span></a>
-</span><span id="TextSearchConfiguration.__init__-1713"><a href="#TextSearchConfiguration.__init__-1713"><span class="linenos">1713</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_is_protocol</span><span class="p">:</span>
-</span><span id="TextSearchConfiguration.__init__-1714"><a href="#TextSearchConfiguration.__init__-1714"><span class="linenos">1714</span></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s1">&#39;Protocols cannot be instantiated&#39;</span><span class="p">)</span>
-</span><span id="TextSearchConfiguration.__init__-1715"><a href="#TextSearchConfiguration.__init__-1715"><span class="linenos">1715</span></a>
-</span><span id="TextSearchConfiguration.__init__-1716"><a href="#TextSearchConfiguration.__init__-1716"><span class="linenos">1716</span></a>    <span class="c1"># Already using a custom `__init__`. No need to calculate correct</span>
-</span><span id="TextSearchConfiguration.__init__-1717"><a href="#TextSearchConfiguration.__init__-1717"><span class="linenos">1717</span></a>    <span class="c1"># `__init__` to call. This can lead to RecursionError. See bpo-45121.</span>
-</span><span id="TextSearchConfiguration.__init__-1718"><a href="#TextSearchConfiguration.__init__-1718"><span class="linenos">1718</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
-</span><span id="TextSearchConfiguration.__init__-1719"><a href="#TextSearchConfiguration.__init__-1719"><span class="linenos">1719</span></a>        <span class="k">return</span>
-</span><span id="TextSearchConfiguration.__init__-1720"><a href="#TextSearchConfiguration.__init__-1720"><span class="linenos">1720</span></a>
-</span><span id="TextSearchConfiguration.__init__-1721"><a href="#TextSearchConfiguration.__init__-1721"><span class="linenos">1721</span></a>    <span class="c1"># Initially, `__init__` of a protocol subclass is set to `_no_init_or_replace_init`.</span>
-</span><span id="TextSearchConfiguration.__init__-1722"><a href="#TextSearchConfiguration.__init__-1722"><span class="linenos">1722</span></a>    <span class="c1"># The first instantiation of the subclass will call `_no_init_or_replace_init` which</span>
-</span><span id="TextSearchConfiguration.__init__-1723"><a href="#TextSearchConfiguration.__init__-1723"><span class="linenos">1723</span></a>    <span class="c1"># searches for a proper new `__init__` in the MRO. The new `__init__`</span>
-</span><span id="TextSearchConfiguration.__init__-1724"><a href="#TextSearchConfiguration.__init__-1724"><span class="linenos">1724</span></a>    <span class="c1"># replaces the subclass&#39; old `__init__` (ie `_no_init_or_replace_init`). Subsequent</span>
-</span><span id="TextSearchConfiguration.__init__-1725"><a href="#TextSearchConfiguration.__init__-1725"><span class="linenos">1725</span></a>    <span class="c1"># instantiation of the protocol subclass will thus use the new</span>
-</span><span id="TextSearchConfiguration.__init__-1726"><a href="#TextSearchConfiguration.__init__-1726"><span class="linenos">1726</span></a>    <span class="c1"># `__init__` and no longer call `_no_init_or_replace_init`.</span>
-</span><span id="TextSearchConfiguration.__init__-1727"><a href="#TextSearchConfiguration.__init__-1727"><span class="linenos">1727</span></a>    <span class="k">for</span> <span class="n">base</span> <span class="ow">in</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__mro__</span><span class="p">:</span>
-</span><span id="TextSearchConfiguration.__init__-1728"><a href="#TextSearchConfiguration.__init__-1728"><span class="linenos">1728</span></a>        <span class="n">init</span> <span class="o">=</span> <span class="n">base</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">&#39;__init__&#39;</span><span class="p">,</span> <span class="n">_no_init_or_replace_init</span><span class="p">)</span>
-</span><span id="TextSearchConfiguration.__init__-1729"><a href="#TextSearchConfiguration.__init__-1729"><span class="linenos">1729</span></a>        <span class="k">if</span> <span class="n">init</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
-</span><span id="TextSearchConfiguration.__init__-1730"><a href="#TextSearchConfiguration.__init__-1730"><span class="linenos">1730</span></a>            <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="n">init</span>
-</span><span id="TextSearchConfiguration.__init__-1731"><a href="#TextSearchConfiguration.__init__-1731"><span class="linenos">1731</span></a>            <span class="k">break</span>
-</span><span id="TextSearchConfiguration.__init__-1732"><a href="#TextSearchConfiguration.__init__-1732"><span class="linenos">1732</span></a>    <span class="k">else</span><span class="p">:</span>
-</span><span id="TextSearchConfiguration.__init__-1733"><a href="#TextSearchConfiguration.__init__-1733"><span class="linenos">1733</span></a>        <span class="c1"># should not happen</span>
-</span><span id="TextSearchConfiguration.__init__-1734"><a href="#TextSearchConfiguration.__init__-1734"><span class="linenos">1734</span></a>        <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="nb">object</span><span class="o">.</span><span class="fm">__init__</span>
-</span><span id="TextSearchConfiguration.__init__-1735"><a href="#TextSearchConfiguration.__init__-1735"><span class="linenos">1735</span></a>
-</span><span id="TextSearchConfiguration.__init__-1736"><a href="#TextSearchConfiguration.__init__-1736"><span class="linenos">1736</span></a>    <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="TextSearchConfiguration.__init__-1945"><a href="#TextSearchConfiguration.__init__-1945"><span class="linenos">1945</span></a><span class="k">def</span><span class="w"> </span><span class="nf">_no_init_or_replace_init</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+</span><span id="TextSearchConfiguration.__init__-1946"><a href="#TextSearchConfiguration.__init__-1946"><span class="linenos">1946</span></a>    <span class="bp">cls</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
+</span><span id="TextSearchConfiguration.__init__-1947"><a href="#TextSearchConfiguration.__init__-1947"><span class="linenos">1947</span></a>
+</span><span id="TextSearchConfiguration.__init__-1948"><a href="#TextSearchConfiguration.__init__-1948"><span class="linenos">1948</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_is_protocol</span><span class="p">:</span>
+</span><span id="TextSearchConfiguration.__init__-1949"><a href="#TextSearchConfiguration.__init__-1949"><span class="linenos">1949</span></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s1">&#39;Protocols cannot be instantiated&#39;</span><span class="p">)</span>
+</span><span id="TextSearchConfiguration.__init__-1950"><a href="#TextSearchConfiguration.__init__-1950"><span class="linenos">1950</span></a>
+</span><span id="TextSearchConfiguration.__init__-1951"><a href="#TextSearchConfiguration.__init__-1951"><span class="linenos">1951</span></a>    <span class="c1"># Already using a custom `__init__`. No need to calculate correct</span>
+</span><span id="TextSearchConfiguration.__init__-1952"><a href="#TextSearchConfiguration.__init__-1952"><span class="linenos">1952</span></a>    <span class="c1"># `__init__` to call. This can lead to RecursionError. See bpo-45121.</span>
+</span><span id="TextSearchConfiguration.__init__-1953"><a href="#TextSearchConfiguration.__init__-1953"><span class="linenos">1953</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
+</span><span id="TextSearchConfiguration.__init__-1954"><a href="#TextSearchConfiguration.__init__-1954"><span class="linenos">1954</span></a>        <span class="k">return</span>
+</span><span id="TextSearchConfiguration.__init__-1955"><a href="#TextSearchConfiguration.__init__-1955"><span class="linenos">1955</span></a>
+</span><span id="TextSearchConfiguration.__init__-1956"><a href="#TextSearchConfiguration.__init__-1956"><span class="linenos">1956</span></a>    <span class="c1"># Initially, `__init__` of a protocol subclass is set to `_no_init_or_replace_init`.</span>
+</span><span id="TextSearchConfiguration.__init__-1957"><a href="#TextSearchConfiguration.__init__-1957"><span class="linenos">1957</span></a>    <span class="c1"># The first instantiation of the subclass will call `_no_init_or_replace_init` which</span>
+</span><span id="TextSearchConfiguration.__init__-1958"><a href="#TextSearchConfiguration.__init__-1958"><span class="linenos">1958</span></a>    <span class="c1"># searches for a proper new `__init__` in the MRO. The new `__init__`</span>
+</span><span id="TextSearchConfiguration.__init__-1959"><a href="#TextSearchConfiguration.__init__-1959"><span class="linenos">1959</span></a>    <span class="c1"># replaces the subclass&#39; old `__init__` (ie `_no_init_or_replace_init`). Subsequent</span>
+</span><span id="TextSearchConfiguration.__init__-1960"><a href="#TextSearchConfiguration.__init__-1960"><span class="linenos">1960</span></a>    <span class="c1"># instantiation of the protocol subclass will thus use the new</span>
+</span><span id="TextSearchConfiguration.__init__-1961"><a href="#TextSearchConfiguration.__init__-1961"><span class="linenos">1961</span></a>    <span class="c1"># `__init__` and no longer call `_no_init_or_replace_init`.</span>
+</span><span id="TextSearchConfiguration.__init__-1962"><a href="#TextSearchConfiguration.__init__-1962"><span class="linenos">1962</span></a>    <span class="k">for</span> <span class="n">base</span> <span class="ow">in</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__mro__</span><span class="p">:</span>
+</span><span id="TextSearchConfiguration.__init__-1963"><a href="#TextSearchConfiguration.__init__-1963"><span class="linenos">1963</span></a>        <span class="n">init</span> <span class="o">=</span> <span class="n">base</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">&#39;__init__&#39;</span><span class="p">,</span> <span class="n">_no_init_or_replace_init</span><span class="p">)</span>
+</span><span id="TextSearchConfiguration.__init__-1964"><a href="#TextSearchConfiguration.__init__-1964"><span class="linenos">1964</span></a>        <span class="k">if</span> <span class="n">init</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
+</span><span id="TextSearchConfiguration.__init__-1965"><a href="#TextSearchConfiguration.__init__-1965"><span class="linenos">1965</span></a>            <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="n">init</span>
+</span><span id="TextSearchConfiguration.__init__-1966"><a href="#TextSearchConfiguration.__init__-1966"><span class="linenos">1966</span></a>            <span class="k">break</span>
+</span><span id="TextSearchConfiguration.__init__-1967"><a href="#TextSearchConfiguration.__init__-1967"><span class="linenos">1967</span></a>    <span class="k">else</span><span class="p">:</span>
+</span><span id="TextSearchConfiguration.__init__-1968"><a href="#TextSearchConfiguration.__init__-1968"><span class="linenos">1968</span></a>        <span class="c1"># should not happen</span>
+</span><span id="TextSearchConfiguration.__init__-1969"><a href="#TextSearchConfiguration.__init__-1969"><span class="linenos">1969</span></a>        <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="nb">object</span><span class="o">.</span><span class="fm">__init__</span>
+</span><span id="TextSearchConfiguration.__init__-1970"><a href="#TextSearchConfiguration.__init__-1970"><span class="linenos">1970</span></a>
+</span><span id="TextSearchConfiguration.__init__-1971"><a href="#TextSearchConfiguration.__init__-1971"><span class="linenos">1971</span></a>    <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 </span></pre></div>
 
 
@@ -854,6 +867,17 @@ rather than a global query deadline.</li>
         
     </div>
     <a class="headerlink" href="#TextSearchConfiguration.literal"></a>
+    
+    
+
+                            </div>
+                            <div id="TextSearchConfiguration.ignore_case" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ignore_case</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TextSearchConfiguration.ignore_case"></a>
     
     
 
@@ -926,28 +950,30 @@ rather than a global query deadline.</li>
 
     </div>
     <a class="headerlink" href="#TextSearchOptions"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="TextSearchOptions-95"><a href="#TextSearchOptions-95"><span class="linenos"> 95</span></a><span class="nd">@dataclass</span>
-</span><span id="TextSearchOptions-96"><a href="#TextSearchOptions-96"><span class="linenos"> 96</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TextSearchOptions</span><span class="p">:</span>
-</span><span id="TextSearchOptions-97"><a href="#TextSearchOptions-97"><span class="linenos"> 97</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Configure general streaming text search; callers supply positive limits.</span>
-</span><span id="TextSearchOptions-98"><a href="#TextSearchOptions-98"><span class="linenos"> 98</span></a>
-</span><span id="TextSearchOptions-99"><a href="#TextSearchOptions-99"><span class="linenos"> 99</span></a><span class="sd">    Attributes:</span>
-</span><span id="TextSearchOptions-100"><a href="#TextSearchOptions-100"><span class="linenos">100</span></a><span class="sd">        query (str): Text to find, or the source of the supplied compiled regex.</span>
-</span><span id="TextSearchOptions-101"><a href="#TextSearchOptions-101"><span class="linenos">101</span></a><span class="sd">        literal (bool): Select literal matching when True; regex otherwise.</span>
-</span><span id="TextSearchOptions-102"><a href="#TextSearchOptions-102"><span class="linenos">102</span></a><span class="sd">        encoding (str | None): Explicit codec or None for BOM/UTF/Windows-1252 detection.</span>
-</span><span id="TextSearchOptions-103"><a href="#TextSearchOptions-103"><span class="linenos">103</span></a><span class="sd">        chunk_size (int): Decoded characters requested per stream read; default 65536, rather than a byte limit.</span>
-</span><span id="TextSearchOptions-104"><a href="#TextSearchOptions-104"><span class="linenos">104</span></a><span class="sd">        max_context_chars (int): Regex context bound, default 1048576 characters.</span>
-</span><span id="TextSearchOptions-105"><a href="#TextSearchOptions-105"><span class="linenos">105</span></a><span class="sd">        max_line_preview_chars (int): Preview width before ellipses, default 4096.</span>
-</span><span id="TextSearchOptions-106"><a href="#TextSearchOptions-106"><span class="linenos">106</span></a><span class="sd">        regex_timeout_seconds (float): Timeout per regex call/window, default 0.1 seconds; not a global query</span>
-</span><span id="TextSearchOptions-107"><a href="#TextSearchOptions-107"><span class="linenos">107</span></a><span class="sd">            deadline.</span>
-</span><span id="TextSearchOptions-108"><a href="#TextSearchOptions-108"><span class="linenos">108</span></a><span class="sd">    &quot;&quot;&quot;</span>
-</span><span id="TextSearchOptions-109"><a href="#TextSearchOptions-109"><span class="linenos">109</span></a>
-</span><span id="TextSearchOptions-110"><a href="#TextSearchOptions-110"><span class="linenos">110</span></a>    <span class="n">query</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="TextSearchOptions-111"><a href="#TextSearchOptions-111"><span class="linenos">111</span></a>    <span class="n">literal</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
-</span><span id="TextSearchOptions-112"><a href="#TextSearchOptions-112"><span class="linenos">112</span></a>    <span class="n">encoding</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TextSearchOptions-113"><a href="#TextSearchOptions-113"><span class="linenos">113</span></a>    <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">64</span> <span class="o">*</span> <span class="mi">1024</span>
-</span><span id="TextSearchOptions-114"><a href="#TextSearchOptions-114"><span class="linenos">114</span></a>    <span class="n">max_context_chars</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span>
-</span><span id="TextSearchOptions-115"><a href="#TextSearchOptions-115"><span class="linenos">115</span></a>    <span class="n">max_line_preview_chars</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4096</span>
-</span><span id="TextSearchOptions-116"><a href="#TextSearchOptions-116"><span class="linenos">116</span></a>    <span class="n">regex_timeout_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="TextSearchOptions-97"><a href="#TextSearchOptions-97"><span class="linenos"> 97</span></a><span class="nd">@dataclass</span>
+</span><span id="TextSearchOptions-98"><a href="#TextSearchOptions-98"><span class="linenos"> 98</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TextSearchOptions</span><span class="p">:</span>
+</span><span id="TextSearchOptions-99"><a href="#TextSearchOptions-99"><span class="linenos"> 99</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Configure general streaming text search; callers supply positive limits.</span>
+</span><span id="TextSearchOptions-100"><a href="#TextSearchOptions-100"><span class="linenos">100</span></a>
+</span><span id="TextSearchOptions-101"><a href="#TextSearchOptions-101"><span class="linenos">101</span></a><span class="sd">    Attributes:</span>
+</span><span id="TextSearchOptions-102"><a href="#TextSearchOptions-102"><span class="linenos">102</span></a><span class="sd">        query (str): Text to find, or the source of the supplied compiled regex.</span>
+</span><span id="TextSearchOptions-103"><a href="#TextSearchOptions-103"><span class="linenos">103</span></a><span class="sd">        literal (bool): Select literal matching when True; regex otherwise.</span>
+</span><span id="TextSearchOptions-104"><a href="#TextSearchOptions-104"><span class="linenos">104</span></a><span class="sd">        ignore_case (bool): Apply Unicode case folding to literal matching; ignored for regex queries.</span>
+</span><span id="TextSearchOptions-105"><a href="#TextSearchOptions-105"><span class="linenos">105</span></a><span class="sd">        encoding (str | None): Explicit codec or None for BOM/UTF/Windows-1252 detection.</span>
+</span><span id="TextSearchOptions-106"><a href="#TextSearchOptions-106"><span class="linenos">106</span></a><span class="sd">        chunk_size (int): Decoded characters requested per stream read; default 65536, rather than a byte limit.</span>
+</span><span id="TextSearchOptions-107"><a href="#TextSearchOptions-107"><span class="linenos">107</span></a><span class="sd">        max_context_chars (int): Regex context bound, default 1048576 characters.</span>
+</span><span id="TextSearchOptions-108"><a href="#TextSearchOptions-108"><span class="linenos">108</span></a><span class="sd">        max_line_preview_chars (int): Preview width before ellipses, default 4096.</span>
+</span><span id="TextSearchOptions-109"><a href="#TextSearchOptions-109"><span class="linenos">109</span></a><span class="sd">        regex_timeout_seconds (float): Timeout per regex call/window, default 0.1 seconds; not a global query</span>
+</span><span id="TextSearchOptions-110"><a href="#TextSearchOptions-110"><span class="linenos">110</span></a><span class="sd">            deadline.</span>
+</span><span id="TextSearchOptions-111"><a href="#TextSearchOptions-111"><span class="linenos">111</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="TextSearchOptions-112"><a href="#TextSearchOptions-112"><span class="linenos">112</span></a>
+</span><span id="TextSearchOptions-113"><a href="#TextSearchOptions-113"><span class="linenos">113</span></a>    <span class="n">query</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="TextSearchOptions-114"><a href="#TextSearchOptions-114"><span class="linenos">114</span></a>    <span class="n">literal</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+</span><span id="TextSearchOptions-115"><a href="#TextSearchOptions-115"><span class="linenos">115</span></a>    <span class="n">encoding</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TextSearchOptions-116"><a href="#TextSearchOptions-116"><span class="linenos">116</span></a>    <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">64</span> <span class="o">*</span> <span class="mi">1024</span>
+</span><span id="TextSearchOptions-117"><a href="#TextSearchOptions-117"><span class="linenos">117</span></a>    <span class="n">max_context_chars</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span>
+</span><span id="TextSearchOptions-118"><a href="#TextSearchOptions-118"><span class="linenos">118</span></a>    <span class="n">max_line_preview_chars</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4096</span>
+</span><span id="TextSearchOptions-119"><a href="#TextSearchOptions-119"><span class="linenos">119</span></a>    <span class="n">regex_timeout_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span>
+</span><span id="TextSearchOptions-120"><a href="#TextSearchOptions-120"><span class="linenos">120</span></a>    <span class="n">ignore_case</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
 </span></pre></div>
 
 
@@ -958,6 +984,7 @@ rather than a global query deadline.</li>
 <ul>
 <li><strong>query (str):</strong>  Text to find, or the source of the supplied compiled regex.</li>
 <li><strong>literal (bool):</strong>  Select literal matching when True; regex otherwise.</li>
+<li><strong>ignore_case (bool):</strong>  Apply Unicode case folding to literal matching; ignored for regex queries.</li>
 <li><strong>encoding (str | None):</strong>  Explicit codec or None for BOM/UTF/Windows-1252 detection.</li>
 <li><strong>chunk_size (int):</strong>  Decoded characters requested per stream read; default 65536, rather than a byte limit.</li>
 <li><strong>max_context_chars (int):</strong>  Regex context bound, default 1048576 characters.</li>
@@ -971,7 +998,7 @@ deadline.</li>
                             <div id="TextSearchOptions.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">TextSearchOptions</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">query</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">literal</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">encoding</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">65536</span>,</span><span class="param">	<span class="n">max_context_chars</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1048576</span>,</span><span class="param">	<span class="n">max_line_preview_chars</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4096</span>,</span><span class="param">	<span class="n">regex_timeout_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span></span>)</span>
+        <span class="name">TextSearchOptions</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">query</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">literal</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">encoding</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">65536</span>,</span><span class="param">	<span class="n">max_context_chars</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1048576</span>,</span><span class="param">	<span class="n">max_line_preview_chars</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4096</span>,</span><span class="param">	<span class="n">regex_timeout_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span>,</span><span class="param">	<span class="n">ignore_case</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
 
         
     </div>
@@ -1063,6 +1090,18 @@ deadline.</li>
     
 
                             </div>
+                            <div id="TextSearchOptions.ignore_case" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ignore_case</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TextSearchOptions.ignore_case"></a>
+    
+    
+
+                            </div>
                 </section>
                 <section id="TextMatch">
                             <input id="TextMatch-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
@@ -1076,21 +1115,21 @@ deadline.</li>
 
     </div>
     <a class="headerlink" href="#TextMatch"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="TextMatch-119"><a href="#TextMatch-119"><span class="linenos">119</span></a><span class="nd">@dataclass</span>
-</span><span id="TextMatch-120"><a href="#TextMatch-120"><span class="linenos">120</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TextMatch</span><span class="p">:</span>
-</span><span id="TextMatch-121"><a href="#TextMatch-121"><span class="linenos">121</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Describe one matching starting line without application-specific metadata.</span>
-</span><span id="TextMatch-122"><a href="#TextMatch-122"><span class="linenos">122</span></a>
-</span><span id="TextMatch-123"><a href="#TextMatch-123"><span class="linenos">123</span></a><span class="sd">    Attributes:</span>
-</span><span id="TextMatch-124"><a href="#TextMatch-124"><span class="linenos">124</span></a><span class="sd">        file_path (Path): Native path that was read.</span>
-</span><span id="TextMatch-125"><a href="#TextMatch-125"><span class="linenos">125</span></a><span class="sd">        query (str): Query value when this match was retained.</span>
-</span><span id="TextMatch-126"><a href="#TextMatch-126"><span class="linenos">126</span></a><span class="sd">        line_number (int): One-based starting line, after universal-newline decoding.</span>
-</span><span id="TextMatch-127"><a href="#TextMatch-127"><span class="linenos">127</span></a><span class="sd">        line_content (str): Bounded, stripped line preview, possibly with ellipses.</span>
-</span><span id="TextMatch-128"><a href="#TextMatch-128"><span class="linenos">128</span></a><span class="sd">    &quot;&quot;&quot;</span>
-</span><span id="TextMatch-129"><a href="#TextMatch-129"><span class="linenos">129</span></a>
-</span><span id="TextMatch-130"><a href="#TextMatch-130"><span class="linenos">130</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Path</span>
-</span><span id="TextMatch-131"><a href="#TextMatch-131"><span class="linenos">131</span></a>    <span class="n">query</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="TextMatch-132"><a href="#TextMatch-132"><span class="linenos">132</span></a>    <span class="n">line_number</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="TextMatch-133"><a href="#TextMatch-133"><span class="linenos">133</span></a>    <span class="n">line_content</span><span class="p">:</span> <span class="nb">str</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="TextMatch-123"><a href="#TextMatch-123"><span class="linenos">123</span></a><span class="nd">@dataclass</span>
+</span><span id="TextMatch-124"><a href="#TextMatch-124"><span class="linenos">124</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TextMatch</span><span class="p">:</span>
+</span><span id="TextMatch-125"><a href="#TextMatch-125"><span class="linenos">125</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Describe one matching starting line without application-specific metadata.</span>
+</span><span id="TextMatch-126"><a href="#TextMatch-126"><span class="linenos">126</span></a>
+</span><span id="TextMatch-127"><a href="#TextMatch-127"><span class="linenos">127</span></a><span class="sd">    Attributes:</span>
+</span><span id="TextMatch-128"><a href="#TextMatch-128"><span class="linenos">128</span></a><span class="sd">        file_path (Path): Native path that was read.</span>
+</span><span id="TextMatch-129"><a href="#TextMatch-129"><span class="linenos">129</span></a><span class="sd">        query (str): Query value when this match was retained.</span>
+</span><span id="TextMatch-130"><a href="#TextMatch-130"><span class="linenos">130</span></a><span class="sd">        line_number (int): One-based starting line, after universal-newline decoding.</span>
+</span><span id="TextMatch-131"><a href="#TextMatch-131"><span class="linenos">131</span></a><span class="sd">        line_content (str): Bounded, stripped line preview, possibly with ellipses.</span>
+</span><span id="TextMatch-132"><a href="#TextMatch-132"><span class="linenos">132</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="TextMatch-133"><a href="#TextMatch-133"><span class="linenos">133</span></a>
+</span><span id="TextMatch-134"><a href="#TextMatch-134"><span class="linenos">134</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Path</span>
+</span><span id="TextMatch-135"><a href="#TextMatch-135"><span class="linenos">135</span></a>    <span class="n">query</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="TextMatch-136"><a href="#TextMatch-136"><span class="linenos">136</span></a>    <span class="n">line_number</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="TextMatch-137"><a href="#TextMatch-137"><span class="linenos">137</span></a>    <span class="n">line_content</span><span class="p">:</span> <span class="nb">str</span>
 </span></pre></div>
 
 
@@ -1110,7 +1149,7 @@ deadline.</li>
                             <div id="TextMatch.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">TextMatch</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">file_path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span>,</span><span class="param">	<span class="n">query</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">line_number</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">line_content</span><span class="p">:</span> <span class="nb">str</span></span>)</span>
+        <span class="name">TextMatch</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">file_path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">_local</span><span class="o">.</span><span class="n">Path</span>,</span><span class="param">	<span class="n">query</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">line_number</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">line_content</span><span class="p">:</span> <span class="nb">str</span></span>)</span>
 
         
     </div>
@@ -1121,7 +1160,7 @@ deadline.</li>
                             </div>
                             <div id="TextMatch.file_path" class="classattr">
                                 <div class="attr variable">
-            <span class="name">file_path</span><span class="annotation">: pathlib.Path</span>
+            <span class="name">file_path</span><span class="annotation">: pathlib._local.Path</span>
 
         
     </div>
@@ -1175,49 +1214,49 @@ deadline.</li>
 
     </div>
     <a class="headerlink" href="#MatchPage"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="MatchPage-136"><a href="#MatchPage-136"><span class="linenos">136</span></a><span class="k">class</span><span class="w"> </span><span class="nc">MatchPage</span><span class="p">(</span><span class="n">Protocol</span><span class="p">):</span>
-</span><span id="MatchPage-137"><a href="#MatchPage-137"><span class="linenos">137</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Accept matches in a bounded page with discardable per-file retry attempts.&quot;&quot;&quot;</span>
-</span><span id="MatchPage-138"><a href="#MatchPage-138"><span class="linenos">138</span></a>
-</span><span id="MatchPage-139"><a href="#MatchPage-139"><span class="linenos">139</span></a>    <span class="nd">@property</span>
-</span><span id="MatchPage-140"><a href="#MatchPage-140"><span class="linenos">140</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">full</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="MatchPage-141"><a href="#MatchPage-141"><span class="linenos">141</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return bool: whether this page has reached its result limit.</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="MatchPage-140"><a href="#MatchPage-140"><span class="linenos">140</span></a><span class="k">class</span><span class="w"> </span><span class="nc">MatchPage</span><span class="p">(</span><span class="n">Protocol</span><span class="p">):</span>
+</span><span id="MatchPage-141"><a href="#MatchPage-141"><span class="linenos">141</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Accept matches in a bounded page with discardable per-file retry attempts.&quot;&quot;&quot;</span>
 </span><span id="MatchPage-142"><a href="#MatchPage-142"><span class="linenos">142</span></a>
-</span><span id="MatchPage-143"><a href="#MatchPage-143"><span class="linenos">143</span></a><span class="sd">        Returns:</span>
-</span><span id="MatchPage-144"><a href="#MatchPage-144"><span class="linenos">144</span></a><span class="sd">            bool: Whether this bounded page has reached its configured result limit.</span>
-</span><span id="MatchPage-145"><a href="#MatchPage-145"><span class="linenos">145</span></a><span class="sd">        &quot;&quot;&quot;</span>
-</span><span id="MatchPage-146"><a href="#MatchPage-146"><span class="linenos">146</span></a>        <span class="o">...</span>
-</span><span id="MatchPage-147"><a href="#MatchPage-147"><span class="linenos">147</span></a>
-</span><span id="MatchPage-148"><a href="#MatchPage-148"><span class="linenos">148</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">add</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">result</span><span class="p">:</span> <span class="n">TextMatch</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="MatchPage-149"><a href="#MatchPage-149"><span class="linenos">149</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Consume a TextMatch, respecting offset/limit; return None.</span>
-</span><span id="MatchPage-150"><a href="#MatchPage-150"><span class="linenos">150</span></a>
-</span><span id="MatchPage-151"><a href="#MatchPage-151"><span class="linenos">151</span></a><span class="sd">        Args:</span>
-</span><span id="MatchPage-152"><a href="#MatchPage-152"><span class="linenos">152</span></a><span class="sd">            result (TextMatch): Match or value to consume according to this bounded page&#39;s offset/limit.</span>
-</span><span id="MatchPage-153"><a href="#MatchPage-153"><span class="linenos">153</span></a>
-</span><span id="MatchPage-154"><a href="#MatchPage-154"><span class="linenos">154</span></a><span class="sd">        Returns:</span>
-</span><span id="MatchPage-155"><a href="#MatchPage-155"><span class="linenos">155</span></a><span class="sd">            None: No return value.</span>
-</span><span id="MatchPage-156"><a href="#MatchPage-156"><span class="linenos">156</span></a><span class="sd">        &quot;&quot;&quot;</span>
-</span><span id="MatchPage-157"><a href="#MatchPage-157"><span class="linenos">157</span></a>        <span class="o">...</span>
-</span><span id="MatchPage-158"><a href="#MatchPage-158"><span class="linenos">158</span></a>
-</span><span id="MatchPage-159"><a href="#MatchPage-159"><span class="linenos">159</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">fork</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
-</span><span id="MatchPage-160"><a href="#MatchPage-160"><span class="linenos">160</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return an isolated attempt of the same page implementation.</span>
-</span><span id="MatchPage-161"><a href="#MatchPage-161"><span class="linenos">161</span></a>
-</span><span id="MatchPage-162"><a href="#MatchPage-162"><span class="linenos">162</span></a><span class="sd">        Returns:</span>
-</span><span id="MatchPage-163"><a href="#MatchPage-163"><span class="linenos">163</span></a><span class="sd">            Self: Independent attempt with the remaining offset and capacity; its results can be discarded</span>
-</span><span id="MatchPage-164"><a href="#MatchPage-164"><span class="linenos">164</span></a><span class="sd">                without mutating the parent.</span>
-</span><span id="MatchPage-165"><a href="#MatchPage-165"><span class="linenos">165</span></a><span class="sd">        &quot;&quot;&quot;</span>
-</span><span id="MatchPage-166"><a href="#MatchPage-166"><span class="linenos">166</span></a>        <span class="o">...</span>
-</span><span id="MatchPage-167"><a href="#MatchPage-167"><span class="linenos">167</span></a>
-</span><span id="MatchPage-168"><a href="#MatchPage-168"><span class="linenos">168</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">commit</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">child</span><span class="p">:</span> <span class="n">Self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="MatchPage-169"><a href="#MatchPage-169"><span class="linenos">169</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Merge a completed child of this page implementation; return None.</span>
-</span><span id="MatchPage-170"><a href="#MatchPage-170"><span class="linenos">170</span></a>
-</span><span id="MatchPage-171"><a href="#MatchPage-171"><span class="linenos">171</span></a><span class="sd">        Args:</span>
-</span><span id="MatchPage-172"><a href="#MatchPage-172"><span class="linenos">172</span></a><span class="sd">            child (Self): Successful isolated result-page attempt whose matches and consumed offset are</span>
-</span><span id="MatchPage-173"><a href="#MatchPage-173"><span class="linenos">173</span></a><span class="sd">                committed.</span>
+</span><span id="MatchPage-143"><a href="#MatchPage-143"><span class="linenos">143</span></a>    <span class="nd">@property</span>
+</span><span id="MatchPage-144"><a href="#MatchPage-144"><span class="linenos">144</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">full</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+</span><span id="MatchPage-145"><a href="#MatchPage-145"><span class="linenos">145</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return bool: whether this page has reached its result limit.</span>
+</span><span id="MatchPage-146"><a href="#MatchPage-146"><span class="linenos">146</span></a>
+</span><span id="MatchPage-147"><a href="#MatchPage-147"><span class="linenos">147</span></a><span class="sd">        Returns:</span>
+</span><span id="MatchPage-148"><a href="#MatchPage-148"><span class="linenos">148</span></a><span class="sd">            bool: Whether this bounded page has reached its configured result limit.</span>
+</span><span id="MatchPage-149"><a href="#MatchPage-149"><span class="linenos">149</span></a><span class="sd">        &quot;&quot;&quot;</span>
+</span><span id="MatchPage-150"><a href="#MatchPage-150"><span class="linenos">150</span></a>        <span class="o">...</span>
+</span><span id="MatchPage-151"><a href="#MatchPage-151"><span class="linenos">151</span></a>
+</span><span id="MatchPage-152"><a href="#MatchPage-152"><span class="linenos">152</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">add</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">result</span><span class="p">:</span> <span class="n">TextMatch</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="MatchPage-153"><a href="#MatchPage-153"><span class="linenos">153</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Consume a TextMatch, respecting offset/limit; return None.</span>
+</span><span id="MatchPage-154"><a href="#MatchPage-154"><span class="linenos">154</span></a>
+</span><span id="MatchPage-155"><a href="#MatchPage-155"><span class="linenos">155</span></a><span class="sd">        Args:</span>
+</span><span id="MatchPage-156"><a href="#MatchPage-156"><span class="linenos">156</span></a><span class="sd">            result (TextMatch): Match or value to consume according to this bounded page&#39;s offset/limit.</span>
+</span><span id="MatchPage-157"><a href="#MatchPage-157"><span class="linenos">157</span></a>
+</span><span id="MatchPage-158"><a href="#MatchPage-158"><span class="linenos">158</span></a><span class="sd">        Returns:</span>
+</span><span id="MatchPage-159"><a href="#MatchPage-159"><span class="linenos">159</span></a><span class="sd">            None: No return value.</span>
+</span><span id="MatchPage-160"><a href="#MatchPage-160"><span class="linenos">160</span></a><span class="sd">        &quot;&quot;&quot;</span>
+</span><span id="MatchPage-161"><a href="#MatchPage-161"><span class="linenos">161</span></a>        <span class="o">...</span>
+</span><span id="MatchPage-162"><a href="#MatchPage-162"><span class="linenos">162</span></a>
+</span><span id="MatchPage-163"><a href="#MatchPage-163"><span class="linenos">163</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">fork</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="MatchPage-164"><a href="#MatchPage-164"><span class="linenos">164</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return an isolated attempt of the same page implementation.</span>
+</span><span id="MatchPage-165"><a href="#MatchPage-165"><span class="linenos">165</span></a>
+</span><span id="MatchPage-166"><a href="#MatchPage-166"><span class="linenos">166</span></a><span class="sd">        Returns:</span>
+</span><span id="MatchPage-167"><a href="#MatchPage-167"><span class="linenos">167</span></a><span class="sd">            Self: Independent attempt with the remaining offset and capacity; its results can be discarded</span>
+</span><span id="MatchPage-168"><a href="#MatchPage-168"><span class="linenos">168</span></a><span class="sd">                without mutating the parent.</span>
+</span><span id="MatchPage-169"><a href="#MatchPage-169"><span class="linenos">169</span></a><span class="sd">        &quot;&quot;&quot;</span>
+</span><span id="MatchPage-170"><a href="#MatchPage-170"><span class="linenos">170</span></a>        <span class="o">...</span>
+</span><span id="MatchPage-171"><a href="#MatchPage-171"><span class="linenos">171</span></a>
+</span><span id="MatchPage-172"><a href="#MatchPage-172"><span class="linenos">172</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">commit</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">child</span><span class="p">:</span> <span class="n">Self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="MatchPage-173"><a href="#MatchPage-173"><span class="linenos">173</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Merge a completed child of this page implementation; return None.</span>
 </span><span id="MatchPage-174"><a href="#MatchPage-174"><span class="linenos">174</span></a>
-</span><span id="MatchPage-175"><a href="#MatchPage-175"><span class="linenos">175</span></a><span class="sd">        Returns:</span>
-</span><span id="MatchPage-176"><a href="#MatchPage-176"><span class="linenos">176</span></a><span class="sd">            None: No return value.</span>
-</span><span id="MatchPage-177"><a href="#MatchPage-177"><span class="linenos">177</span></a><span class="sd">        &quot;&quot;&quot;</span>
-</span><span id="MatchPage-178"><a href="#MatchPage-178"><span class="linenos">178</span></a>        <span class="o">...</span>
+</span><span id="MatchPage-175"><a href="#MatchPage-175"><span class="linenos">175</span></a><span class="sd">        Args:</span>
+</span><span id="MatchPage-176"><a href="#MatchPage-176"><span class="linenos">176</span></a><span class="sd">            child (Self): Successful isolated result-page attempt whose matches and consumed offset are</span>
+</span><span id="MatchPage-177"><a href="#MatchPage-177"><span class="linenos">177</span></a><span class="sd">                committed.</span>
+</span><span id="MatchPage-178"><a href="#MatchPage-178"><span class="linenos">178</span></a>
+</span><span id="MatchPage-179"><a href="#MatchPage-179"><span class="linenos">179</span></a><span class="sd">        Returns:</span>
+</span><span id="MatchPage-180"><a href="#MatchPage-180"><span class="linenos">180</span></a><span class="sd">            None: No return value.</span>
+</span><span id="MatchPage-181"><a href="#MatchPage-181"><span class="linenos">181</span></a><span class="sd">        &quot;&quot;&quot;</span>
+</span><span id="MatchPage-182"><a href="#MatchPage-182"><span class="linenos">182</span></a>        <span class="o">...</span>
 </span></pre></div>
 
 
@@ -1235,33 +1274,33 @@ deadline.</li>
 
     </div>
     <a class="headerlink" href="#MatchPage.__init__"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="MatchPage.__init__-1710"><a href="#MatchPage.__init__-1710"><span class="linenos">1710</span></a><span class="k">def</span><span class="w"> </span><span class="nf">_no_init_or_replace_init</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
-</span><span id="MatchPage.__init__-1711"><a href="#MatchPage.__init__-1711"><span class="linenos">1711</span></a>    <span class="bp">cls</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
-</span><span id="MatchPage.__init__-1712"><a href="#MatchPage.__init__-1712"><span class="linenos">1712</span></a>
-</span><span id="MatchPage.__init__-1713"><a href="#MatchPage.__init__-1713"><span class="linenos">1713</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_is_protocol</span><span class="p">:</span>
-</span><span id="MatchPage.__init__-1714"><a href="#MatchPage.__init__-1714"><span class="linenos">1714</span></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s1">&#39;Protocols cannot be instantiated&#39;</span><span class="p">)</span>
-</span><span id="MatchPage.__init__-1715"><a href="#MatchPage.__init__-1715"><span class="linenos">1715</span></a>
-</span><span id="MatchPage.__init__-1716"><a href="#MatchPage.__init__-1716"><span class="linenos">1716</span></a>    <span class="c1"># Already using a custom `__init__`. No need to calculate correct</span>
-</span><span id="MatchPage.__init__-1717"><a href="#MatchPage.__init__-1717"><span class="linenos">1717</span></a>    <span class="c1"># `__init__` to call. This can lead to RecursionError. See bpo-45121.</span>
-</span><span id="MatchPage.__init__-1718"><a href="#MatchPage.__init__-1718"><span class="linenos">1718</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
-</span><span id="MatchPage.__init__-1719"><a href="#MatchPage.__init__-1719"><span class="linenos">1719</span></a>        <span class="k">return</span>
-</span><span id="MatchPage.__init__-1720"><a href="#MatchPage.__init__-1720"><span class="linenos">1720</span></a>
-</span><span id="MatchPage.__init__-1721"><a href="#MatchPage.__init__-1721"><span class="linenos">1721</span></a>    <span class="c1"># Initially, `__init__` of a protocol subclass is set to `_no_init_or_replace_init`.</span>
-</span><span id="MatchPage.__init__-1722"><a href="#MatchPage.__init__-1722"><span class="linenos">1722</span></a>    <span class="c1"># The first instantiation of the subclass will call `_no_init_or_replace_init` which</span>
-</span><span id="MatchPage.__init__-1723"><a href="#MatchPage.__init__-1723"><span class="linenos">1723</span></a>    <span class="c1"># searches for a proper new `__init__` in the MRO. The new `__init__`</span>
-</span><span id="MatchPage.__init__-1724"><a href="#MatchPage.__init__-1724"><span class="linenos">1724</span></a>    <span class="c1"># replaces the subclass&#39; old `__init__` (ie `_no_init_or_replace_init`). Subsequent</span>
-</span><span id="MatchPage.__init__-1725"><a href="#MatchPage.__init__-1725"><span class="linenos">1725</span></a>    <span class="c1"># instantiation of the protocol subclass will thus use the new</span>
-</span><span id="MatchPage.__init__-1726"><a href="#MatchPage.__init__-1726"><span class="linenos">1726</span></a>    <span class="c1"># `__init__` and no longer call `_no_init_or_replace_init`.</span>
-</span><span id="MatchPage.__init__-1727"><a href="#MatchPage.__init__-1727"><span class="linenos">1727</span></a>    <span class="k">for</span> <span class="n">base</span> <span class="ow">in</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__mro__</span><span class="p">:</span>
-</span><span id="MatchPage.__init__-1728"><a href="#MatchPage.__init__-1728"><span class="linenos">1728</span></a>        <span class="n">init</span> <span class="o">=</span> <span class="n">base</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">&#39;__init__&#39;</span><span class="p">,</span> <span class="n">_no_init_or_replace_init</span><span class="p">)</span>
-</span><span id="MatchPage.__init__-1729"><a href="#MatchPage.__init__-1729"><span class="linenos">1729</span></a>        <span class="k">if</span> <span class="n">init</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
-</span><span id="MatchPage.__init__-1730"><a href="#MatchPage.__init__-1730"><span class="linenos">1730</span></a>            <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="n">init</span>
-</span><span id="MatchPage.__init__-1731"><a href="#MatchPage.__init__-1731"><span class="linenos">1731</span></a>            <span class="k">break</span>
-</span><span id="MatchPage.__init__-1732"><a href="#MatchPage.__init__-1732"><span class="linenos">1732</span></a>    <span class="k">else</span><span class="p">:</span>
-</span><span id="MatchPage.__init__-1733"><a href="#MatchPage.__init__-1733"><span class="linenos">1733</span></a>        <span class="c1"># should not happen</span>
-</span><span id="MatchPage.__init__-1734"><a href="#MatchPage.__init__-1734"><span class="linenos">1734</span></a>        <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="nb">object</span><span class="o">.</span><span class="fm">__init__</span>
-</span><span id="MatchPage.__init__-1735"><a href="#MatchPage.__init__-1735"><span class="linenos">1735</span></a>
-</span><span id="MatchPage.__init__-1736"><a href="#MatchPage.__init__-1736"><span class="linenos">1736</span></a>    <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="MatchPage.__init__-1945"><a href="#MatchPage.__init__-1945"><span class="linenos">1945</span></a><span class="k">def</span><span class="w"> </span><span class="nf">_no_init_or_replace_init</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+</span><span id="MatchPage.__init__-1946"><a href="#MatchPage.__init__-1946"><span class="linenos">1946</span></a>    <span class="bp">cls</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
+</span><span id="MatchPage.__init__-1947"><a href="#MatchPage.__init__-1947"><span class="linenos">1947</span></a>
+</span><span id="MatchPage.__init__-1948"><a href="#MatchPage.__init__-1948"><span class="linenos">1948</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_is_protocol</span><span class="p">:</span>
+</span><span id="MatchPage.__init__-1949"><a href="#MatchPage.__init__-1949"><span class="linenos">1949</span></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s1">&#39;Protocols cannot be instantiated&#39;</span><span class="p">)</span>
+</span><span id="MatchPage.__init__-1950"><a href="#MatchPage.__init__-1950"><span class="linenos">1950</span></a>
+</span><span id="MatchPage.__init__-1951"><a href="#MatchPage.__init__-1951"><span class="linenos">1951</span></a>    <span class="c1"># Already using a custom `__init__`. No need to calculate correct</span>
+</span><span id="MatchPage.__init__-1952"><a href="#MatchPage.__init__-1952"><span class="linenos">1952</span></a>    <span class="c1"># `__init__` to call. This can lead to RecursionError. See bpo-45121.</span>
+</span><span id="MatchPage.__init__-1953"><a href="#MatchPage.__init__-1953"><span class="linenos">1953</span></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
+</span><span id="MatchPage.__init__-1954"><a href="#MatchPage.__init__-1954"><span class="linenos">1954</span></a>        <span class="k">return</span>
+</span><span id="MatchPage.__init__-1955"><a href="#MatchPage.__init__-1955"><span class="linenos">1955</span></a>
+</span><span id="MatchPage.__init__-1956"><a href="#MatchPage.__init__-1956"><span class="linenos">1956</span></a>    <span class="c1"># Initially, `__init__` of a protocol subclass is set to `_no_init_or_replace_init`.</span>
+</span><span id="MatchPage.__init__-1957"><a href="#MatchPage.__init__-1957"><span class="linenos">1957</span></a>    <span class="c1"># The first instantiation of the subclass will call `_no_init_or_replace_init` which</span>
+</span><span id="MatchPage.__init__-1958"><a href="#MatchPage.__init__-1958"><span class="linenos">1958</span></a>    <span class="c1"># searches for a proper new `__init__` in the MRO. The new `__init__`</span>
+</span><span id="MatchPage.__init__-1959"><a href="#MatchPage.__init__-1959"><span class="linenos">1959</span></a>    <span class="c1"># replaces the subclass&#39; old `__init__` (ie `_no_init_or_replace_init`). Subsequent</span>
+</span><span id="MatchPage.__init__-1960"><a href="#MatchPage.__init__-1960"><span class="linenos">1960</span></a>    <span class="c1"># instantiation of the protocol subclass will thus use the new</span>
+</span><span id="MatchPage.__init__-1961"><a href="#MatchPage.__init__-1961"><span class="linenos">1961</span></a>    <span class="c1"># `__init__` and no longer call `_no_init_or_replace_init`.</span>
+</span><span id="MatchPage.__init__-1962"><a href="#MatchPage.__init__-1962"><span class="linenos">1962</span></a>    <span class="k">for</span> <span class="n">base</span> <span class="ow">in</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__mro__</span><span class="p">:</span>
+</span><span id="MatchPage.__init__-1963"><a href="#MatchPage.__init__-1963"><span class="linenos">1963</span></a>        <span class="n">init</span> <span class="o">=</span> <span class="n">base</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">&#39;__init__&#39;</span><span class="p">,</span> <span class="n">_no_init_or_replace_init</span><span class="p">)</span>
+</span><span id="MatchPage.__init__-1964"><a href="#MatchPage.__init__-1964"><span class="linenos">1964</span></a>        <span class="k">if</span> <span class="n">init</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_no_init_or_replace_init</span><span class="p">:</span>
+</span><span id="MatchPage.__init__-1965"><a href="#MatchPage.__init__-1965"><span class="linenos">1965</span></a>            <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="n">init</span>
+</span><span id="MatchPage.__init__-1966"><a href="#MatchPage.__init__-1966"><span class="linenos">1966</span></a>            <span class="k">break</span>
+</span><span id="MatchPage.__init__-1967"><a href="#MatchPage.__init__-1967"><span class="linenos">1967</span></a>    <span class="k">else</span><span class="p">:</span>
+</span><span id="MatchPage.__init__-1968"><a href="#MatchPage.__init__-1968"><span class="linenos">1968</span></a>        <span class="c1"># should not happen</span>
+</span><span id="MatchPage.__init__-1969"><a href="#MatchPage.__init__-1969"><span class="linenos">1969</span></a>        <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span> <span class="o">=</span> <span class="nb">object</span><span class="o">.</span><span class="fm">__init__</span>
+</span><span id="MatchPage.__init__-1970"><a href="#MatchPage.__init__-1970"><span class="linenos">1970</span></a>
+</span><span id="MatchPage.__init__-1971"><a href="#MatchPage.__init__-1971"><span class="linenos">1971</span></a>    <span class="bp">cls</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 </span></pre></div>
 
 
@@ -1277,14 +1316,14 @@ deadline.</li>
 
     </div>
     <a class="headerlink" href="#MatchPage.full"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="MatchPage.full-139"><a href="#MatchPage.full-139"><span class="linenos">139</span></a>    <span class="nd">@property</span>
-</span><span id="MatchPage.full-140"><a href="#MatchPage.full-140"><span class="linenos">140</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">full</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="MatchPage.full-141"><a href="#MatchPage.full-141"><span class="linenos">141</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return bool: whether this page has reached its result limit.</span>
-</span><span id="MatchPage.full-142"><a href="#MatchPage.full-142"><span class="linenos">142</span></a>
-</span><span id="MatchPage.full-143"><a href="#MatchPage.full-143"><span class="linenos">143</span></a><span class="sd">        Returns:</span>
-</span><span id="MatchPage.full-144"><a href="#MatchPage.full-144"><span class="linenos">144</span></a><span class="sd">            bool: Whether this bounded page has reached its configured result limit.</span>
-</span><span id="MatchPage.full-145"><a href="#MatchPage.full-145"><span class="linenos">145</span></a><span class="sd">        &quot;&quot;&quot;</span>
-</span><span id="MatchPage.full-146"><a href="#MatchPage.full-146"><span class="linenos">146</span></a>        <span class="o">...</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="MatchPage.full-143"><a href="#MatchPage.full-143"><span class="linenos">143</span></a>    <span class="nd">@property</span>
+</span><span id="MatchPage.full-144"><a href="#MatchPage.full-144"><span class="linenos">144</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">full</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+</span><span id="MatchPage.full-145"><a href="#MatchPage.full-145"><span class="linenos">145</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return bool: whether this page has reached its result limit.</span>
+</span><span id="MatchPage.full-146"><a href="#MatchPage.full-146"><span class="linenos">146</span></a>
+</span><span id="MatchPage.full-147"><a href="#MatchPage.full-147"><span class="linenos">147</span></a><span class="sd">        Returns:</span>
+</span><span id="MatchPage.full-148"><a href="#MatchPage.full-148"><span class="linenos">148</span></a><span class="sd">            bool: Whether this bounded page has reached its configured result limit.</span>
+</span><span id="MatchPage.full-149"><a href="#MatchPage.full-149"><span class="linenos">149</span></a><span class="sd">        &quot;&quot;&quot;</span>
+</span><span id="MatchPage.full-150"><a href="#MatchPage.full-150"><span class="linenos">150</span></a>        <span class="o">...</span>
 </span></pre></div>
 
 
@@ -1310,16 +1349,16 @@ deadline.</li>
 
     </div>
     <a class="headerlink" href="#MatchPage.add"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="MatchPage.add-148"><a href="#MatchPage.add-148"><span class="linenos">148</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">add</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">result</span><span class="p">:</span> <span class="n">TextMatch</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="MatchPage.add-149"><a href="#MatchPage.add-149"><span class="linenos">149</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Consume a TextMatch, respecting offset/limit; return None.</span>
-</span><span id="MatchPage.add-150"><a href="#MatchPage.add-150"><span class="linenos">150</span></a>
-</span><span id="MatchPage.add-151"><a href="#MatchPage.add-151"><span class="linenos">151</span></a><span class="sd">        Args:</span>
-</span><span id="MatchPage.add-152"><a href="#MatchPage.add-152"><span class="linenos">152</span></a><span class="sd">            result (TextMatch): Match or value to consume according to this bounded page&#39;s offset/limit.</span>
-</span><span id="MatchPage.add-153"><a href="#MatchPage.add-153"><span class="linenos">153</span></a>
-</span><span id="MatchPage.add-154"><a href="#MatchPage.add-154"><span class="linenos">154</span></a><span class="sd">        Returns:</span>
-</span><span id="MatchPage.add-155"><a href="#MatchPage.add-155"><span class="linenos">155</span></a><span class="sd">            None: No return value.</span>
-</span><span id="MatchPage.add-156"><a href="#MatchPage.add-156"><span class="linenos">156</span></a><span class="sd">        &quot;&quot;&quot;</span>
-</span><span id="MatchPage.add-157"><a href="#MatchPage.add-157"><span class="linenos">157</span></a>        <span class="o">...</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="MatchPage.add-152"><a href="#MatchPage.add-152"><span class="linenos">152</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">add</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">result</span><span class="p">:</span> <span class="n">TextMatch</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="MatchPage.add-153"><a href="#MatchPage.add-153"><span class="linenos">153</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Consume a TextMatch, respecting offset/limit; return None.</span>
+</span><span id="MatchPage.add-154"><a href="#MatchPage.add-154"><span class="linenos">154</span></a>
+</span><span id="MatchPage.add-155"><a href="#MatchPage.add-155"><span class="linenos">155</span></a><span class="sd">        Args:</span>
+</span><span id="MatchPage.add-156"><a href="#MatchPage.add-156"><span class="linenos">156</span></a><span class="sd">            result (TextMatch): Match or value to consume according to this bounded page&#39;s offset/limit.</span>
+</span><span id="MatchPage.add-157"><a href="#MatchPage.add-157"><span class="linenos">157</span></a>
+</span><span id="MatchPage.add-158"><a href="#MatchPage.add-158"><span class="linenos">158</span></a><span class="sd">        Returns:</span>
+</span><span id="MatchPage.add-159"><a href="#MatchPage.add-159"><span class="linenos">159</span></a><span class="sd">            None: No return value.</span>
+</span><span id="MatchPage.add-160"><a href="#MatchPage.add-160"><span class="linenos">160</span></a><span class="sd">        &quot;&quot;&quot;</span>
+</span><span id="MatchPage.add-161"><a href="#MatchPage.add-161"><span class="linenos">161</span></a>        <span class="o">...</span>
 </span></pre></div>
 
 
@@ -1351,14 +1390,14 @@ deadline.</li>
 
     </div>
     <a class="headerlink" href="#MatchPage.fork"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="MatchPage.fork-159"><a href="#MatchPage.fork-159"><span class="linenos">159</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">fork</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
-</span><span id="MatchPage.fork-160"><a href="#MatchPage.fork-160"><span class="linenos">160</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return an isolated attempt of the same page implementation.</span>
-</span><span id="MatchPage.fork-161"><a href="#MatchPage.fork-161"><span class="linenos">161</span></a>
-</span><span id="MatchPage.fork-162"><a href="#MatchPage.fork-162"><span class="linenos">162</span></a><span class="sd">        Returns:</span>
-</span><span id="MatchPage.fork-163"><a href="#MatchPage.fork-163"><span class="linenos">163</span></a><span class="sd">            Self: Independent attempt with the remaining offset and capacity; its results can be discarded</span>
-</span><span id="MatchPage.fork-164"><a href="#MatchPage.fork-164"><span class="linenos">164</span></a><span class="sd">                without mutating the parent.</span>
-</span><span id="MatchPage.fork-165"><a href="#MatchPage.fork-165"><span class="linenos">165</span></a><span class="sd">        &quot;&quot;&quot;</span>
-</span><span id="MatchPage.fork-166"><a href="#MatchPage.fork-166"><span class="linenos">166</span></a>        <span class="o">...</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="MatchPage.fork-163"><a href="#MatchPage.fork-163"><span class="linenos">163</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">fork</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="MatchPage.fork-164"><a href="#MatchPage.fork-164"><span class="linenos">164</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return an isolated attempt of the same page implementation.</span>
+</span><span id="MatchPage.fork-165"><a href="#MatchPage.fork-165"><span class="linenos">165</span></a>
+</span><span id="MatchPage.fork-166"><a href="#MatchPage.fork-166"><span class="linenos">166</span></a><span class="sd">        Returns:</span>
+</span><span id="MatchPage.fork-167"><a href="#MatchPage.fork-167"><span class="linenos">167</span></a><span class="sd">            Self: Independent attempt with the remaining offset and capacity; its results can be discarded</span>
+</span><span id="MatchPage.fork-168"><a href="#MatchPage.fork-168"><span class="linenos">168</span></a><span class="sd">                without mutating the parent.</span>
+</span><span id="MatchPage.fork-169"><a href="#MatchPage.fork-169"><span class="linenos">169</span></a><span class="sd">        &quot;&quot;&quot;</span>
+</span><span id="MatchPage.fork-170"><a href="#MatchPage.fork-170"><span class="linenos">170</span></a>        <span class="o">...</span>
 </span></pre></div>
 
 
@@ -1385,17 +1424,17 @@ deadline.</li>
 
     </div>
     <a class="headerlink" href="#MatchPage.commit"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="MatchPage.commit-168"><a href="#MatchPage.commit-168"><span class="linenos">168</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">commit</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">child</span><span class="p">:</span> <span class="n">Self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="MatchPage.commit-169"><a href="#MatchPage.commit-169"><span class="linenos">169</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Merge a completed child of this page implementation; return None.</span>
-</span><span id="MatchPage.commit-170"><a href="#MatchPage.commit-170"><span class="linenos">170</span></a>
-</span><span id="MatchPage.commit-171"><a href="#MatchPage.commit-171"><span class="linenos">171</span></a><span class="sd">        Args:</span>
-</span><span id="MatchPage.commit-172"><a href="#MatchPage.commit-172"><span class="linenos">172</span></a><span class="sd">            child (Self): Successful isolated result-page attempt whose matches and consumed offset are</span>
-</span><span id="MatchPage.commit-173"><a href="#MatchPage.commit-173"><span class="linenos">173</span></a><span class="sd">                committed.</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="MatchPage.commit-172"><a href="#MatchPage.commit-172"><span class="linenos">172</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">commit</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">child</span><span class="p">:</span> <span class="n">Self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="MatchPage.commit-173"><a href="#MatchPage.commit-173"><span class="linenos">173</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Merge a completed child of this page implementation; return None.</span>
 </span><span id="MatchPage.commit-174"><a href="#MatchPage.commit-174"><span class="linenos">174</span></a>
-</span><span id="MatchPage.commit-175"><a href="#MatchPage.commit-175"><span class="linenos">175</span></a><span class="sd">        Returns:</span>
-</span><span id="MatchPage.commit-176"><a href="#MatchPage.commit-176"><span class="linenos">176</span></a><span class="sd">            None: No return value.</span>
-</span><span id="MatchPage.commit-177"><a href="#MatchPage.commit-177"><span class="linenos">177</span></a><span class="sd">        &quot;&quot;&quot;</span>
-</span><span id="MatchPage.commit-178"><a href="#MatchPage.commit-178"><span class="linenos">178</span></a>        <span class="o">...</span>
+</span><span id="MatchPage.commit-175"><a href="#MatchPage.commit-175"><span class="linenos">175</span></a><span class="sd">        Args:</span>
+</span><span id="MatchPage.commit-176"><a href="#MatchPage.commit-176"><span class="linenos">176</span></a><span class="sd">            child (Self): Successful isolated result-page attempt whose matches and consumed offset are</span>
+</span><span id="MatchPage.commit-177"><a href="#MatchPage.commit-177"><span class="linenos">177</span></a><span class="sd">                committed.</span>
+</span><span id="MatchPage.commit-178"><a href="#MatchPage.commit-178"><span class="linenos">178</span></a>
+</span><span id="MatchPage.commit-179"><a href="#MatchPage.commit-179"><span class="linenos">179</span></a><span class="sd">        Returns:</span>
+</span><span id="MatchPage.commit-180"><a href="#MatchPage.commit-180"><span class="linenos">180</span></a><span class="sd">            None: No return value.</span>
+</span><span id="MatchPage.commit-181"><a href="#MatchPage.commit-181"><span class="linenos">181</span></a><span class="sd">        &quot;&quot;&quot;</span>
+</span><span id="MatchPage.commit-182"><a href="#MatchPage.commit-182"><span class="linenos">182</span></a>        <span class="o">...</span>
 </span></pre></div>
 
 
