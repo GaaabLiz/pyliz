@@ -292,3 +292,36 @@ def _iter_entries_strict(
                     pending.append(path)
                 elif stat.S_ISREG(mode):
                     yield path, entry_stat
+
+
+def tree_size_bytes(source: Path) -> int:
+    """Count source file bytes for progress, propagating walk and stat failures.
+
+    Args:
+        source (Path): Source file or directory whose contents or metadata are read.
+
+    Returns:
+        int: Sum of file byte sizes used as a progress estimate; scanning errors are not ignored.
+    """
+
+    def raise_walk_error(error: OSError) -> None:
+        """Propagate a walk failure instead of treating an incomplete scan as success.
+
+        Args:
+            error (OSError): Original failure to propagate or preserve as the cause of a rollback failure.
+
+        Returns:
+            None: No return value.
+        """
+        raise error
+
+    total = 0
+
+    # os.walk does not descend into symlink directories unless asked.
+    for current, directories, files in os.walk(source, onerror=raise_walk_error):
+        directories[:] = [name for name in directories if not (Path(current) / name).is_symlink() and not is_excluded_source_entry(Path(current) / name)]
+        for name in files:
+            path = Path(current) / name
+            if not is_excluded_source_entry(path):
+                total += path.stat().st_size
+    return total

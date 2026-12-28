@@ -1,12 +1,11 @@
 """Explicit remote catalogue identity and availability policy."""
 
-import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
-from pylizlib.core.os.filesystem.mounts import get_mount_identity
+from pylizlib.core.os.filesystem.mounts import get_mount_identity, network_share_key
 from pylizlib.core.os.snap.serializer import SnapshotSerializer
 from pylizlib.core.os.snap.storage.client_state import stable_identity
 from pylizlib.core.os.snap.storage.coordination import catalogue_access
@@ -31,26 +30,6 @@ class RemoteCatalogueMismatch(RemoteCatalogueError):
 
 class RemoteIdentityUnavailable(RemoteCatalogueError):
     """The host cannot establish the mount identity."""
-
-
-def _share_key(filesystem: str, source: str) -> tuple[str, str]:
-    """Normalize native SMB mount spelling while retaining the share path.
-
-    Args:
-        filesystem (str): Native filesystem label returned by the host.
-        source (str): Device or server/share string reported by the mount table.
-
-    Returns:
-        tuple[str, str]: Normalized protocol and source used for identity comparison.
-    """
-    filesystem = filesystem.casefold()
-    if filesystem in {"smb", "smbfs", "cifs"}:
-        source = source.replace("\\", "/").rstrip("/")
-        source = re.sub(r"^//[^/]*@", "//", source)
-        return "smb", source.casefold()
-    if filesystem in {"nfs", "nfs4"}:
-        return "nfs", source.rstrip("/")
-    return filesystem, source
 
 
 @dataclass(frozen=True)
@@ -116,7 +95,7 @@ class RemoteCatalogueIdentity:
             observed = get_mount_identity(root)
         except (OSError, subprocess.SubprocessError) as error:
             raise RemoteIdentityUnavailable(f"Cannot identify the share for '{root}'.") from error
-        if _share_key(observed.filesystem, observed.source) != _share_key(self.filesystem, self.source):
+        if network_share_key(observed.filesystem, observed.source) != network_share_key(self.filesystem, self.source):
             raise RemoteShareMismatch(f"Expected {self.filesystem} share '{self.source}' at '{root}'.")
 
     def verify(self, root: Path) -> None:

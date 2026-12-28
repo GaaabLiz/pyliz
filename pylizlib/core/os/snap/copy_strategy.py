@@ -14,7 +14,7 @@ from typing import ContextManager
 
 from pylizlib.core.os.filesystem.fingerprints import fingerprint_tree
 from pylizlib.core.os.filesystem.metadata import TreeMetadataCopier, copy_extended_attributes, copy_posix_owner_group
-from pylizlib.core.os.filesystem.tree import is_excluded_source_entry
+from pylizlib.core.os.filesystem.tree import is_excluded_source_entry, tree_size_bytes
 from pylizlib.core.os.snap.callbacks import CopyProgressCallback, MessageCallback
 from pylizlib.core.os.snap.callbacks import CopyProgressCallback as ProgressCallback
 from pylizlib.core.os.snap.copying.session import _FileCopySession
@@ -218,38 +218,7 @@ class SequentialFileCopyStrategy(DirectoryCopyStrategy):
             raise
         return destination
 
-    @staticmethod
-    def _total_bytes(source: Path) -> int:
-        """Count source file bytes for progress, propagating walk and stat failures.
-
-        Args:
-            source (Path): Source file or directory whose contents or metadata are read.
-
-        Returns:
-            int: Sum of file byte sizes used as a progress estimate; scanning errors are not ignored.
-        """
-
-        def raise_walk_error(error: OSError) -> None:
-            """Propagate a walk failure instead of treating an incomplete scan as success.
-
-            Args:
-                error (OSError): Original failure to propagate or preserve as the cause of a rollback failure.
-
-            Returns:
-                None: No return value.
-            """
-            raise error
-
-        total = 0
-
-        # os.walk does not descend into symlink directories unless asked.
-        for current, directories, files in os.walk(source, onerror=raise_walk_error):
-            directories[:] = [name for name in directories if not (Path(current) / name).is_symlink() and not is_excluded_source_entry(Path(current) / name)]
-            for name in files:
-                path = Path(current) / name
-                if not is_excluded_source_entry(path):
-                    total += path.stat().st_size
-        return total
+    _total_bytes = staticmethod(tree_size_bytes)
 
 
 class VerifiedFileCopyStrategy(DirectoryCopyStrategy):

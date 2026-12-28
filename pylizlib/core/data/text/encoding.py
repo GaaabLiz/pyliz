@@ -148,3 +148,24 @@ class EncodingDetector:
             return False
         printable = sum(character.isprintable() or character in "\r\n\t\f" for character in decoded)
         return printable / len(decoded) < 0.65
+
+
+def decode_text_or_none(contents: bytes) -> str | None:
+    """Decode plain text using the same binary detection as text search.
+
+    Args:
+        contents (bytes): Complete file bytes.
+
+    Returns:
+        str | None: Decoded text, or None when a text interpretation is unsafe.
+    """
+    detector = EncodingDetector()
+    decision = detector.detect_sample(contents)
+    if not decision.binary:
+        try:
+            text = contents.decode(decision.encoding)
+        except UnicodeDecodeError:
+            return None
+        if not detector.looks_binary(contents, text, allow_nul=decision.encoding.startswith(("utf-16", "utf-32"))):
+            return text
+    return None

@@ -285,6 +285,18 @@ class AtomicFile:
         return stat.S_ISDIR(current.st_mode) and not is_link_or_junction(path.parent) and os.path.samestat(expected, current)
 
     @classmethod
+    def before_replace(cls, source: Path, destination: Path) -> None:
+        """Allow subclasses to reject publication before each sibling replacement.
+
+        Args:
+            source (Path): Staged sibling.
+            destination (Path): Target including previous-version sidecars.
+
+        Returns:
+            None: Raise to abort the replacement.
+        """
+
+    @classmethod
     def _replace_sibling(cls, source: Path, destination: Path, expected_parent: os.stat_result) -> None:
         """Replace a sibling using a checked parent descriptor where supported.
 
@@ -300,6 +312,7 @@ class AtomicFile:
             ValueError: If the parent identity changed before publication.
             OSError: If checking, replacing or closing the parent descriptor fails.
         """
+        cls.before_replace(source, destination)
         if not cls._same_parent(destination, expected_parent):
             raise ValueError(f"{cls.path_label} directory '{destination.parent}' changed before publication.")
 

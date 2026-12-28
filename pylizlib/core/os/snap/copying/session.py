@@ -1,10 +1,10 @@
 """Per-call copy counters and captured integrity records."""
 
-import hashlib
 import os
 import shutil
 from pathlib import Path
 
+from pylizlib.core.os.filesystem.copying import copy_file_with_sha256
 from pylizlib.core.os.snap.callbacks import CopyProgressCallback as ProgressCallback
 from pylizlib.core.os.snap.callbacks import MessageCallback
 from pylizlib.core.os.snap.integrity import IntegrityManifest
@@ -78,17 +78,10 @@ class _FileCopySession:
         if self.message_callback:
             self.message_callback(f"Copia in corso: {Path(src).name}")
         if self.capture_integrity:
-            digest = hashlib.sha256()
-            file_size = 0
-            with open(src, "rb") as source_file, open(dst, "xb") as destination_file:
-                for chunk in iter(lambda: source_file.read(1024 * 1024), b""):
-                    destination_file.write(chunk)
-                    digest.update(chunk)
-                    file_size += len(chunk)
-            shutil.copystat(src, dst, follow_symlinks=follow_symlinks)
+            file_size, digest = copy_file_with_sha256(src, dst, follow_symlinks=follow_symlinks)
             relative_path = Path(dst).relative_to(self.destination).as_posix()
             assert self.observed is not None
-            self.observed[relative_path] = {"type": "file", "size": file_size, "sha256": digest.hexdigest()}
+            self.observed[relative_path] = {"type": "file", "size": file_size, "sha256": digest}
             result = dst
         else:
             result = shutil.copy2(src, dst, follow_symlinks=follow_symlinks)

@@ -14,7 +14,9 @@ from pylizlib.core.data.text.models import TimedPattern
 from pylizlib.core.data.text.results import ResultPage
 from pylizlib.core.data.text.search import TextFileSearcher
 from pylizlib.core.log.pylizLogger import logger
+from pylizlib.core.os.filesystem.entries import is_hidden_entry as _is_hidden_entry
 from pylizlib.core.os.filesystem.tree import iter_tree_entry_stats_strict
+from pylizlib.core.os.paths.lexical import matches_extension
 from pylizlib.core.os.snap.callbacks import SnapshotProgressCallback
 from pylizlib.core.os.snap.domain import Snapshot
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
@@ -182,51 +184,6 @@ def _snapshot_relative_path(snapshot: Snapshot, snapshot_path: Path, file_path: 
     return file_path.relative_to(snapshot_path).as_posix()
 
 
-def _matches_extension(file_path: Path, extensions: list[str]) -> bool:
-    """Apply a case-insensitive suffix filter, including compound suffixes.
-
-    Args:
-        file_path (Path): Native candidate file path to filter, inspect or search.
-        extensions (list[str]): Suffix filters, case-insensitive, with optional leading dots and compound
-            suffixes; empty searches all files.
-
-    Returns:
-        bool: Whether the path matches the enabled suffix filters.
-    """
-    if not extensions:
-        return True
-    normalized = [extension.casefold() if extension.startswith(".") else f".{extension.casefold()}" for extension in extensions]
-    name = file_path.name.casefold()
-    return any(name.endswith(extension) for extension in normalized if extension != ".")
-
-
-def _is_hidden_entry(path: Path, info: os.stat_result | None = None) -> bool:
-    """Detect dot-prefixed and platform-hidden entries without following links.
-
-    Args:
-        path (Path): Entry being considered for snapshot search.
-        info (os.stat_result | None): Non-following metadata already collected by strict traversal.
-
-    Returns:
-        bool: Whether the entry uses a platform convention for hidden files or folders.
-    """
-    if path.name.startswith("."):
-        return True
-    if info is None:
-        if not hasattr(stat, "UF_HIDDEN") and not hasattr(stat, "FILE_ATTRIBUTE_HIDDEN"):
-            return False
-        try:
-            info = path.lstat()
-        except OSError:
-            return False
-
-    hidden_attribute = getattr(stat, "FILE_ATTRIBUTE_HIDDEN", 0x2)
-    if getattr(info, "st_file_attributes", 0) & hidden_attribute:
-        return True
-    hidden_flag = getattr(stat, "UF_HIDDEN", 0)
-    return bool(hidden_flag and getattr(info, "st_flags", 0) & hidden_flag)
-
-
 def _include_search_entry(
     path: Path,
     info: os.stat_result,
@@ -313,7 +270,7 @@ def collect_snapshot_files(
         for index, (file_path, is_file) in enumerate(entries, 1):
             if on_progress and index % 128 == 0 and on_progress(file_path.name, 0, 0) is False:
                 return files_to_search, True
-            if is_file and _matches_extension(file_path, extensions):
+            if is_file and matches_extension(file_path, extensions):
                 files_to_search.append(file_path)
                 if len(files_to_search) >= max_files:
                     return files_to_search, False

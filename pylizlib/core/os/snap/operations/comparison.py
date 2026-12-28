@@ -3,13 +3,12 @@
 import hashlib
 import os
 import platform
-import stat
 from difflib import SequenceMatcher, unified_diff
 from pathlib import Path
 
-from pylizlib.core.data.text.encoding import EncodingDetector
-from pylizlib.core.os.filesystem.atomic import AtomicFile
+from pylizlib.core.data.text.encoding import decode_text_or_none
 from pylizlib.core.os.filesystem.fingerprints import fingerprint_tree
+from pylizlib.core.os.filesystem.reading import read_stable_bytes
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.domain import (
     SnapDirAssociation,
@@ -217,8 +216,8 @@ class SnapshotComparisonService:
         Returns:
             tuple[str, str | None]: SHA-256 digest and decoded text, or None for binary data.
         """
-        contents = self._read_comparison_file(path)
-        return hashlib.sha256(contents).hexdigest(), self._decode_text(contents)
+        contents = read_stable_bytes(path)
+        return hashlib.sha256(contents).hexdigest(), decode_text_or_none(contents)
 
     def _read_text(self, path: Path, digest: str) -> str | None:
         """Decode a diff input after checking that it matches the scanned file.
@@ -233,56 +232,7 @@ class SnapshotComparisonService:
         Raises:
             OSError: The file could not be read or changed since it was scanned.
         """
-        contents = self._read_comparison_file(path)
+        contents = read_stable_bytes(path)
         if hashlib.sha256(contents).hexdigest() != digest:
             raise OSError(f"File '{path}' changed during comparison.")
-        return self._decode_text(contents)
-
-    @staticmethod
-    def _read_comparison_file(path: Path) -> bytes:
-        """Read a complete checked regular file without following links.
-
-        Args:
-            path (Path): File below a validated association root.
-
-        Returns:
-            bytes: Complete file contents.
-
-        Raises:
-            ValueError: The path is linked or is not a regular file.
-            OSError: The file cannot be read or changes while it is being read.
-        """
-        assert_no_link_components(path)
-        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-        with os.fdopen(AtomicFile.open_file(path, flags), "rb") as stream:
-            before = os.fstat(stream.fileno())
-            if not stat.S_ISREG(before.st_mode):
-                raise ValueError(f"File '{path}' is not a regular file.")
-            contents = stream.read()
-            after = os.fstat(stream.fileno())
-            before_state = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
-            after_state = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
-            if before_state != after_state or len(contents) != after.st_size:
-                raise OSError(f"File '{path}' changed during comparison.")
-        return contents
-
-    @staticmethod
-    def _decode_text(contents: bytes) -> str | None:
-        """Decode plain text using the same binary detection as snapshot search.
-
-        Args:
-            contents (bytes): Complete file bytes.
-
-        Returns:
-            str | None: Decoded text, or None when a text interpretation is unsafe.
-        """
-        detector = EncodingDetector()
-        decision = detector.detect_sample(contents)
-        if not decision.binary:
-            try:
-                text = contents.decode(decision.encoding)
-            except UnicodeDecodeError:
-                return None
-            if not detector.looks_binary(contents, text, allow_nul=decision.encoding.startswith(("utf-16", "utf-32"))):
-                return text
-        return None
+        return decode_text_or_none(contents)

@@ -1,5 +1,6 @@
 """Inspect and remove named filesystem entries without following root links."""
 
+import os
 import shutil
 import stat
 from pathlib import Path
@@ -46,3 +47,30 @@ def remove_entry(path: Path) -> None:
         shutil.rmtree(path)
     else:
         path.unlink()
+
+
+def is_hidden_entry(path: Path, info: os.stat_result | None = None) -> bool:
+    """Detect dot-prefixed and platform-hidden entries without following links.
+
+    Args:
+        path (Path): Filesystem entry to inspect.
+        info (os.stat_result | None): Non-following metadata already collected by strict traversal.
+
+    Returns:
+        bool: Whether the entry uses a platform convention for hidden files or folders.
+    """
+    if path.name.startswith("."):
+        return True
+    if info is None:
+        if not hasattr(stat, "UF_HIDDEN") and not hasattr(stat, "FILE_ATTRIBUTE_HIDDEN"):
+            return False
+        try:
+            info = path.lstat()
+        except OSError:
+            return False
+
+    hidden_attribute = getattr(stat, "FILE_ATTRIBUTE_HIDDEN", 0x2)
+    if getattr(info, "st_file_attributes", 0) & hidden_attribute:
+        return True
+    hidden_flag = getattr(stat, "UF_HIDDEN", 0)
+    return bool(hidden_flag and getattr(info, "st_flags", 0) & hidden_flag)

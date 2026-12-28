@@ -128,3 +128,23 @@ def get_mount_identity(path: Path) -> MountIdentity:
     if not candidates:
         raise OSError(f"Cannot identify the filesystem serving '{path}'.")
     return max(enumerate(candidates), key=lambda item: (item[1][0], item[0]))[1][1]
+
+
+def network_share_key(filesystem: str, source: str) -> tuple[str, str]:
+    """Normalize native SMB mount spelling while retaining the share path.
+
+    Args:
+        filesystem (str): Native filesystem label returned by the host.
+        source (str): Device or server/share string reported by the mount table.
+
+    Returns:
+        tuple[str, str]: Normalized protocol and source used for identity comparison.
+    """
+    filesystem = filesystem.casefold()
+    if filesystem in {"smb", "smbfs", "cifs"}:
+        source = source.replace("\\", "/").rstrip("/")
+        source = re.sub(r"^//[^/]*@", "//", source)
+        return "smb", source.casefold()
+    if filesystem in {"nfs", "nfs4"}:
+        return "nfs", source.rstrip("/")
+    return filesystem, source

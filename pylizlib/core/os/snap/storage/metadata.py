@@ -1,7 +1,6 @@
 """Snapshot JSON conversion and protected metadata file access."""
 
 import json
-import os
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime
@@ -48,13 +47,12 @@ class MetadataFile(AtomicFile):
     """
 
     @classmethod
-    def _replace_sibling(cls, source: Path, destination: Path, expected_parent: os.stat_result) -> None:
+    def before_replace(cls, source: Path, destination: Path) -> None:
         """Verify remote catalogue identity immediately before publication.
 
         Args:
             source (Path): Staged sibling containing metadata to publish.
             destination (Path): Live metadata path to replace.
-            expected_parent (os.stat_result): Parent-directory identity validated before staging.
 
         Returns:
             None: The metadata replacement is published with the base durability checks.
@@ -63,7 +61,6 @@ class MetadataFile(AtomicFile):
             OSError: The remote identity changed or metadata publication failed.
         """
         verify_catalogue_publication()
-        super()._replace_sibling(source, destination, expected_parent)
 
     path_label = "Snapshot metadata"
     temporary_label = "Snapshot temporary metadata"

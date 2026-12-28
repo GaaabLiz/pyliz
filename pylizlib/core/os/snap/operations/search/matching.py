@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import regex as regex_engine
 
-from pylizlib.core.data.text.matching import _CasefoldTextIndex
+from pylizlib.core.data.text.matching import contains_casefold
 from pylizlib.core.data.text.models import TimedPattern
 from pylizlib.core.data.text.results import ResultPage
 from pylizlib.core.data.text.search import TextFileSearcher, TextMatch
@@ -229,7 +229,7 @@ def matches_snapshot_filename(
 
     if params.query_type == QueryType.TEXT:
         if params.ignore_case:
-            return _CasefoldTextIndex(text).find(params.query, 0) >= 0
+            return contains_casefold(text, params.query)
         return params.query in text
     if compiled_regex is None:
         return False

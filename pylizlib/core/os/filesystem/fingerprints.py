@@ -6,6 +6,7 @@ import stat
 from collections.abc import Callable
 from pathlib import Path
 
+from pylizlib.core.os.filesystem.atomic import AtomicFile
 from pylizlib.core.os.filesystem.tree import assert_no_symlinks, is_excluded_source_entry
 from pylizlib.core.os.filesystem.tree import is_link_or_junction as _is_link_or_junction
 
@@ -110,3 +111,38 @@ def _same_fingerprint_metadata(before: os.stat_result, after: os.stat_result) ->
     if before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns:
         return False
     return os.name == "nt" or before.st_ctime_ns == after.st_ctime_ns
+
+
+def fingerprint_file(path: Path, *, expected: os.stat_result | None = None, label: str = "File") -> str:
+    """Hash a regular file while checking identity and observed metadata changes.
+
+    Args:
+        path (Path): File to open without following a leaf link.
+        expected (os.stat_result | None): Optional previous non-following stat.
+        label (str): Subject used in diagnostics.
+
+    Returns:
+        str: Hexadecimal SHA-256 digest.
+
+    Raises:
+        ValueError: If the entry is not regular.
+        OSError: If reading fails or a change is detected.
+    """
+    before = path.lstat() if expected is None else expected
+    if not stat.S_ISREG(before.st_mode):
+        raise ValueError(f"{label} '{path}' is not a regular file.")
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    digest = hashlib.sha256()
+    with os.fdopen(AtomicFile.open_file(path, flags), "rb") as source:
+        opened = os.fstat(source.fileno())
+        if not os.path.samestat(before, opened):
+            raise OSError(f"{label} '{path}' changed while opening it.")
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+        after = os.fstat(source.fileno())
+    changed = (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns)
+    if os.name != "nt":
+        changed = changed or before.st_ctime_ns != after.st_ctime_ns
+    if changed:
+        raise OSError(f"{label} '{path}' changed while fingerprinting it.")
+    return digest.hexdigest()

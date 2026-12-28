@@ -149,3 +149,50 @@ def get_filename_no_ext(path):
         str: Final component without its final extension.
     """
     return os.path.splitext(os.path.basename(path))[0]
+
+
+def validate_directory_component(value: str, field_name: str = "directory name", allow_empty: bool = False) -> str:
+    """Validate one relative component without rewriting the input.
+
+    Args:
+        value (str): Component to retain unchanged; separators, colon, NUL, dot/parent,
+            absolute paths and an empty value are rejected unless allow_empty permits it.
+        field_name (str): Human-readable field label included in validation errors.
+        allow_empty (bool): Permit exactly the empty string when True, default False.
+
+    Returns:
+        str: The original accepted component, without normalization or sanitization.
+
+    Raises:
+        TypeError: If value is not a string.
+        ValueError: If the component violates the rules above.
+
+    Notes:
+        This is not a complete Windows reserved-name or cross-filesystem filename validator. Whitespace is not
+        stripped and names are never silently rewritten.
+    """
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string.")
+    if allow_empty and value == "":
+        return value
+    if not value or value in {".", ".."} or "/" in value or "\\" in value or ":" in value or "\x00" in value or Path(value).is_absolute() or Path(value).name != value:
+        raise ValueError(f"{field_name} must be a single relative path component: {value!r}.")
+    return value
+
+
+def matches_extension(file_path: Path, extensions: list[str]) -> bool:
+    """Apply a case-insensitive suffix filter, including compound suffixes.
+
+    Args:
+        file_path (Path): Native candidate file path to filter, inspect or search.
+        extensions (list[str]): Suffix filters, case-insensitive, with optional leading dots and compound
+            suffixes; empty searches all files.
+
+    Returns:
+        bool: Whether the path matches the enabled suffix filters.
+    """
+    if not extensions:
+        return True
+    normalized = [extension.casefold() if extension.startswith(".") else f".{extension.casefold()}" for extension in extensions]
+    name = file_path.name.casefold()
+    return any(name.endswith(extension) for extension in normalized if extension != ".")

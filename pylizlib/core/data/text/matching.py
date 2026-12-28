@@ -259,3 +259,16 @@ class BufferMatcher:
             )
             return collector.outcome(regex_timed_out=True)
         return collector.outcome(regex_match_end=regex_match_end)
+
+
+def contains_casefold(text: str, query: str) -> bool:
+    """Check for a literal substring using Unicode case folding.
+
+    Args:
+        text (str): Text to search.
+        query (str): Literal substring.
+
+    Returns:
+        bool: Whether a match exists.
+    """
+    return _CasefoldTextIndex(text).find(query, 0) >= 0

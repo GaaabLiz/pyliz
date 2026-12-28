@@ -6,10 +6,9 @@ import os
 import stat
 from pathlib import Path
 
-from pylizlib.core.os.filesystem.atomic import AtomicFile
 from pylizlib.core.os.filesystem.durability import rename_and_sync as _rename_and_sync
 from pylizlib.core.os.filesystem.entries import entry_exists, remove_entry
-from pylizlib.core.os.filesystem.fingerprints import fingerprint_tree
+from pylizlib.core.os.filesystem.fingerprints import fingerprint_file, fingerprint_tree
 from pylizlib.core.os.paths.safety import assert_no_link_components
 from pylizlib.core.os.snap.domain import validate_directory_component
 from pylizlib.core.os.snap.operation import SnapshotOperationPhase, report_phase
@@ -53,21 +52,8 @@ def _content_digest(path: Path) -> str:
     """
     before = path.lstat()
     if stat.S_ISREG(before.st_mode):
-        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-        digest = hashlib.sha256()
-        with os.fdopen(AtomicFile.open_file(path, flags), "rb") as source:
-            opened = os.fstat(source.fileno())
-            if not os.path.samestat(before, opened):
-                raise OSError(f"Transaction file '{path}' changed while opening it.")
-            for block in iter(lambda: source.read(1024 * 1024), b""):
-                digest.update(block)
-            after = os.fstat(source.fileno())
-        changed = (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns)
-        if os.name != "nt":
-            changed = changed or before.st_ctime_ns != after.st_ctime_ns
-        if changed:
-            raise OSError(f"Transaction file '{path}' changed while fingerprinting it.")
-        return f"file:{digest.hexdigest()}"
+        digest = fingerprint_file(path, expected=before, label="Transaction file")
+        return f"file:{digest}"
     if stat.S_ISDIR(before.st_mode):
         manifest = fingerprint_tree(path)
         serialized = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
