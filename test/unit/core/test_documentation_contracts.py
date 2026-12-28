@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-DOCUMENTED_PACKAGES = ["pylizlib/core/data/text", "pylizlib/core/os/filesystem", "pylizlib/core/os/paths", "pylizlib/core/os/windows", "pylizlib/core/os/archives", "pylizlib/core/os/snap"]
+DOCUMENTED_PACKAGES = ["pylizlib/core/data/text", "pylizlib/core/os/filesystem", "pylizlib/core/os/paths", "pylizlib/core/os/windows", "pylizlib/core/os/archives"]
 
 
 def section_entries(docstring: str, section: str) -> set[str]:

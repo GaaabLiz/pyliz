@@ -54,7 +54,7 @@ class TextFileSearcher:
         *,
         strict: bool = False,
     ) -> bool:
-        """Scan a file in chunks; return True when the callback cancels the snapshot.
+        """Scan a file in chunks; return True when the callback cancels the scan.
 
         Args:
             file_path (Path): Native candidate file path to filter, inspect or search.

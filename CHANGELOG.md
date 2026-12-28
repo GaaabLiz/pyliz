@@ -4,6 +4,13 @@ Tutte le modifiche notevoli a questo progetto saranno documentate in questo file
 
 Il formato è basato su [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 e questo progetto aderisce al [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [2.0.0] - Non pubblicata
+
+### Rimosso
+
+- Il motore snapshot è stato trasferito in Snappy. Per le versioni precedenti di Snappy usare `pylizlib<2`.
+- Rimossa la dipendenza diretta da Send2Trash. Le utility generiche di PylizLib 1.1 restano disponibili.
+
 ## [0.6.11] - 2026-09-02
 
 ### Bump

@@ -13,12 +13,17 @@ GENERAL_PACKAGES = ["core/data/text", "core/os/paths", "core/os/filesystem", "co
 def test_general_packages_never_import_snapshot_policy():
     """Reject reverse imports, including imports guarded by TYPE_CHECKING."""
     violations = []
-    for package in GENERAL_PACKAGES:
-        for path in (ROOT / "pylizlib" / package).rglob("*.py"):
-            for node in ast.walk(ast.parse(path.read_text())):
-                imports = [alias.name for alias in node.names] if isinstance(node, ast.Import) else [node.module or ""] if isinstance(node, ast.ImportFrom) else []
-                if any(name == "pylizlib.core.os.snap" or name.startswith("pylizlib.core.os.snap.") for name in imports):
-                    violations.append(f"{path.relative_to(ROOT)}:{node.lineno}")
+    assert not (ROOT / "pylizlib/core/os/snap/__init__.py").exists()
+    for path in (ROOT / "pylizlib").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_bytes())):
+            if isinstance(node, ast.Import):
+                imports = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                imports = [f"{node.module}.{alias.name}" for alias in node.names]
+            else:
+                continue
+            if any((name + ".").startswith(("snappy.", "pylizlib.core.os.snap.")) for name in imports):
+                violations.append(f"{path.relative_to(ROOT)}:{node.lineno}")
     assert violations == []
 
 

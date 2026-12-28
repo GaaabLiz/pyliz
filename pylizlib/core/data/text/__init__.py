@@ -1,1 +1,1 @@
-"""Encoding, bounded text search and preview utilities independent of snapshots."""
+"""Encoding, bounded text search and preview utilities."""

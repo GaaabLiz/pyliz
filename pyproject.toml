@@ -1,7 +1,7 @@
 [project]
 name = "pylizlib"
-version = "1.1.0"
-description = "General-purpose Python utilities for application configuration, data handling, filesystem operations, and directory snapshots."
+version = "2.0.0"
+description = "General-purpose Python utilities for application configuration, data handling, network requests, and filesystem operations."
 readme = "README.md"
 license = "Unlicense"
 license-files = ["UNLICENSE"]
@@ -17,7 +17,6 @@ dependencies = [
     "regex>=2024.11.6",
     "requests>=2.34.1",
     "rich>=14.0.0",
-    "Send2Trash>=2.2.0",
     "typer>=0.12.0",
 ]
 

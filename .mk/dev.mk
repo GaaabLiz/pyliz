@@ -94,14 +94,6 @@ qa: $(CI_QUALITY_TARGETS) test
 docs:
 	uv run --group docs pdoc -o docs/api -d $(PDOC_DOCFORMAT) $(PYTHON_MAIN_PACKAGE)
 
-## docs-snap            – Preview snapshot and shared-primitive API docs in temp_local
-.PHONY: docs-snap
-docs-snap:
-	uv run --group docs pdoc -o temp_local/docs_snap_preview -d $(PDOC_DOCFORMAT) \
-		pylizlib.core.os.snap \
-		pylizlib.core.os.paths pylizlib.core.os.filesystem \
-		pylizlib.core.os.windows pylizlib.core.os.archives pylizlib.core.data.text
-
 ## docs-open            – Generate docs and open docs/api/index.html
 .PHONY: docs-open
 docs-open: docs
